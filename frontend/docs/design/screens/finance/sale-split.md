@@ -118,6 +118,8 @@ Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with 
 | The sale is to a producer (`movement_kind` `transfer`) | `info` | "Venda para produtor pela lousa não vai para contrato." | "Voltar para a venda"; nothing else is shown (the menu never offers it; this covers an old link) |
 | The sale is Cancelada or Desfeita | `info` | "Esta venda foi {cancelada\|desfeita}: a divisão não muda mais." | "Voltar para a venda" |
 | The sale has a note Processando or Autorizada (D7.f, D11) | `warning` | "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota." (Q-10 (a), decided) | none; the reason field shows (below) |
+| Always (#159 AC-9), the first of them | `info` | "A divisão entre contratos é feita por você. Confira as quantidades." | none |
+| The sale has neither contract nor price, and its buyer has an open contract by value of that product and harvest | `info` | "O comprador tem contrato por valor aberto. Ele só recebe a carga inteira, por isso não aparece aqui: para usar, abra a venda e clique em "Definir comprador e preço"." | none. The load waits in the bell also for this contract, and the picker leaves it out (the API refuses a part in it) |
 | A line is locked by a payment (below) | `info` | "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." (approved text) | "Ver a conta" per locked line, in the line |
 
 ## The lines
@@ -209,7 +211,7 @@ A sale with a payment but **no** note needs a reason only when a changed line a 
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the sale (allocations, titles, items), then the contracts for the picker and the sale's notes (lock state) | `GET /sales/{id}`; `GET /contracts?kind=sale&partner_id=&product_id=&harvest_id=&status=open`; `GET /invoices?operation=sale&operation_id={id}` (only to know Processando/Autorizada: a note issued outside the system locks nothing; with `invoice:read`, see API needs) |
+| Open the page | loads the sale (allocations, titles, items), then the contracts for the picker and the sale's notes (lock state) | `GET /sales/{id}`; `GET /sales/{id}/allocation-suggestion`, whose `candidates` are the picker's contracts; for a sale with neither contract nor price, also `GET /contracts?kind=sale&partner_id=&product_id=&harvest_id=&status=open`, only to know if there is one by value (without the answer, the page says nothing of it); `GET /invoices?operation=sale&operation_id={id}` (only to know Processando/Autorizada: a note issued outside the system locks nothing; with `invoice:read`, see API needs) |
 | Salvar divisão (`default`; pending "Salvando…") | validates on the screen; opens "Lançar acima do contrato?" when needed; sends the whole list. On 200: toast "Divisão salva." ("Venda precificada." when the answer's status became `priced`), back to where it came from (the sale, or the contract with `voltar`) | `PUT /sales/{id}/allocations` with `{ version, allocations: [{ contract_id, quantity }], remainder_price_per_sack?, confirm_over_contract?, correction?: { note } }` (`[]` when every line was removed) |
 | Cancelar (`outline`) | back to the origin; with changes, the "leave a dirty form" confirmation of 6.3 ("Sair sem salvar?") | none |
 
@@ -240,7 +242,7 @@ A line's error comes by the error's `field` (`allocations[{i}].contract_id`, `al
 |---|---|
 | Loading | header and breadcrumb at once; skeleton of 2 lines and of the summary |
 | Loaded, no allocation yet | the suggestion, one empty line focused, or, for a sale with a price, no line (see "The lines"); with nothing chosen, the summary is "Alocado 0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" |
-| No open contract for this buyer, product and harvest | the picker says "Nenhum contrato de venda aberto de {comprador} para a safra {safra}." with "Cadastrar contrato" (`contract:create`) |
+| No open contract for this buyer, product and harvest | the picker says "Nenhum contrato de venda aberto de {comprador} para a safra {safra}." ("Nenhum contrato de venda por quantidade aberto de …" when the buyer has one by value) with "Cadastrar contrato" (`contract:create`) |
 | No permission | `ForbiddenState` (6.7) |
 | Not found | "Registro não encontrado", "Voltar para vendas" |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |

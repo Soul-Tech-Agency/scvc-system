@@ -18,6 +18,7 @@ import { aHarvest, aPartner, aProduct, pageOf } from "@/test/factories";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { openNotices } from "./support/notices";
 
 const NEW_BUYER_ID = "01960000-0000-7000-8000-0000000000c7";
 const OVER_MESSAGE =
@@ -69,6 +70,10 @@ async function open(page: Page, path: string, start: typeof whole) {
       const listed = asked === null || sale.allocations.some((part) => part.contract_id === asked);
       return { status: 200, body: pageOf(listed ? [sale] : [], 20) };
     },
+    "GET /sales?awaiting_contract": () => ({
+      status: 200,
+      body: pageOf(sale.allocations.length === 0 ? [sale] : [], 20),
+    }),
     "GET /sales/*": () => ({ status: 200, body: { data: sale } }),
     "GET /sales/*/allocation-suggestion": () => ({
       status: 200,
@@ -164,6 +169,35 @@ test.describe("a ticket divided between contracts", () => {
           await expect(page.getByRole("link", { name: "038/2026 · Empresa B" })).toBeVisible();
           await check(page);
           expect(sent).toEqual([{ version: 3, allocations: bothLines }]);
+        });
+
+        test("from the bell, a load that waits gets its contract and the card leaves", async ({ page }) => {
+          const sent = await open(page, `/comercial/vendas/${SALE_ID}`, whole);
+          const notices = await openNotices(page, 1);
+          await check(page);
+          await notices.getByRole("link", { name: /Cargas para escolher o contrato/ }).click();
+          await expect(page).toHaveURL(/\/comercial\/vendas\?escolher_contrato=1/);
+          await expect(page.getByRole("button", { name: /^Esperando escolha de contrato/ })).toBeVisible();
+          await check(page);
+
+          const more = width < 768 ? "Filtros" : "Mais filtros";
+          await page.getByRole("button", { name: new RegExp(`^${more}`) }).click();
+          const panel = page.getByRole("dialog", { name: more });
+          const filter = panel.getByRole("combobox", { name: /^Peso fora de contrato/ });
+          await expect(filter).toHaveAccessibleName("Peso fora de contrato: Esperando você escolher o contrato");
+          await expect(filter).toHaveAccessibleDescription(/são as cargas de cliente com contrato aberto/);
+          await check(page);
+          await page.keyboard.press("Escape");
+          await expect(panel).toBeHidden();
+
+          await page.getByRole("link", { name: /^Escolher o contrato da venda de 05\/03\/2026/ }).click();
+          await expect(page.getByRole("heading", { level: 1, name: "Dividir a venda entre contratos" })).toBeVisible();
+          await expect(page.getByText("A divisão entre contratos é feita por você.")).toBeVisible();
+          await check(page);
+          await page.getByRole("button", { name: "Salvar divisão" }).click();
+          await expect(page).toHaveURL(new RegExp(`/comercial/vendas/${SALE_ID}$`));
+          expect(sent).toEqual([{ version: 3, allocations: bothLines }]);
+          await openNotices(page, 0);
         });
 
         test("from the contract, the ticket chosen opens with its line", async ({ page }) => {
