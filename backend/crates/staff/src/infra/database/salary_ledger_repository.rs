@@ -253,7 +253,7 @@ async fn update_launch(
 }
 
 /// The amounts that applied before the employee's raises (#74 S3).
-async fn load_history(
+pub(super) async fn load_history(
     conn: &mut PgConnection,
     company_id: Uuid,
     employee_id: Uuid,

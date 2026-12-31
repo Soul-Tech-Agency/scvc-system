@@ -448,6 +448,10 @@ pub fn router(
             "/employee-payments/advance-split",
             get(employee_payment::advance_split),
         )
+        .route(
+            "/employee-payments/month-salary",
+            get(employee_payment::month_salary),
+        )
         .route("/employee-payments/{id}", get(employee_payment::get))
         .route(
             "/employee-payments/{id}/cancel",
@@ -1228,6 +1232,7 @@ pub struct StatementsApiDoc;
         employee_payment::list,
         employee_payment::summary,
         employee_payment::advance_split,
+        employee_payment::month_salary,
         employee_payment::get,
         employee_payment::cancel,
         employee_payment::deduct_advances,
@@ -1677,6 +1682,8 @@ pub struct StatementsApiDoc;
         employee_payment::AdvanceSplitData,
         employee_payment::NoDeductionReasonData,
         employee_payment::AdvanceSplitBody,
+        employee_payment::MonthSalaryData,
+        employee_payment::MonthSalaryBody,
         freight::FreightPaymentBody,
         freight::RegisterFreightBody,
         freight::UpdateFreightBody,

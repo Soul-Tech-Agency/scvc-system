@@ -217,6 +217,7 @@ finance_employee_payment_cancel            closed     soft     Cancelar pagament
 finance_employee_payment_deduct_advances   closed     -        Descontar vale do salário do mês
 finance_employee_payment_get               closed     -        Consultar pagamento de funcionário
 finance_employee_payment_list              closed     -        Listar pagamentos de funcionários
+finance_employee_payment_month_salary      closed     -        Consultar salário do mês
 finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
 finance_employee_payment_set_salary_lines  closed     -        Acréscimos e descontos do salário do mês
 finance_employee_payment_summary           closed     -        Resumo dos pagamentos de funcionários

@@ -2208,6 +2208,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employee-payments/month-salary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_employee_payment_month_salary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employee-payments/summary": {
         parameters: {
             query?: never;
@@ -17940,6 +17956,31 @@ export interface components {
             kind: string;
             /** Format: date-time */
             occurred_at: string;
+        };
+        MonthSalaryBody: {
+            data: components["schemas"]["MonthSalaryData"];
+        };
+        MonthSalaryData: {
+            /**
+             * Format: int64
+             * @description The sum of the month's advances; `null` without `employee_payment:read`
+             * @example 50000
+             */
+            advances_amount: number | null;
+            /** @description The month has an `advance` of this employee */
+            has_advances: boolean;
+            /**
+             * Format: int64
+             * @description What that salary would leave to pay, after its lines and advances; `null` when none is to come,
+             *     and without `employee_payment:read`
+             * @example 230000
+             */
+            left_amount: number | null;
+            /**
+             * @description The automatic salary of the month is still to come. `false` for a month launched already (even if
+             *     canceled since), typed by hand, closed or stopped, and for who has no automatic salary in it
+             */
+            will_launch: boolean;
         };
         MonthStatementData: {
             /** Format: date-time */
@@ -45461,6 +45502,79 @@ export interface operations {
                 };
             };
             /** @description A missing or invalid month, or an invalid amount (`invalid`, with `field`); or the automatic salaries leave no room to count it (`salary_deductions_exceed`), as recording it would answer */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_month_salary: {
+        parameters: {
+            query: {
+                employee_id: string;
+                /** @example 2027-01 */
+                reference_month: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the automatic salary of `reference_month` (`yyyy-mm`) of this employee is still to be launched, and what it would leave to pay as counted by the launch itself; nothing is saved. For the form of a `salary` typed by hand */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthSalaryBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:create`, an integration key or an assistant connection (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A missing or invalid month (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
