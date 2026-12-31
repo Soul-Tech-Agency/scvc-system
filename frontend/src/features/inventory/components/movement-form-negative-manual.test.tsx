@@ -431,7 +431,7 @@ describe("MovementFormPage — only the owner adds to a negative partner balance
     await userEvent.click(await screen.findByRole("radio", { name: "Aumentar o saldo" }));
 
     expect(
-      await screen.findByText("Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Deixar de cobrar."),
+      await screen.findByText("Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Não cobrar."),
     ).toBeInTheDocument();
   });
 });

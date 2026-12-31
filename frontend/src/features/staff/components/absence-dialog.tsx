@@ -68,7 +68,9 @@ export function AbsenceDialog({
   }, [refused, form]);
 
   const close = () => {
-    if (!register.isPending) onClose();
+    if (register.isPending) return;
+    form.reset();
+    onClose();
   };
 
   const submit = form.handleSubmit(async (values) => {

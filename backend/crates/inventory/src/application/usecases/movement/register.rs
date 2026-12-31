@@ -229,7 +229,7 @@ fn contended() -> UseCaseError {
     }
 }
 
-const PARTNER_DEBT_REFUSAL: &str = "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Deixar de cobrar.";
+const PARTNER_DEBT_REFUSAL: &str = "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Não cobrar.";
 
 /// AC-14a, checked by the repository under the balance's lock.
 fn partner_debt(error: RepositoryError, batch: bool) -> UseCaseError {
