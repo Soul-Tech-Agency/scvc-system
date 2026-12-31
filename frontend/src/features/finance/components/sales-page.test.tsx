@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { restrictedTo } from "@/test/render";
 
 import { TICKET_ID, TITLE_ID, aSale, aTicket, sacks } from "../test/factories";
-import { lastQuery, renderPage, serveSales, serveTickets } from "../test/helpers";
+import { farmCompany, lastQuery, renderPage, serveSales, serveTickets } from "../test/helpers";
 import { SalesPage } from "./sales-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -106,6 +106,16 @@ describe("SalesPage", () => {
     renderPage(<SalesPage />);
     expect(await screen.findByRole("heading", { name: "Nenhuma venda neste período" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Registrar saída" })).toHaveAttribute("href", "/estoque/movimentos/novo?tipo=exit");
+  });
+
+  it("speaks of the scale only where there is one", async () => {
+    serveSales(() => []);
+    const { unmount } = renderPage(<SalesPage />, { company: farmCompany });
+    expect(await screen.findByText(/^As vendas nascem sozinhas/)).not.toHaveTextContent("balança");
+    unmount();
+
+    renderPage(<SalesPage />);
+    expect(await screen.findByText(/^As vendas nascem sozinhas/)).toHaveTextContent("um ticket de saída da balança");
   });
 
   it("offers each sale the actions its situation allows", async () => {

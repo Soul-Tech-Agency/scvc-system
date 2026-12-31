@@ -161,6 +161,20 @@ describe("InputPurchasePage", () => {
     ).toBeInTheDocument();
   });
 
+  it("counts Fretes: Criar in registering again a purchase with a carrier's freight", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase({ freight_value: 100_000, freight_id: "f1" }));
+    const can = ["input_purchase:read", "input_purchase:create", "movement:create", "partner:read", "product:read", "category:read"];
+    const { unmount } = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership: restrictedTo(...can) });
+    expect(
+      await screen.findByText(/^Se digitou errado, peça a quem pode estornar a compra e registrar de novo: /),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership: restrictedTo(...can, "freight:create") });
+    expect(await screen.findByText(/^Se digitou errado, estorne a compra: /)).toBeInTheDocument();
+  });
+
   it("shows the not-found state", async () => {
     server.use(
       http.get("/input-purchases/{id}", ({ response }) =>

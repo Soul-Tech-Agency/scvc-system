@@ -18,7 +18,7 @@ import {
   aSaleContract,
   sacks,
 } from "../test/factories";
-import { renderPage, serveContract, serveContracts, serveNoInvoices, servePartners, serveSale } from "../test/helpers";
+import { farmCompany, renderPage, serveContract, serveContracts, serveNoInvoices, servePartners, serveSale } from "../test/helpers";
 import { SalePage } from "./sale-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -104,6 +104,15 @@ const transfer = aSale({
   title_next_due_on: "2026-03-10",
   title_installments_count: 1,
   title_has_settlements: false,
+});
+
+const unpricedTransfer = aSale({
+  ...transfer,
+  status: "pending",
+  value: null,
+  unpriced_quantity: sacks(100),
+  items: [{ ...unpriced, quantity: sacks(100) }],
+  title_id: null,
 });
 
 describe("SalePage", () => {
@@ -333,18 +342,20 @@ describe("SalePage", () => {
     expect(screen.queryByRole("link", { name: "Ver o histórico das dívidas" })).not.toBeInTheDocument();
   });
 
+  it("asks a farm only for the price: it has no lousa", async () => {
+    serveNoInvoices();
+    serveSale(() => unpricedTransfer);
+    renderPage(<SalePage id={SALE_ID} />, { company: farmCompany });
+    expect(
+      await screen.findByText("O preço: digite o preço do comprador, ou escolha um contrato de venda."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/lousa/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lançar lousa" })).not.toBeInTheDocument();
+  });
+
   it("offers to post the lousa when a sale to a producer had none", async () => {
     serveNoInvoices();
-    serveSale(() =>
-      aSale({
-        ...transfer,
-        status: "pending",
-        value: null,
-        unpriced_quantity: sacks(100),
-        items: [{ ...unpriced, quantity: sacks(100) }],
-        title_id: null,
-      }),
-    );
+    serveSale(() => unpricedTransfer);
     renderPage(<SalePage id={SALE_ID} />);
     expect(await screen.findByText("O preço: não havia lousa de Soja em vigor naquele momento.")).toBeInTheDocument();
     expect(

@@ -113,7 +113,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 | The purchase | Text | Action |
 |---|---|---|
-| Registrada | "Se digitou errado, estorne a compra: as entradas dela saem do estoque juntas, o financeiro cancela a compra e a conta a pagar fica como Estornada. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta." Who can't reverse and register again: "Se digitou errado, peça a quem pode estornar a compra e registrar de novo: …" | "Estornar compra"; the link "Editar a conta" (owner or `title:update`) |
+| Registrada | "Se digitou errado, estorne a compra: as entradas dela saem do estoque juntas, o financeiro cancela a compra e a conta a pagar fica como Estornada. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta." Who can't reverse and register again (with a carrier's freight, that includes `freight:create`): "Se digitou errado, peça a quem pode estornar a compra e registrar de novo: …" | "Estornar compra"; the link "Editar a conta" (owner or `title:update`) |
 | Registrada, and the conta has a baixa | the text above and an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita." | the same action stays available |
 | Cancelada | "Nada a corrigir: esta compra não vale." | none |
 | Desfeita | "Estorne as baixas da conta a pagar." | the link "Ver a conta a pagar" |

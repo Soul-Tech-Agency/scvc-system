@@ -1,3 +1,5 @@
+export const NEW_APPLICATION_PATH = "/lavoura/aplicacoes/nova";
+
 export function usedByApplication(
   companyKind: string | undefined,
   kind: string | null,

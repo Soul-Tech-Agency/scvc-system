@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDate, formatMoney } from "@/lib/formatters";
@@ -28,6 +29,7 @@ import type { ChargeGuideData, GuideKind, GuidePayableData, RevenueCodeData } fr
 import { formatCompetence } from "../lib/competence";
 import { RELOAD_LABEL, isConflict } from "../lib/conflict";
 import { GUIDE_KINDS, GUIDE_KIND_LABELS } from "../lib/labels";
+import { PAYROLL_READ } from "../lib/permissions";
 import { guideSchema, type GuideInput, type GuideValues } from "../schemas/guide-schema";
 import { ConflictAlert } from "./conflict-alert";
 import { RevenueCodeDialog } from "./revenue-code-dialog";
@@ -42,6 +44,8 @@ export const GUIDE_DIALOG_TEXTS = {
   titles: "Contas a pagar desta guia",
   titlesHelp: "Aparecem as contas de categoria de folha ainda sem guia. Os pagamentos de funcionários ficam de fora.",
   noTitles: "Nenhuma conta a pagar para vincular. Lance a guia em Contas a pagar, numa categoria de folha, e volte aqui.",
+  noTitlesAsk:
+    "Nenhuma conta a pagar para vincular. Peça a quem lança contas que ponha a guia em Contas a pagar, numa categoria de folha, com um favorecido que tenha CNPJ.",
   linked: "Já vinculada a esta guia",
   noPayee: "Sem favorecido",
   loadError: "Não foi possível carregar as contas e os códigos.",
@@ -99,6 +103,9 @@ function GuideForm({
   onDone: () => void;
 }) {
   const save = useSaveGuide();
+  const canSeeTitles = useCan("title:read");
+  const canReadPayroll = useCan(PAYROLL_READ);
+  const noTitles = canSeeTitles && canReadPayroll ? GUIDE_DIALOG_TEXTS.noTitles : GUIDE_DIALOG_TEXTS.noTitlesAsk;
   const id = useId();
   const [conflict, setConflict] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -213,7 +220,7 @@ function GuideForm({
             <FieldSet className="gap-2" aria-describedby={fieldState.error ? `${id}-titles` : undefined}>
               <FieldLegend variant="label">{GUIDE_DIALOG_TEXTS.titles}</FieldLegend>
               <FieldDescription>
-                {bills.length === 0 ? GUIDE_DIALOG_TEXTS.noTitles : GUIDE_DIALOG_TEXTS.titlesHelp}
+                {bills.length === 0 ? noTitles : GUIDE_DIALOG_TEXTS.titlesHelp}
               </FieldDescription>
               {bills.map((bill, index) => (
                 <label key={bill.id} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-9">

@@ -262,6 +262,10 @@ So a non-transfer movement has 2 steps (`tipo`, `produto`) and a transfer has 3 
 
 Step "Produto e quantidade", kind "Saída", company Fazenda, product of category `agrochemical` or `fertilizer`, owner "Estoque da companhia": the field "Usado na safra" is not shown nor sent, and, while there is no buyer, under "Produto" an `Alert` (info, `role="status"`) "Defensivo e fertilizante só saem do estoque pela aplicação no talhão. Em venda ou devolução ao fornecedor, informe o comprador em “Mais detalhes”." with the link "Registrar aplicação" (`/lavoura/aplicacoes/nova`; without `field_application:create` the text has no link). Saving without a buyer is refused by the API (`application_required`), shown as the form's alert. In kind "Perda" (user, 2026-12-30) the field "Usado na safra" is not shown nor sent either, because the API refuses it, and there is no alert: a loss without a harvest is registered as always. With a partner as owner nothing changes.
 
+## A Venda on a farm (2026-12-30)
+
+A farm has no lousa and no finance settings, so its "Venda" reads neither and no text names them. With `sale:update`, "Preço por saca" of a grain opens empty, with no line under it. Otherwise the line under the buyer says "A venda fica sem preço: abra a venda e informe o preço.", without the link to the settings.
+
 ## Last lousa (user, 2026-12-29)
 
 The "Preço por saca" of a "Venda" is filled with the last lousa posted plus the markup, also for a backdated movement. The sentences read "O financeiro cobra a última lousa lançada mais {acréscimo} por saca. Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço." and "Última lousa mais {acréscimo}: {preço} por saca.".

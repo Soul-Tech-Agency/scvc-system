@@ -6,7 +6,7 @@ Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Sale, Purch
 
 ## Purpose
 
-A sale is never typed. It is born from the stock: every exit from the company's own stock (a scale ticket going out, an exit registered by hand with a buyer) and every sale transfer to a producer (the grain he buys to withdraw more than he has) becomes a sale here, with the buyer the stock named. A sale to a producer is priced at once (the lousa in effect plus the acréscimo da retirada). Any other sale waits for a price: a price typed by the buyer, the price of a sale contract, or the prices of the contract's fixations.
+A sale is never typed. It is born from the stock: every exit of grain from the company's own stock (a scale ticket going out, in a grain merchant; an exit registered by hand, with or without a buyer) and every sale transfer to a producer (the grain he buys to withdraw more than he has) becomes a sale here, with the buyer the stock named. A sale to a producer is priced at once (the lousa in effect plus the acréscimo da retirada). Any other sale waits for a price: a price typed by the buyer, the price of a sale contract, or the prices of the contract's fixations.
 
 So the list answers two questions, in this order: "Which sales are missing a price or a buyer?" and "What did we sell, to whom, for how much?" A sale without a price makes no conta a receber, which is why the page puts them first.
 
@@ -18,7 +18,7 @@ Desktop:
 +------------------------------------------------------------------------------------------------------+
 | Vendas                                                                                               |
 | 31 vendas                                                                                            |
-| Cada saída do estoque da companhia com comprador vira uma venda aqui. A venda gera a conta a receber |
+| Cada saída de grão do estoque da companhia vira uma venda aqui. A venda gera a conta a receber       |
 | quando tem comprador e preço.                                                                        |
 |                                                                                                      |
 | (!) Vendas que precisam de você                                                                      |
@@ -127,7 +127,7 @@ After a row action the list and the count are fetched again.
 |---|---|
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone). The strip's place stays empty until its count arrives |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty (the default filters) | `Empty` with icon `BadgeDollarSign`, title "Nenhuma venda neste período", text "As vendas nascem sozinhas das saídas do estoque da companhia: um ticket de saída da balança, uma saída com comprador ou uma venda a um produtor. Escolha um período maior para ver mais.", buttons "Mudar o período" and (only with `movement:create`) "Registrar saída", which goes to `/estoque/movimentos/novo?tipo=exit` |
+| Empty (the default filters) | `Empty` with icon `BadgeDollarSign`, title "Nenhuma venda neste período", text "As vendas nascem sozinhas das saídas de grão do estoque da companhia: um ticket de saída da balança, uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais." (in a farm, which has no scale, without "um ticket de saída da balança"), buttons "Mudar o período" and (only with `movement:create`) "Registrar saída", which goes to `/estoque/movimentos/novo?tipo=exit` |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Empty, "Com saldo não alocado" | the filtered one with the text "Todas as vendas do período estão inteiras em contratos ou com preço próprio." |
 | Empty, "Pendentes" | the same as the filtered one, with the text "Nenhuma venda está pendente. Todas as saídas já têm comprador e preço." (a good result, said as such) |

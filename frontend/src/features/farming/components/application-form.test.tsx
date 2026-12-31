@@ -128,6 +128,22 @@ describe("ApplicationFormPage", () => {
     expect(asked).toBe(1);
   });
 
+  it("says how to correct it later, by who can cancel an application", async () => {
+    const { unmount } = renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    expect(
+      await screen.findByText(/Para corrigir depois, cancele a aplicação e registre outra\.$/),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderPage(<ApplicationFormPage />, {
+      searchParams: `?plantio=${PLANTING_ID}`,
+      membership: restrictedTo("field_application:create", "field:read", "harvest:read", "product:read"),
+    });
+    expect(
+      await screen.findByText(/Para corrigir depois, peça a quem pode cancelar a aplicação e registre outra\.$/),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the quantity typed over the suggestion and offers it back (AC-12)", async () => {
     const bodies = serveRegister();
     renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}` });

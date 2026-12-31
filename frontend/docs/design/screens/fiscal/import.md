@@ -658,10 +658,14 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 | Descrição (opcional)                                           |
 | [NF-e 4821 – Agro Insumos Ltda                              ]  |
 |                                                                |
-| Cria só a conta, com estas parcelas. O estoque não muda.       |
+| Cria só a conta, com estas parcelas. O estoque não muda. Se o  |
+| item entra no estoque, registre antes em Compras de insumos e  |
+| ligue a nota; não crie a conta aqui.                           |
 |                       [ Cancelar ] [ Criar conta a pagar ]     |
 +----------------------------------------------------------------+
 ```
+
+The sentence of the stock ("Se o item entra no estoque…") shows only on a conta a pagar: the purchase of supplies makes its own conta, and a second one would be paid twice.
 
 `sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`, full screen below 640 px; the table has `caption` "Parcelas das duplicatas" and scrolls inside the form with up to 120 rows, the totals in `tfoot`. The note's marks ("Assinatura não verificada", "Sem XML") sit next to the title (Amendment 1 L6).
 

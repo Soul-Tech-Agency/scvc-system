@@ -417,7 +417,7 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 | Field | Comes from |
 |---|---|
 | Produtor, Produto | the partner and the grain linked to the ticket |
-| Safra | the harvest chosen on the ticket; "Sem safra" when a person left it so; otherwise today's suggestion, with "Sugerida" |
+| Safra | the harvest where the stock posted the grain (`posted_harvest_id`, or "Sem safra" with `posted_without_harvest`), chosen by a person or picked by the date; when the ticket doesn't say it, the harvest chosen on it, or "Sem safra" when a person left it so; otherwise today's suggestion, with "Sugerida" |
 | Quantidade | the final weight that went to the stock (`stock_weight_kg`; the net weight on a ticket posted before it was kept). In sacas, or in quilos when 2 decimals would round it (29.710,5 kg) |
 
 - The price, the date, the time and the answer about the note are never filled in from the ticket. Every field can be changed.

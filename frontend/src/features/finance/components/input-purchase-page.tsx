@@ -368,7 +368,14 @@ function InputPurchaseView({
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
-  const canRedo = useCanAll("movement:create", "input_purchase:create", "partner:read", "product:read", "category:read");
+  const canRedo = useCanAll(
+    "movement:create",
+    "input_purchase:create",
+    "partner:read",
+    "product:read",
+    "category:read",
+    ...(purchase.freight_id === null ? [] : ["freight:create"]),
+  );
   const canEditTitle = useCan("title:update");
   const canSeeHistory = useCan("change_record:read");
   const statusHeading = useRef<HTMLHeadingElement>(null);

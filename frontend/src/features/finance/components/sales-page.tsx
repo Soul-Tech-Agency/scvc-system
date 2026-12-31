@@ -12,7 +12,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 
@@ -55,13 +55,15 @@ import { TextLink } from "@/components/shared/text-link";
 export const SALES_TEXTS = {
   title: "Vendas",
   description:
-    "Cada saída do estoque da companhia com comprador vira uma venda aqui. A venda gera a conta a receber quando tem comprador e preço.",
+    "Cada saída de grão do estoque da companhia vira uma venda aqui. A venda gera a conta a receber quando tem comprador e preço.",
   caption: "Lista de vendas",
   stripTitle: "Vendas que precisam de você",
   seePending: "Ver vendas",
   emptyTitle: "Nenhuma venda neste período",
   emptyText:
-    "As vendas nascem sozinhas das saídas do estoque da companhia: um ticket de saída da balança, uma saída com comprador ou uma venda a um produtor. Escolha um período maior para ver mais.",
+    "As vendas nascem sozinhas das saídas de grão do estoque da companhia: um ticket de saída da balança, uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais.",
+  emptyTextFarm:
+    "As vendas nascem sozinhas das saídas de grão do estoque da companhia: uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais.",
   changePeriod: "Mudar o período",
   registerExit: "Registrar saída",
   filteredText:
@@ -188,6 +190,7 @@ function OriginCell({ sale }: { sale: Sale }) {
 type SaleDialog = { kind: "define" | "cancel"; sale: Sale };
 
 function SalesList() {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const canMove = useCan("movement:create");
   const queryClient = useQueryClient();
   const list = useCommercialFilters("sale");
@@ -323,7 +326,7 @@ function SalesList() {
     <EmptyState
       icon={BadgeDollarSign}
       title={SALES_TEXTS.emptyTitle}
-      description={SALES_TEXTS.emptyText}
+      description={isFarm ? SALES_TEXTS.emptyTextFarm : SALES_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
           <Button type="button" variant="outline" onClick={list.openPeriod}>

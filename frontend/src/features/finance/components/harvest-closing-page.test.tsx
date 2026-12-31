@@ -104,7 +104,7 @@ describe("HarvestClosingPage", () => {
       }),
     );
     serveClosings(() => [aClosing()]);
-    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+    const { unmount } = renderPage(<HarvestClosingPage id={CLOSING_ID} />);
 
     expect(await screen.findByRole("heading", { name: "Cargas recusadas de Soja" })).toBeInTheDocument();
     expect(text(screen.getByText(/^Falta entrada:/))).toBe("Falta entrada: 346,65 sc (20.799 kg)");
@@ -119,7 +119,14 @@ describe("HarvestClosingPage", () => {
     );
     expect(screen.queryByRole("table", { name: "Cargas lançadas de novo, de Soja" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Sobra técnica de Soja" })).not.toBeInTheDocument();
+    expect(screen.getByText(/para atualizar os números, reabra e feche de novo\./)).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+    unmount();
+
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("finance_report:read") });
+    expect(
+      await screen.findByText(/para atualizar os números, peça a um dono para reabrir a safra e feche de novo\./),
+    ).toBeInTheDocument();
   });
 
   it("shows the company's own negative left to cover with an entry, without any load", async () => {

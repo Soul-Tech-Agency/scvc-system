@@ -174,7 +174,19 @@ describe("Registrar compra opened from a ticket", () => {
     expect(quantity()).toHaveValue("300,00");
   });
 
-  it("suggests today's harvest when nobody chose one on the ticket", async () => {
+  it.each([
+    ["the one the stock picked by the date", { harvest_id: null, posted_harvest_id: HARVEST_ID }, "Soja 2025/26"],
+    ["Sem safra, as the stock posted it", { harvest_id: null, posted_without_harvest: true }, "Sem safra"],
+    ["the one it was posted in, not the one chosen", { posted_harvest_id: OLDER_HARVEST_ID }, "Soja 2024/25"],
+  ])("opens on the harvest where the grain is: %s", async (_, posted, shown) => {
+    setup([aLoad(posted)]);
+    openFromTicket();
+    await screen.findByText(FILLED);
+    await waitFor(() => expect(picker("Safra")).toHaveTextContent(shown));
+    expect(screen.queryByText("Sugerida")).not.toBeInTheDocument();
+  });
+
+  it("suggests today's harvest when nobody chose one and the ticket doesn't say where the grain is", async () => {
     setup([aLoad({ harvest_id: null, harvest_name: null })]);
     openFromTicket();
     await screen.findByText(FILLED);

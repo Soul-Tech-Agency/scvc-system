@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PublicFlowProvider } from "@/lib/public-flow";
+import { PublicFlowProvider, type PublicFlow } from "@/lib/public-flow";
 import { aUser, errorBody } from "@/test/factories";
 import { FlowProbe, flowOf } from "@/test/flow-probe";
 import { http } from "@/test/msw/http";
@@ -15,9 +15,9 @@ import { SignInForm } from "./sign-in-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-function renderForm(props: Partial<Parameters<typeof SignInForm>[0]> = {}) {
+function renderForm(props: Partial<Parameters<typeof SignInForm>[0]> = {}, flow: PublicFlow | null = null) {
   return renderWithProviders(
-    <PublicFlowProvider>
+    <PublicFlowProvider initialFlow={flow}>
       <SignInForm returnPath={null} reason={null} {...props} />
       <FlowProbe />
     </PublicFlowProvider>,
@@ -47,6 +47,29 @@ describe("SignInForm", () => {
       "href",
       "/cadastro?retorno=%2Fparceiros",
     );
+  });
+
+  it("forgets the sign-up somebody left halfway before a new one starts", async () => {
+    renderForm(
+      {},
+      {
+        contact: "+5514999991111",
+        purpose: "sign_up",
+        codeRequestedAt: 0,
+        typed: {
+          name: "Ana Souza",
+          document: "52998224725",
+          email: "",
+          phone: "+5514999991111",
+          confirmation_channel: "whatsapp",
+        },
+      },
+    );
+    document.addEventListener("click", (event) => event.preventDefault(), { once: true });
+
+    await userEvent.click(screen.getByRole("link", { name: "Criar conta" }));
+
+    expect(flowOf(screen.getByTestId("flow"))).toBeNull();
   });
 
   it("says where the code goes as the person types", async () => {

@@ -1472,6 +1472,14 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[schema(required = false)]
     without_harvest: bool,
+    /// While `posted`, the harvest the stock used, chosen by a person or picked by it; absent otherwise
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    posted_harvest_id: Option<Uuid>,
+    /// `true` while an inbound ticket is `posted` "Sem safra"; absent otherwise. `posted` with neither this nor `posted_harvest_id`: not known
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    posted_without_harvest: bool,
     #[schema(required = true)]
     stock_negative_balance: Option<TicketNegativeBalanceData>,
     /// The impurity of the load, in the company's own stock of the residue product while the ticket is in the stock; absent without one
@@ -1539,6 +1547,9 @@ impl TicketData {
         let scale = labels.scale(ticket.scale_id()).filter(|_| manual.is_none());
         let aliases = labels.aliases();
         let stock = ticket.stock();
+        let posted_harvest = stock
+            .posted_harvest()
+            .filter(|_| stock.status() == StockStatus::Posted);
         let code = |external_id: &str| manual.is_none().then(|| external_id.to_string());
         Self {
             id: ticket.id(),
@@ -1653,6 +1664,9 @@ impl TicketData {
                 .and_then(|id| labels.harvest_name(id))
                 .map(str::to_string),
             without_harvest: stock.without_harvest(),
+            posted_harvest_id: posted_harvest.flatten(),
+            posted_without_harvest: posted_harvest == Some(None)
+                && ticket.direction() == Direction::Inbound,
             stock_negative_balance: stock.negative_balance().map(|balance| {
                 TicketNegativeBalanceData {
                     harvest_id: balance.harvest_id(),

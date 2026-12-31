@@ -30,7 +30,7 @@ import { isPhoneContact, toApiContact } from "@/lib/masks";
 import { notify } from "@/lib/notify";
 import { usePublicFlow, type PublicFlow } from "@/lib/public-flow";
 import { SIGN_IN_PATH, safeReturnPath, withReturnPath } from "@/lib/return-path";
-import { HOME_PATH, PICKER_PATH } from "@/lib/routes";
+import { HOME_PATH, PICKER_PATH, SIGN_UP_PATH } from "@/lib/routes";
 import { useSearchParam } from "@/lib/use-search-param";
 
 import { useRequestCode } from "../api/codes";
@@ -112,7 +112,7 @@ export function ConfirmCodeForm({ returnPath }: { returnPath: string | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const formId = useId();
-  const { flow } = usePublicFlow();
+  const { flow, setFlow } = usePublicFlow();
   const createSession = useCreateSession();
   const requestCode = useRequestCode();
   const [knownFlow] = useState(() => flow);
@@ -146,6 +146,7 @@ export function ConfirmCodeForm({ returnPath }: { returnPath: string | null }) {
       throw error;
     }
     setWrongAttempts(0);
+    if (flow?.typed) setFlow({ ...flow, typed: undefined });
     queryClient.clear();
     const entry = await entryOf(queryClient);
     if (entry.kind === "company") {
@@ -226,9 +227,13 @@ export function ConfirmCodeForm({ returnPath }: { returnPath: string | null }) {
             onResend={() => void resend()}
             pending={requestCode.isPending}
           />
-          {flow?.purpose === "login" ? (
+          {flow ? (
             <Button asChild variant="link" className={LINK_CLASSES}>
-              <Link href={withReturnPath(SIGN_IN_PATH, returnPath)}>Usar outro contato</Link>
+              {flow.purpose === "sign_up" ? (
+                <Link href={withReturnPath(SIGN_UP_PATH, returnPath)}>Corrigir os dados</Link>
+              ) : (
+                <Link href={withReturnPath(SIGN_IN_PATH, returnPath)}>Usar outro contato</Link>
+              )}
             </Button>
           ) : null}
         </div>

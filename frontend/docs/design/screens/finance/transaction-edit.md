@@ -15,7 +15,7 @@ A baixa's lançamento is not edited here: the baixa is reversed and registered a
 | Where | What | Visible when |
 |---|---|---|
 | Extrato (`transactions.md`), row menu | "Editar", first item of the menu | owner or `transaction:update`, and the origin is manual or transfer |
-| Extrato, row menu of a baixa's lançamento | "Editar" disabled, with the second line "Vem de uma baixa: corrija a baixa na conta." (the same shape as "Estornar"); "Ver a conta" is right above it | owner or `transaction:update` |
+| Extrato, row menu of a baixa's lançamento | "Editar" disabled, with the second line "Vem de uma baixa: peça a quem pode corrigir a baixa." (the same shape as "Estornar"); "Ver a conta" is right above it | `transaction:update`, without what "Corrigir a baixa" asks (`transactions.md`) |
 | A link or a typed URL | the page itself | — (see States for a baixa's lançamento, a removed one, and no permission) |
 
 A transfer can be edited from either side (AC-5): both rows of the transfer open the same form, always shown in the transfer's direction (origin → destination), never in the direction of the side clicked.
@@ -73,7 +73,7 @@ With a talhão chosen, the warning of an expense that may count twice, as in `tr
 | State | What the user sees |
 |---|---|
 | Loading | the real header; the fields as `Skeleton`s |
-| A baixa's lançamento (the read says origin `settlement`, or the API answers 422 `transaction_from_settlement`) | no form: an `Alert` (info) "Este lançamento é de uma baixa: estorne a baixa e registre outra." with the link "Ver a conta" (to the conta of the baixa) and the button "Voltar" |
+| A baixa's lançamento (the read says origin `settlement`, or the API answers 422 `transaction_from_settlement`) | no form: an `Alert` (info) "Este lançamento é de uma baixa: estorne a baixa e registre outra." (without `settlement:delete`, `settlement:create`, and `account:read` together: "Este lançamento é de uma baixa: peça a quem pode estornar a baixa e registrar outra.") with the link "Ver a conta" (to the conta of the baixa) and the button "Voltar" |
 | Not found (404 on open: removed, another company's, or never existed; AC-7) | the not-found state of 6.7: "Lançamento não encontrado", "Ele pode ter sido removido.", button "Ir para os lançamentos" |
 | No permission (no `transaction:update`; AC-9) | `ForbiddenState`; the extrato never offers "Editar" to this member |
 | Submitting | "Salvando…" with `Spinner`; the form disabled; never submitted twice (6.3) |

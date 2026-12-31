@@ -26,7 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
@@ -271,10 +271,11 @@ function SaleStatus({
   onPostBoardPrice: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const canUpdate = useCan("sale:update");
   const canSeeTitles = useCan("title:read");
   const canReadContracts = useCan("contract:read");
-  const canPost = useCan("board_price:create");
+  const canPost = useCan("board_price:create") && !isFarm;
   const canSplit = useCanSplit()(sale);
   const links = receivableLinks(sale, canSeeTitles);
 
@@ -283,7 +284,7 @@ function SaleStatus({
     const partly = missingPrice && pricedItems(sale).length > 0 && sale.unpriced_quantity > 0;
     const waitsFixation = missingPrice && sale.contract_id !== null && sale.contract_pricing === "to_be_fixed";
     const waitsLousa = missingPrice && sale.contract_id !== null && sale.contract_pricing === "board_price";
-    const noBoardPrice = missingPrice && !waitsFixation && !waitsLousa && sale.movement_kind === "transfer";
+    const noBoardPrice = !isFarm && missingPrice && !waitsFixation && !waitsLousa && sale.movement_kind === "transfer";
     const product = sale.product_name ?? "Produto removido";
     const items: ReactNode[] = [];
     if (sale.buyer_id === null) items.push(<li key="buyer">{SALE_TEXTS.missingBuyer}</li>);

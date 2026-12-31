@@ -66,6 +66,7 @@ This section rules over the next one, which is the first plan. The dialog doesn'
 
 - **Registrar guia**, under the guides; **Editar** and **Remover** (with a confirmation) on each guide of "Guias do mês".
 - Fields: "Guia" (FGTS Digital, DARF DCTFWeb, DARF IRRF, Outra guia; fixed after saving), "É a guia do 13º" (only a DARF of December), "Contas a pagar desta guia" (one or more, with payee, due date and value), "Códigos de receita" (code and value, typed as on the guide; nothing is suggested) and "Cadastrar código de receita" (code, description, what it pays).
+- **No bill to link.** Whoever has `title:read` and `payroll:read` reads "Nenhuma conta a pagar para vincular. Lance a guia em Contas a pagar, numa categoria de folha, e volte aqui." Without both, the server offers only the bills of a payee with a CNPJ, so the guide may already be recorded; the person reads "Nenhuma conta a pagar para vincular. Peça a quem lança contas que ponha a guia em Contas a pagar, numa categoria de folha, com um favorecido que tenha CNPJ.", and doesn't record it twice.
 - An edit keeps the Funrural bills linked to the guide; linking a new one isn't offered here. The Funrural and other-tax codes never enter the personnel cost.
 - The alert and the badge "Diverge" appear only above R$ 1,00.
 

@@ -320,6 +320,17 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(router.push).toHaveBeenCalledWith("/financeiro/lancamentos");
   });
 
+  it("AC-6: sends who can't reverse the baixa and register another to who can", async () => {
+    setup(() => tx({ origin: "settlement", title_id: "01960000-0000-7000-8000-0000000001a1" }));
+    renderPage(<TransactionEditPage id={TX_ID} />, {
+      membership: restrictedTo("transaction:read", "transaction:update", "title:read", "settlement:delete"),
+    });
+    expect(
+      await screen.findByText("Este lançamento é de uma baixa: peça a quem pode estornar a baixa e registrar outra."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a conta" })).toBeInTheDocument();
+  });
+
   it("AC-6: the API's transaction_from_settlement on save swaps the form for the same notice", async () => {
     setup();
     serveTransactionUpdate(() => ({ status: 422, code: "transaction_from_settlement", message: CONTRACT_MESSAGES.fromSettlement }));

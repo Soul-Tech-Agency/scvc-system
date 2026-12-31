@@ -335,6 +335,26 @@ describe("InvoicePage: duplicatas (11.3)", () => {
     expect(await screen.findByRole("link", { name: "NF-e 4821" })).toHaveFocus();
   });
 
+  it.each([
+    ["payable", true],
+    ["receivable", false],
+  ] as const)("sends what enters the stock to Compras de insumos only on a %s bill", async (kind, said) => {
+    serve(
+      received({ source: "xml", signature: "valid", duplicatas: { state: "read", count: 2, total: 2100000 }, title: null }),
+    );
+    server.use(rawHttp.get("*/fiscal-notes/:id/title-draft", () => HttpResponse.json({ data: { ...DRAFT, kind } })));
+    renderPage(<InvoicePage id={ID} renderCategory={() => null} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: /a partir das duplicatas$/ }));
+    const note = await screen.findByText(/^Cria só a conta, com estas parcelas\. O estoque não muda\./);
+
+    expect(
+      note.textContent?.endsWith(
+        "Se o item entra no estoque, registre antes em Compras de insumos e ligue a nota; não crie a conta aqui.",
+      ),
+    ).toBe(said);
+  });
+
   it.each(["possible_duplicate_title", "fiscal_note_unread"])(
     "shows what may be the same bill, the producer and the lost file, and asks before creating on %s",
     async (code) => {

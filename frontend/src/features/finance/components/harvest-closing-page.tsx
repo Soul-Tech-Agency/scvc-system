@@ -83,8 +83,6 @@ export const HARVEST_CLOSING_TEXTS = {
   coveredLoads: "O estoque da companhia já cobria as cargas.",
   missingThen:
     "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.",
-  missingHelp:
-    "Para virarem venda, registre a entrada que falta e relance cada ticket. O fechamento vai aparecer como desatualizado; para atualizar os números, reabra e feche de novo. Se a entrada for uma compra ou um ticket manual, ou se a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.",
   missingNegative:
     "Quando a safra foi fechada, o estoque da companhia estava negativo. O saldo volta ao certo quando a entrada que falta for registrada.",
   leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
@@ -200,7 +198,12 @@ function LoadsTable({ tickets, caption }: { tickets: ClosingProduct["tickets"]; 
   );
 }
 
+function missingHelp(isOwner: boolean): string {
+  return `Para virarem venda, registre a entrada que falta e relance cada ticket. O fechamento vai aparecer como desatualizado; para atualizar os números, ${isOwner ? "reabra" : "peça a um dono para reabrir a safra"} e feche de novo. Se a entrada for uma compra ou um ticket manual, ou se a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.`;
+}
+
 function MissingEntry({ product }: { product: ClosingProduct }) {
+  const isOwner = useIsOwner();
   const missing = product.missing_quantity ?? 0;
   if (missing === 0) {
     if (product.tickets.some((ticket) => ticket.refused !== null)) return null;
@@ -212,7 +215,7 @@ function MissingEntry({ product }: { product: ClosingProduct }) {
       {product.tickets.some((ticket) => ticket.refused === "lacks_entry") ? (
         <>
           <p>{HARVEST_CLOSING_TEXTS.missingThen}</p>
-          <p>{HARVEST_CLOSING_TEXTS.missingHelp}</p>
+          <p>{missingHelp(isOwner)}</p>
         </>
       ) : (
         <p>{HARVEST_CLOSING_TEXTS.missingNegative}</p>
