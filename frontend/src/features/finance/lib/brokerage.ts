@@ -6,7 +6,7 @@ import { CONTRACT_KIND_TEXTS, kindOfContract } from "./contracts";
 export const RATE_KINDS = ["per_sack", "percentage", "fixed"] as const;
 export type RateKind = (typeof RATE_KINDS)[number];
 
-export const LEFTOVER_BY_RATE_OFFERED: boolean = false;
+export const LEFTOVER_BY_RATE_OFFERED: boolean = true;
 
 export const FIXED_PAID =
   "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda.";

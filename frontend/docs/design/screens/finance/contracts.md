@@ -209,9 +209,9 @@ Decided by the user, 2026-10-26 (`docs/product/features/farm-vs-grain-merchant.m
 
 ## A paid broker replaced or removed (K3)
 
-On saving the contract, with a payment on the broker's bill and `title:read`: dialog "O corretor já recebeu parte", "{nome} ainda tem {R$} a receber neste contrato.". With a fixed amount, while something is left: "Pagar ao corretor atual" (marked), "Não pagar", "Passar para o novo corretor" (only when replacing); the last two ask "Motivo". Buttons "Cancelar" and "Continuar".
+On saving the contract, with a payment on the broker's bill and `title:read`: dialog "O corretor já recebeu parte", "{nome} ainda tem {R$} a receber neste contrato.". While something is left, whatever his commission: "Pagar ao corretor atual" (marked), "Não pagar", "Passar para o novo corretor" (only when replacing); the last two ask "Motivo". Buttons "Cancelar" and "Continuar".
 
-- **Per saca and percentage.** The same choice, hidden while `LEFTOVER_BY_RATE_OFFERED` (`lib/brokerage.ts`) is `false`, until the server settles a load redone after it: the window only says what is left and "Ele continua com esse valor.".
+- **Per saca and percentage** follow `LEFTOVER_BY_RATE_OFFERED` (`lib/brokerage.ts`), `true` since the server settles a load redone after the choice. With `false`, the window only says what is left and "Ele continua com esse valor.".
 - **Under the options.** Per saca or percentage: "Vale só para o que já foi ganho.", and when replacing also "O corretor novo recebe a comissão dele nas cargas com data a partir de hoje.". Fixed amount with "Passar…" chosen: "O corretor novo recebe {R$} além da comissão dele: {comissão nova}."
 - **Loads waiting for a price** (percentage), after the amount: "As entregas que esperam preço não estão nesse valor, e a escolha vale também para elas.", or "…não estão nesse valor e continuam com {nome}." when there is no choice.
 - **What is sent.** `brokerage_leftover: { keeps, passes, reason }`, in cents, from the bill read again each time the window opens: `keeps` is the whole bill ("Pagar") or what was paid, `passes` what is left or `null`. The new broker's own commission (`brokerage.rate`) goes as typed. With nothing left, nothing is sent.
