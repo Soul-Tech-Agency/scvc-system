@@ -205,6 +205,59 @@ fn a_bad_duplicata_never_refuses_the_note() {
     }
 }
 
+fn with_items(items: &str) -> NfeData {
+    let xml = processed(&the_key()).replace("<total>", &format!("{items}<total>"));
+    read(xml.as_bytes()).unwrap()
+}
+
+#[test]
+fn one_item_s_code_tells_which_note_of_a_future_delivery_it_is() {
+    let trip = Some(FutureDelivery::Trip);
+    let invoice = Some(FutureDelivery::Invoice);
+    for (codes, expected) in [
+        (&["5922"][..], invoice),
+        (&["6922"][..], invoice),
+        (&["5116"][..], trip),
+        (&["5117"][..], trip),
+        (&["6116"][..], trip),
+        (&["6117"][..], trip),
+        (&["5102", "6117", "5101"][..], trip),
+        (&["5117", "5922"][..], invoice),
+        (&["5101", "5102", "6107"][..], None),
+        (&[][..], None),
+    ] {
+        let items: String = codes
+            .iter()
+            .map(|code| format!("<det><prod><cProd>1</cProd><CFOP>{code}</CFOP></prod></det>"))
+            .collect();
+
+        assert_eq!(with_items(&items).future_delivery, expected, "{codes:?}");
+    }
+}
+
+#[test]
+fn an_odd_item_never_refuses_the_note_nor_makes_it_a_future_delivery() {
+    for items in [
+        "<det/>",
+        "<det>5922</det>",
+        "<det><prod/></det>",
+        "<det><prod><CFOP/></prod></det>",
+        "<det><prod><CFOP>5.922</CFOP></prod></det>",
+        "<det><prod><CFOP>entrega futura</CFOP></prod></det>",
+        "<det><prod><CFOP>59<!-- -->22</CFOP></prod></det>",
+        "<det><prod><CFOP><b>5922</b></CFOP></prod></det>",
+        "<det><prod><CFOP>5922</CFOP><CFOP>5102</CFOP></prod></det>",
+        "<det><prod><CFOP>5922</CFOP></prod><prod><CFOP>5922</CFOP></prod></det>",
+        "<det><imposto><CFOP>5922</CFOP></imposto></det>",
+        r#"<det xmlns="http://example.com"><prod><CFOP>5922</CFOP></prod></det>"#,
+    ] {
+        let data = with_items(items);
+
+        assert_eq!(data.future_delivery, None, "{items}");
+        assert_eq!(data.total, 2_196_050, "{items}");
+    }
+}
+
 #[test]
 fn up_to_one_hundred_twenty_duplicatas_are_read() {
     let valid = processed(&the_key());

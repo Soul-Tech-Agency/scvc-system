@@ -151,6 +151,11 @@ export const REMOVED_PRODUCT = "Produto removido";
 export const NOT_LINKED = "Sem vínculo";
 export const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e tente de novo.";
 export const REFRESH_LABEL = "Atualizar";
+export const ASK_FOR_ENTRY = "Peça a quem lança no estoque a entrada que faltou";
+
+export function missingStockText(canRegister: boolean): string {
+  return canRegister ? "Registre o que falta no estoque e tente de novo." : `${ASK_FOR_ENTRY}; depois tente de novo.`;
+}
 
 export function isInStock(status: StockStatus): boolean {
   return IN_STOCK_STATUSES.includes(status);

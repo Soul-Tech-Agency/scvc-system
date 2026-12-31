@@ -545,7 +545,7 @@ pub async fn get(
         (status = 403, description = "Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee or cost center in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount or the admission changes (`salary_launch_pending`, message \"Os meses ainda estão sendo lançados. Tente de novo em instantes.\")", body = ErrorBody),
-        (status = 422, description = "The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message \"A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês.\"), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)", body = ErrorBody),
+        (status = 422, description = "The account isn't a member (`not_a_member`), dates that would change the sheet of a closed month (`month_closed`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message \"A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês.\"), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -603,7 +603,7 @@ pub async fn update(
         (status = 403, description = "Missing `employee:update`, or `employee_payment:read` and `employee_payment:create` to move an existing termination later on an employee with a salary (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The employee was changed at the same time (`conflict`), or a termination in the admission month while that month is still being launched (`salary_launch_pending`)", body = ErrorBody),
-        (status = 422, description = "A date missing, before the admission, before the last valid punch, or on or after the admission of the person's next record (`invalid`, with `field` `terminated_on`)", body = ErrorBody),
+        (status = 422, description = "A date missing, before the admission, before the last valid punch, or on or after the admission of the person's next record (`invalid`, with `field` `terminated_on`), or one that would change the sheet of a closed month (`month_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -644,7 +644,7 @@ pub async fn terminate(
         (status = 403, description = "Missing `employee:update` or `employee:create`, or `employee_payment:read` and `employee_payment:create` for a new kind `registered` or `contractor` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The employee was changed at the same time (`conflict`), or a month is still being launched (`salary_launch_pending`)", body = ErrorBody),
-        (status = 422, description = "The record already has a last day (`employee_already_ended`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `kind`, also for the current one; `starts_on`, on or before the admission or the last punch, not the first day of the current or a later month when the employee has a salary, or with a paid salary from it on; `salary`, `pay_day`, `salary_category_id`)", body = ErrorBody),
+        (status = 422, description = "The record already has a last day (`employee_already_ended`), a first day that would change the sheet of a closed month (`month_closed`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `kind`, also for the current one; `starts_on`, on or before the admission or the last punch, not the first day of the current or a later month when the employee has a salary, or with a paid salary from it on; `salary`, `pay_day`, `salary_category_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -693,7 +693,7 @@ pub async fn change_kind(
         (status = 403, description = "Missing `employee:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The employee was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The employee has punches (`employee_has_records`)", body = ErrorBody),
+        (status = 422, description = "The employee has punches or a closed month (`employee_has_records`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

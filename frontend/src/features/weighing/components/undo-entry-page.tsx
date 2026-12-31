@@ -25,11 +25,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { TICKETS_PATH, purchaseHref } from "@/lib/routes";
 
 import {
@@ -184,13 +185,14 @@ function Exits({ preview, uses, query }: { preview: EntryReversal; uses: EntryRe
 function Blockers({ blockers, ref }: { blockers: readonly EntryReversalBlocker[]; ref: Ref<HTMLDivElement> }) {
   const canReadHarvests = useCan("harvest:read");
   const canReadReports = useCan("finance_report:read");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   return (
     <Alert ref={ref} variant="warning" role="status" tabIndex={-1} className="scroll-mt-header">
       <TriangleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-2 [&_p:not(:last-child)]:mb-0">
         {blockers.map((blocker) => (
           <div key={`${blocker.kind}-${blocker.month ?? blocker.harvest_id}`}>
-            <p>{blockerText(blocker)}</p>
+            <p>{blockerText(blocker, canRegister)}</p>
             {blocker.harvest_id && canReadHarvests && canReadReports ? (
               <TextLink
                 href={`/estoque/safras/${blocker.harvest_id}`}

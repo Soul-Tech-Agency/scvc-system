@@ -32,7 +32,7 @@ From 1280 px (narrower, the date goes under the code and the weight under the ow
 |                                                                         Sem safra [Relançar] |
 | De mês fechado                                                                               |
 | O estoque só recebe estas cargas depois que o mês for reaberto. Reabra o mês para lançar.    |
-| 47002   28/09 11:02  …                 …          O mês 09/2026 está fechado.     [Relançar] |
+| 47002   28/09 11:02  …                 …          O mês 09/2026 está fechado. Um dono precisa reabrir o mês.     [Relançar] |
 ```
 
 Phone (360 px):
@@ -69,7 +69,7 @@ The first line that applies shows under the reason. With one, there is no button
 | Case | Text | Link |
 |---|---|---|
 | `ticket.old_ticket_in_review` | "Este ticket pode ser o refeito do ticket {código}, excluído na balança. Enquanto ninguém decidir o {código} em «Exclusões», este não entra no estoque." (+ "O mês {mm/aaaa} também está fechado.") | "Abrir Exclusões" |
-| `insufficient_stock` | "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance. Se a safra estiver fechada, um dono precisa reabrir antes." | "Abrir ticket {código}" |
+| `insufficient_stock` | "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance. Se a safra estiver fechada, um dono precisa reabrir antes." Without `stock_entry_exit:create` (which `movement:create` includes): "… Peça a quem lança no estoque a entrada que faltou; depois relance. …" | "Abrir ticket {código}" |
 | `awaiting_links` | "Confira o produto e o produtor, vincule ou corrija, e relance." | the same |
 | `ticket_not_for_stock` | "Este ticket não vai ao estoque como está: confira o produto e o peso." | the same |
 | `application_required` | "Defensivo e fertilizante da fazenda só saem por uma aplicação no talhão, ou com o comprador vinculado no ticket." | the same |
@@ -80,7 +80,7 @@ The first line that applies shows under the reason. With one, there is no button
 | any other, or none with `can_repost` false | "Não dá para relançar agora. Abra o ticket para ver o motivo." | the same |
 | closed month, already refused for it (`period_closed`) | "Este ticket é de {mm/aaaa}, que está fechado. Nada foi lançado no estoque nem na venda. Quando o mês for reaberto, ele entra sozinho." | none |
 | another load of the same product was sent from this page and the stock didn't answer yet | "Esperando a resposta do estoque sobre o ticket {código}." | none |
-| closed month, refused for another reason | "O mês {mm/aaaa} está fechado." in place of the lack of balance, with "Relançar": the stock checks the month first | none |
+| closed month, refused for another reason | "O mês {mm/aaaa} está fechado. Um dono precisa reabrir o mês." in place of the lack of balance, with "Relançar": the stock checks the month first | none |
 
 ## Who sees what
 

@@ -97,7 +97,7 @@ The weights filled are what the other colheitas left of the ticket (the colheita
 | State | Text |
 |---|---|
 | No linked cerealista | "Nenhuma cerealista está vinculada a esta fazenda." |
-| No `ticket:read` in the cerealista | "Você não tem permissão para ver os tickets desta cerealista." |
+| No `ticket:read` in the cerealista | "Você não tem permissão para ver os tickets desta cerealista. Peça ao dono da cerealista, ou preencha a colheita à mão." |
 | The farm's partner removed there | "O cadastro da fazenda nesta cerealista foi removido." |
 | No ticket in the period | "Nenhum ticket neste período." |
 | More than 100 | "Mostramos só os 100 mais novos. Diminua o período para ver os outros." |

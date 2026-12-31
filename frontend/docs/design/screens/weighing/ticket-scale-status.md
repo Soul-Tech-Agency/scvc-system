@@ -145,7 +145,7 @@ The icon of every entry that comes from the scale ("Alterado na balança", "Tran
 | detected | "Excluído na balança em {data hora}" + " por {usuário da balança}" when known + ". Detectado em {data hora} pelo aplicativo da balança." or "...pela conferência com a balança." | `Trash2` |
 | reversed automatically | "Estorno automático em {data hora}: ticket excluído na balança em {data hora}." | `Undo2` |
 | reversed in the review | "Estoque estornado na revisão por {nome} em {data hora}." | `Undo2` |
-| sent to review | "Enviado para revisão em {data hora}: {motivo}." | `TriangleAlert` |
+| sent to review | "Enviado para revisão em {data hora}: {motivo}."; for `month_closed`, while the month is closed, "O mês {mm/aaaa} está fechado. Um dono precisa reabrir o mês.", and after it "Mês fechado no financeiro." | `TriangleAlert` |
 | kept | "Mantido no sistema por {nome} em {data hora}." | `Pin` |
 | returned | "Voltou na balança em {data hora}; relançado no estoque automaticamente." or "Voltou na balança em {data hora}. Relance no estoque se estiver certo." | `RotateCcw` |
 | reason set | "Motivo da exclusão definido por {nome}: {motivo}." (a change: "Motivo da exclusão alterado por {nome}: de {antes} para {depois}.") | `MessageSquareText` |

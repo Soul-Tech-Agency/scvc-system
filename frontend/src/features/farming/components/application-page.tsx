@@ -190,7 +190,7 @@ function ApplicationStatus({
         title={APPLICATION_PAGE_TEXTS.cancelRefusedTitle}
         headingRef={headingRef}
       >
-        <p>{`${cancelRejectionText(application.stock_rejection)} ${APPLICATION_PAGE_TEXTS.cancelRefusedTail}`}</p>
+        <p>{`${cancelRejectionText(application.stock_rejection, application.started_on)} ${APPLICATION_PAGE_TEXTS.cancelRefusedTail}`}</p>
         {cancelButton}
       </StatusBlock>
     );
@@ -207,7 +207,7 @@ function ApplicationStatus({
     const insufficient = resendError !== null || code === "insufficient_stock";
     return (
       <StatusBlock variant="destructive" icon={CircleX} title={APPLICATION_PAGE_TEXTS.rejectedTitle} headingRef={headingRef}>
-        <p>{resendError ?? rejectionText(code, application.rejected_product_name)}</p>
+        <p>{resendError ?? rejectionText(code, application.rejected_product_name, application.started_on)}</p>
         {insufficient ? <p>{APPLICATION_PAGE_TEXTS.insufficientHint}</p> : null}
         {insufficient && canSeeMovements && application.rejected_product_id ? (
           <TextLink href={productMovementsPath(application.rejected_product_id)}>

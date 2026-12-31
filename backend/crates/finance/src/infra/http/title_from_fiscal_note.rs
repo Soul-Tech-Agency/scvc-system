@@ -237,7 +237,7 @@ pub struct TitleDraftBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 422, description = "The note has no duplicatas (`fiscal_note_without_duplicatas`), is an entry note, its issuer's purchase (`fiscal_note_is_entry`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`)", body = ErrorBody),
+        (status = 422, description = "The note has no duplicatas (`fiscal_note_without_duplicatas`), is an entry note, its issuer's purchase (`fiscal_note_is_entry`), is one of a sale for future delivery, by the CFOP of its items (`fiscal_note_future_delivery`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The fiscal module did not answer (`gateway_error`)", body = ErrorBody),
     )
@@ -340,7 +340,7 @@ pub struct TitleFromFiscalNoteBody {
         (status = 403, description = "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The draft changed since the preview (`fiscal_note_draft_changed`), `confirm_duplicate` was not sent and a live title looks the same (`possible_duplicate_title`, with `duplicates`), something is already registered with the note's amount (`possible_duplicate_title`) or the note's kept file can't be read (`fiscal_note_unread`), or the category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), an entry note, its issuer's purchase (`fiscal_note_is_entry`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), an entry note, its issuer's purchase (`fiscal_note_is_entry`), one of a sale for future delivery (`fiscal_note_future_delivery`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The fiscal module did not answer (`gateway_error`)", body = ErrorBody),
     )

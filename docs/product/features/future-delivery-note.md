@@ -1,6 +1,6 @@
 # Future delivery: one sale, several notes, one debt (backlog #109)
 
-**Status:** specified (2026-12-30), ready to build; no question for the owner, two for the accountant · **Track:** Full (money); slice 3 Normal · **Modules:** `fiscal`, `finance`, `shared_kernel`, `app`, frontend (`fiscal`) · **Company kinds:** farm and grain merchant · **Input:** user, 2026-11-26 (directive 4.1) and 2026-12-29 (FIS-50) · **Rules:** [Titles from fiscal notes](../../../backend/crates/finance/docs/titles-from-fiscal-notes.md), [Invoices](../../../backend/crates/fiscal/docs/invoices.md)
+**Status:** slice 1 in code (2026-12-30), for the big release; slices 2 and 3 ready to build; no question for the owner, two for the accountant · **Track:** Full (money); slice 3 Normal · **Modules:** `fiscal`, `finance`, `shared_kernel`, `app`, frontend (`fiscal`) · **Company kinds:** farm and grain merchant · **Input:** user, 2026-11-26 (directive 4.1) and 2026-12-29 (FIS-50) · **Rules:** [Titles from fiscal notes](../../../backend/crates/finance/docs/titles-from-fiscal-notes.md), [Invoices](../../../backend/crates/fiscal/docs/invoices.md)
 
 All names and figures here are invented. "Note" is the nota fiscal and "bill" the conta a pagar or a receber.
 
@@ -97,8 +97,8 @@ No migration, and nothing is rewritten. An older screen shows the server's text,
 
 ## Notes for the Architect
 
-- **Slice 1:** the file is already opened at that moment to tell an entry from an exit: `find_note_direction` (`fiscal/.../public_queries.rs:140`), the port's `direction()` (`finance/.../ports/fiscal_note_reader.rs:78`), `refuse_entry` (`title/from_fiscal_note.rs:200`, called at 405 and 505). The new refusal comes right after it, from the same reading.
-- `nfe::read` (`shared_kernel/src/nfe/read.rs:234`) reads no items, and refuses a repeated element. Reading `det/prod/CFOP` must never refuse a note accepted today: what is odd or missing is "not future delivery". Slice 2 of [note-to-purchase](note-to-purchase.md) (#154) reads the items in the same place: one after the other. Its form (slice 7) shows the text of AC-1 or AC-2 above the fields.
+- **Slice 1 (built):** the refusal comes right after `refuse_entry` (`title/from_fiscal_note.rs`), from the same reading of the kept file: `fiscal::find_note_reading`, the port's `reading()`, and `NfeData.future_delivery` in `shared_kernel`.
+- `nfe::read` reads only `det/prod/CFOP` of the items, and never refuses a note for it: what is odd or missing is "not future delivery". Slice 2 of [note-to-purchase](note-to-purchase.md) (#154) reads the items in the same place: one after the other. Its form (slice 7) shows the text of AC-1 or AC-2 above the fields.
 - No screen in slice 1: `duplicatas-dialog.tsx:321` shows the server's text.
 - **Slice 2:** the key is in `ide/NFref/refNFe` and, in the notes of the new rule, also in `ide/gPagAntecipado/refNFe` (check it in the layout, NT 2025.002). It is read on request, as `partner_draft.rs` does, and not stored. AC-11 and AC-12 need only the kind and id of N's operation, which `fiscal` has: `finance` isn't touched.
 
@@ -106,7 +106,7 @@ No migration, and nothing is rewritten. An older screen shows the server's text,
 
 | # | What goes live | Module | Depends on |
 |---|---|---|---|
-| 1 | **Neither note makes a bill** (AC-1 to AC-8) | `shared_kernel`, `fiscal`, `finance`, `app` | nothing; **for the big release**, which opens the hole |
+| 1 | **Built.** Neither note makes a bill (AC-1 to AC-8) | `shared_kernel`, `fiscal`, `finance`, `app` | nothing; **for the big release**, which opens the hole |
 | 2 | The trip note finds its sale, the suggestion and the warning, in the API (AC-10 to AC-13, and what AC-9 shows) | `shared_kernel`, `fiscal` | 1 |
 | 3 | The same on the note's page (AC-9, AC-11, AC-12) | frontend `fiscal` | 2 |
 

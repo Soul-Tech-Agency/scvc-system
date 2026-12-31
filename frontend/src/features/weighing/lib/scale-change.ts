@@ -121,9 +121,9 @@ export function changedLine(change: Pick<ScaleChange, "changed_at_scale_at" | "d
   return `Alterado na balança em ${formatDateTime(change.changed_at_scale_at)} · detectado em ${formatDateTime(change.detected_at)}`;
 }
 
-export function reasonsShort(reasons: readonly string[], stockRejection: string | null = null): string {
+export function reasonsShort(reasons: readonly string[], closedMonth: string | null = null): string {
   return reasons
-    .map((code) => reviewReasonText(code, stockRejection).text.replace(/[.:]$/, ""))
+    .map((code) => reviewReasonText(code, null, closedMonth).text.replace(/[.:]$/, ""))
     .join("; ");
 }
 
@@ -250,7 +250,9 @@ function episodeEntry(episode: ScaleChange, joined: ReadonlySet<string>): Histor
     return entry;
   }
   const outcomes: string[] = [];
-  if (episode.reasons.length > 0) outcomes.push(`Enviado para revisão: ${reasonsShort(episode.reasons)}.`);
+  if (episode.reasons.length > 0) {
+    outcomes.push(`Enviado para revisão: ${reasonsShort(episode.reasons, episode.closed_month)}.`);
+  }
   if (episode.status === "declined" && episode.resolved_by) {
     outcomes.push(decisionText(episode, "Mantido como estava"));
   }
@@ -274,6 +276,7 @@ function eventEntry(
   event: ScaleRemovalEvent,
   index: number,
   redoCode: string | null,
+  closedMonth: string | null,
 ): HistoryEntry | null {
   const key = `event-${removal.id}-${index}`;
   const at = event.at;
@@ -291,7 +294,7 @@ function eventEntry(
         at,
         icon: "alert",
         header: removal.reasons.length > 0
-          ? `Enviado para revisão em ${when}: ${reasonsShort(removal.reasons)}.`
+          ? `Enviado para revisão em ${when}: ${reasonsShort(removal.reasons, closedMonth)}.`
           : `Enviado para revisão em ${when}.`,
       };
     case "reversed":
@@ -384,7 +387,7 @@ export function historyEntries(ticket: Ticket): HistoryEntry[] {
     ...episodes.map((episode) => episodeEntry(episode, joined)).filter((entry): entry is HistoryEntry => entry !== null),
     ...(ticket.scale_removals ?? []).flatMap((removal) =>
       (removal.events ?? [])
-        .map((event, index) => eventEntry(removal, event, index, redoCode))
+        .map((event, index) => eventEntry(removal, event, index, redoCode, ticket.closed_month))
         .filter((entry): entry is HistoryEntry => entry !== null),
     ),
     ...redos.flatMap(redoEntries),

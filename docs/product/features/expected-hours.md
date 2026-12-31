@@ -1,6 +1,6 @@
 # Expected hours, absences and holidays on the time clock (backlog #170)
 
-**Status:** slices 1 and 2 built in the API (2026-12-30); slices 3 to 5 can start · **Track:** Full (new tables, personal data) · **Modules:** `staff` (owner), frontend (`staff`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FOL-13, FOL-P7) · **Replaces:** "The work schedule (jornada)" in the Out of scope of [time-clock](time-clock.md); the rest of that line stays out · **Rules:** [Expected hours](../../../backend/crates/staff/docs/expected-hours.md), [Pairs and hours, The monthly sheet](../../../backend/crates/staff/docs/time-clock.md)
+**Status:** slices 1 and 2 built in the API (2026-12-30), with the part of slice 3 that keeps a closed month as it is, and the two dialogs of slice 4 (schedule and absences) on the employee's page; the rest of slices 3 and 4, and slice 5, can start · **Track:** Full (new tables, personal data) · **Modules:** `staff` (owner), frontend (`staff`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FOL-13, FOL-P7) · **Replaces:** "The work schedule (jornada)" in the Out of scope of [time-clock](time-clock.md); the rest of that line stays out · **Rules:** [Expected hours](../../../backend/crates/staff/docs/expected-hours.md), [Pairs and hours, The monthly sheet](../../../backend/crates/staff/docs/time-clock.md)
 
 All names and figures here are invented.
 
@@ -28,6 +28,9 @@ Rita's sheet of October says 89h04. It doesn't say how many hours were expected,
 - The schedule is **hours per weekday**, without entry and exit times: the difference needs nothing else.
 - **Holidays** are the national ones the system already has (`shared_kernel::calendar::national_holidays`, used for the 5th business day). Carnival, Corpus Christi and city holidays are marked by hand as "Folga".
 - The system never calls a day without punches "Falta". Only a person does.
+- "Falta" and "Falta justificada" count only the days with expected hours: from Friday 09/10 to the holiday of Monday 12/10 they are 2, not 4. "Férias" and "Folga" count every day.
+- An absence counts only within the employment: vacation until 30/10 with the last day on 23/10 ends there.
+- What a closed month shows also holds the admission, the termination and "Mudar tipo": a date that would change it is refused, and so is removing the employee.
 
 ## What each day shows
 

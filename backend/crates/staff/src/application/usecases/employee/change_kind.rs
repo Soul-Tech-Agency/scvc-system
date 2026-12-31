@@ -324,7 +324,7 @@ mod tests {
         RegisterEmployeeRequest, RegisterEmployeeUseCase,
     };
     use crate::application::usecases::fixtures::{
-        World, at, clock_on, date, invalid_field, member, owner, rule_code,
+        FULL_WEEK, World, at, clock_on, date, invalid_field, member, owner, rule_code,
     };
     use crate::enterprise::entities::salary_launch::SalaryLaunchStatus::{
         self, Rejected, Requested,
@@ -719,6 +719,22 @@ mod tests {
 
             assert_eq!(message(result), FIRST_DAY_ONLY, "{starts_on}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_start_that_changes_a_closed_month_of_the_old_record_is_refused() {
+        let world = World::new();
+        world.schedule(&world.jose, "2026-09-01", FULL_WEEK);
+        world.close_month(&world.jose, "2026-09");
+        let usecase = usecase(&world, "2026-11-20", world.finance());
+        let actor = owner(world.company_id);
+        let on = |starts_on: &str| to_day_laborer(world.jose.id(), starts_on);
+
+        let refused = usecase.handle(&actor, on("2026-09-30")).await;
+
+        assert_eq!(rule_code(refused), "month_closed");
+        assert_eq!(world.store.employees().len(), 3);
+        assert!(usecase.handle(&actor, on("2026-10-01")).await.is_ok());
     }
 
     #[tokio::test]

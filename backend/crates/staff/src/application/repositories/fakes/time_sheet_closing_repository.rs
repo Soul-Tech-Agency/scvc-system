@@ -5,10 +5,12 @@ use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use super::store::{FakeStore, conflict};
+use crate::application::repositories::traits::absence_repository::AbsenceRepository;
 use crate::application::repositories::traits::time_punch_repository::OWN_CHANGES_MAX;
 use crate::application::repositories::traits::time_sheet_closing_repository::{
-    PunchesRead, TimeSheetClosingRepository,
+    SheetRead, TimeSheetClosingRepository,
 };
+use crate::application::repositories::traits::work_schedule_repository::WorkScheduleRepository;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
 use crate::enterprise::value_objects::month::Month;
 
@@ -62,37 +64,40 @@ impl TimeSheetClosingRepository for FakeStore {
         Ok(own)
     }
 
-    async fn punches_read(
+    async fn sheet_read(
         &self,
         company_id: Uuid,
         employee_id: Uuid,
-    ) -> Result<PunchesRead, RepositoryError> {
+    ) -> Result<SheetRead, RepositoryError> {
+        let ids = [employee_id];
         let versions: Vec<i64> = self
             .punches()
             .iter()
             .filter(|punch| punch.company_id() == company_id && punch.employee_id() == employee_id)
             .map(|punch| punch.version())
             .collect();
-        Ok(PunchesRead {
-            count: versions.len() as i64,
-            versions: versions.iter().sum(),
+        Ok(SheetRead {
+            punches: versions.len() as i64,
+            punch_versions: versions.iter().sum(),
+            schedules: WorkScheduleRepository::of_employees(self, company_id, &ids).await?,
+            absences: AbsenceRepository::of_employees(self, company_id, &ids).await?,
         })
     }
 
     async fn register(
         &self,
         closing: &TimeSheetClosing,
-        read: PunchesRead,
+        read: SheetRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         if !self.employee_is_live(closing.company_id(), closing.employee_id()) {
             return Err(conflict("staff.employees"));
         }
         let now = self
-            .punches_read(closing.company_id(), closing.employee_id())
+            .sheet_read(closing.company_id(), closing.employee_id())
             .await?;
         if now != read {
-            return Err(conflict("staff.time_punches"));
+            return Err(conflict("staff.time_sheet_closings"));
         }
         if self
             .open_months(closing.employee_id())

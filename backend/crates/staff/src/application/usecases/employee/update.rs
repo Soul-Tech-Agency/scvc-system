@@ -483,7 +483,7 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
     use crate::application::usecases::fixtures::{
-        World, at, conflict_code, date, invalid_field, member, owner, rule_code, user,
+        FULL_WEEK, World, at, conflict_code, date, invalid_field, member, owner, rule_code, user,
     };
 
     fn usecase(world: &World) -> UpdateEmployeeUseCase {
@@ -679,6 +679,46 @@ mod tests {
 
         assert_eq!(terminated.data.terminated_on(), Some(date("2025-01-31")));
         assert_eq!(undone.data.terminated_on(), None);
+    }
+
+    #[tokio::test]
+    async fn a_date_that_changes_a_closed_month_is_refused_and_only_then() {
+        let world = World::new();
+        world.schedule(&world.jose, "2025-01-01", FULL_WEEK);
+        world.close_month(&world.jose, "2025-02");
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+        let admitted = |day: &str| UpdateEmployeeRequest {
+            admitted_on: Some(date(day)),
+            ..UpdateEmployeeRequest::new(world.jose.id())
+        };
+        let last_day = |day: Option<&str>| UpdateEmployeeRequest {
+            terminated_on: Some(day.map(date)),
+            ..UpdateEmployeeRequest::new(world.jose.id())
+        };
+
+        for request in [admitted("2025-02-04"), last_day(Some("2025-02-20"))] {
+            let refused = usecase.handle(&actor, request).await;
+
+            assert_eq!(rule_code(refused), "month_closed");
+        }
+        assert_eq!(
+            world.store.employee(world.jose.id()),
+            Some(world.jose.clone())
+        );
+        for request in [
+            admitted("2025-01-20"),
+            last_day(Some("2025-02-28")),
+            last_day(None),
+        ] {
+            assert!(usecase.handle(&actor, request).await.is_ok());
+        }
+
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.change_termination(Some(date("2025-02-20")));
+        });
+        let undone = usecase.handle(&actor, last_day(None)).await;
+        assert_eq!(rule_code(undone), "month_closed");
     }
 
     #[tokio::test]

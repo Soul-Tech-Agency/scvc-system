@@ -8,8 +8,9 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 import { useRefusedBill } from "../api/refused-bill";
@@ -282,6 +283,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
 function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
   const canRevert = useCanTouchStock();
   const canSeeMovements = useCan("movement:read");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   const producer = participantOf(ticket, "producer");
   const product = ticket.product;
   const productText = product
@@ -301,7 +303,9 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
       : ticket.harvest_name === null
         ? "Safra: não encontrada (escolhida)"
         : `Safra: ${ticket.harvest_name} (escolhida)`;
-  const refusal = ticket.stock_rejection ? reversalRejection(ticket.stock_rejection) : null;
+  const refusal = ticket.stock_rejection
+    ? reversalRejection(ticket.stock_rejection, ticket.closed_month, canRegister)
+    : null;
   const canSeeUndo =
     canRevert && ticket.direction === "inbound" && ticket.stock_rejection === "insufficient_stock";
   return (

@@ -1247,7 +1247,7 @@ mod tests {
         .unwrap();
         let closings = PgTimeSheetClosingRepository::new(pool.clone());
         let read = closings
-            .punches_read(pg.world.company_id, pg.world.jose.id())
+            .sheet_read(pg.world.company_id, pg.world.jose.id())
             .await
             .unwrap();
         closings
@@ -1317,7 +1317,7 @@ mod tests {
         })
         .unwrap();
         let read = closings
-            .punches_read(pg.world.company_id, pg.world.jose.id())
+            .sheet_read(pg.world.company_id, pg.world.jose.id())
             .await
             .unwrap();
         closings

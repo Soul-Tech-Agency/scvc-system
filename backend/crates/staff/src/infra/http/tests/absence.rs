@@ -66,6 +66,14 @@ async fn an_absence_explains_its_days_on_the_sheet_and_on_his_own(pool: PgPool) 
         ])
     );
     assert_eq!(november["data"]["absences"], json!([vacation]));
+    assert_eq!(
+        november["data"]["totals"]["situations"],
+        json!([
+            { "situation": "holiday", "days": 2 },
+            { "situation": "vacation", "days": 5 },
+            { "situation": "missing", "days": 19 }
+        ])
+    );
     assert_eq!(status, StatusCode::OK, "{own}");
     assert_eq!(own["data"]["days"], october["data"]["days"]);
     assert_eq!(own["data"]["absences"], october["data"]["absences"]);

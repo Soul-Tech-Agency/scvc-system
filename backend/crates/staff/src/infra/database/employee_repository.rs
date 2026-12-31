@@ -7,7 +7,9 @@ use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::salary_ledger_repository::lock_employee_any;
 use super::termination_repository::access_kept;
+use super::work_schedule_repository::keep_closed_months;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::employee_repository::{
     EmployeeFilter, EmployeeRepository, StatusFilter,
@@ -464,11 +466,15 @@ pub(super) async fn insert_employee(
 
 /// The `UPDATE` with the version read; it also takes the employee row's lock. A changed or undone
 /// `terminated_on` clears `termination_published_at`, so the date in force is published again.
-/// Under the row's lock, a punch that counts after his last day is refused with its date.
+/// Under the row's lock, a punch that counts after his last day is refused with its date, and so
+/// is what a closed month doesn't allow.
 pub(super) async fn update_employee(
     conn: &mut PgConnection,
     employee: &Employee,
 ) -> Result<(), UseCaseError> {
+    let stored = lock_employee_any(conn, employee.company_id(), employee.id())
+        .await?
+        .ok_or_else(|| conflict("staff.employees"))?;
     let updated = sqlx::query(
         "UPDATE staff.employees
          SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
@@ -495,6 +501,7 @@ pub(super) async fn update_employee(
     if updated.rows_affected() != 1 {
         return Err(conflict("staff.employees").into());
     }
+    keep_closed_months(conn, &stored, employee).await?;
     if let Some(last_day) = employee
         .terminated_on()
         .filter(|_| employee.deleted_at().is_none())
@@ -577,8 +584,14 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, date};
+    use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+    use crate::application::repositories::traits::work_schedule_repository::{
+        ExpectedHoursRead, WorkScheduleRepository,
+    };
+    use crate::application::usecases::fixtures::{FULL_WEEK, World, date, rule_code};
     use crate::infra::database::testing::{action, migrate};
+    use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+    use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
     async fn stored(pool: &PgPool) -> (PgEmployeeRepository, World) {
         migrate(pool).await;
@@ -745,6 +758,47 @@ mod tests {
         assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
         assert_eq!(stored.version(), 2);
         assert_eq!(stored.job_title(), "Encarregado");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_month_refuses_the_dates_and_the_removal_that_would_change_it(pool: PgPool) {
+        let (_, world) = stored(&pool).await;
+        let jose = &world.jose;
+        let schedule = world.schedule(jose, "2026-09-01", FULL_WEEK);
+        PgWorkScheduleRepository::new(pool.clone())
+            .save(
+                &schedule,
+                world.manager_user,
+                &ExpectedHoursRead::default(),
+                &action(jose.id()),
+            )
+            .await
+            .unwrap();
+        world.close_month(jose, "2026-09");
+        let closing = world.store.closings().remove(0);
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = closings
+            .sheet_read(world.company_id, jose.id())
+            .await
+            .unwrap();
+        closings
+            .register(&closing, read, &action(closing.id()))
+            .await
+            .unwrap();
+        let saved = async |change: fn(&mut Employee)| {
+            let mut jose = world.jose.clone();
+            change(&mut jose);
+            let mut tx = pool.begin().await.unwrap();
+            update_employee(&mut tx, &jose).await
+        };
+
+        let before_its_end = saved(|jose| jose.change_termination(Some(date("2026-09-29")))).await;
+        let at_its_end = saved(|jose| jose.change_termination(Some(date("2026-09-30")))).await;
+        let removed = saved(Employee::remove).await;
+
+        assert_eq!(rule_code(before_its_end), "month_closed");
+        assert!(at_its_end.is_ok());
+        assert_eq!(rule_code(removed), "employee_has_records");
     }
 
     #[sqlx::test(migrations = false)]

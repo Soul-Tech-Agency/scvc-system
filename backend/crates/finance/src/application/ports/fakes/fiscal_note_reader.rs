@@ -3,16 +3,16 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
-use shared_kernel::nfe::NoteDirection;
+use shared_kernel::nfe::{FutureDelivery, NoteDirection, NoteReading};
 use uuid::Uuid;
 
 use crate::application::ports::fiscal_note_reader::{FiscalNoteReader, NoteForTitle};
 
-/// Every note is an exit until `set_direction` says otherwise.
+/// Every note is an ordinary exit until a test says otherwise.
 #[derive(Default)]
 pub struct FakeFiscalNoteReader {
     notes: Mutex<HashMap<(Uuid, Uuid), NoteForTitle>>,
-    directions: Mutex<HashMap<Uuid, Option<NoteDirection>>>,
+    readings: Mutex<HashMap<Uuid, Option<NoteReading>>>,
 }
 
 impl FakeFiscalNoteReader {
@@ -40,10 +40,26 @@ impl FakeFiscalNoteReader {
     }
 
     pub fn set_direction(&self, invoice_id: Uuid, direction: Option<NoteDirection>) {
-        self.directions
-            .lock()
-            .unwrap()
-            .insert(invoice_id, direction);
+        self.set_reading(invoice_id, direction, None);
+    }
+
+    pub fn set_future_delivery(&self, invoice_id: Uuid, kind: FutureDelivery) {
+        self.set_reading(invoice_id, Some(NoteDirection::Outbound), Some(kind));
+    }
+
+    fn set_reading(
+        &self,
+        invoice_id: Uuid,
+        direction: Option<NoteDirection>,
+        future_delivery: Option<FutureDelivery>,
+    ) {
+        self.readings.lock().unwrap().insert(
+            invoice_id,
+            direction.map(|direction| NoteReading {
+                direction,
+                future_delivery,
+            }),
+        );
     }
 }
 
@@ -62,17 +78,20 @@ impl FiscalNoteReader for FakeFiscalNoteReader {
             .cloned())
     }
 
-    async fn direction(
+    async fn reading(
         &self,
         _company_id: Uuid,
         invoice_id: Uuid,
-    ) -> Result<Option<NoteDirection>, UseCaseError> {
+    ) -> Result<Option<NoteReading>, UseCaseError> {
         Ok(self
-            .directions
+            .readings
             .lock()
             .unwrap()
             .get(&invoice_id)
             .copied()
-            .unwrap_or(Some(NoteDirection::Outbound)))
+            .unwrap_or(Some(NoteReading {
+                direction: NoteDirection::Outbound,
+                future_delivery: None,
+            })))
     }
 }

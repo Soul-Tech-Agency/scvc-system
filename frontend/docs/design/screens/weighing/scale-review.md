@@ -96,7 +96,7 @@ Phone (360 px): one column, the same items, the facts stacked; the two decision 
 
 In "Alterações", a correction held by a closed month reads "A balança corrigiu o peso deste ticket de {antes} para {depois}, mas o mês {mm/aaaa} está fechado. Nada mudou no estoque nem na venda." (net weights; "A balança corrigiu este ticket, mas…" when the weight is the same), with "Reabra o mês para aplicar a correção." or "Um dono precisa reabrir o mês para aplicar a correção."; "Aceitar" is not offered while the month is closed. After it: "Já dá para aplicar a correção."
 
-The undo dialogs warn first: "O mês {mm/aaaa} está fechado. O estorno leva a data do lançamento, então um dono precisa reabrir o mês antes." (*proposed*; user, 2026-12-29: an undo takes the original day). The stock refuses it while the month is closed, and the ticket stays in the stock with "O mês deste lançamento está fechado no financeiro. Peça a um dono para reabrir o mês e tente de novo."
+The undo dialogs warn first: "O mês {mm/aaaa} está fechado. O estorno leva a data do lançamento, então um dono precisa reabrir o mês antes." (*proposed*; user, 2026-12-29: an undo takes the original day). The stock refuses it while the month is closed, and the ticket stays in the stock with "O mês {mm/aaaa} está fechado. Um dono precisa reabrir o mês. Depois, tente de novo."
 
 ## Components
 

@@ -40,13 +40,14 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
 import { COMPANY_STOCK_LABEL, PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys } from "@/lib/records/products";
@@ -213,6 +214,7 @@ function SituationNotice({
   onRefresh: () => void;
   onRevert: () => void;
 }) {
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   const situation = situationOf(ticket);
   switch (situation) {
     case "conferir_duplicado": {
@@ -268,7 +270,9 @@ function SituationNotice({
         </Alert>
       );
     case "posted": {
-      const refusal = ticket.stock_rejection ? reversalRejection(ticket.stock_rejection) : null;
+      const refusal = ticket.stock_rejection
+        ? reversalRejection(ticket.stock_rejection, ticket.closed_month, canRegister)
+        : null;
       return (
         <Alert variant="warning" role="status">
           <TriangleAlert aria-hidden="true" />

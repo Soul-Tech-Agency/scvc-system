@@ -1,10 +1,11 @@
+import { closedMonthText } from "@/lib/month";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { kgDecimalToGrams } from "@/lib/units";
 
-import { MONTH_REOPENED } from "./closed-month";
+import { MONTH_REOPENED, PERIOD_CLOSED } from "./closed-month";
 import { isManualTicket } from "./manual-ticket";
 import type { Ticket, TicketParticipant } from "../api/tickets";
-import { IN_STOCK_STATUSES, type PartnerType } from "./labels";
+import { IN_STOCK_STATUSES, missingStockText, type PartnerType } from "./labels";
 
 export type RejectionFix = "product" | "producer" | "correct" | "manual" | null;
 
@@ -96,10 +97,8 @@ const UNKNOWN_REJECTION =
   "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema.";
 
 const REVERSAL_REJECTIONS: Readonly<Record<string, string>> = {
-  insufficient_stock:
-    "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo.",
-  period_closed:
-    "O mês deste lançamento está fechado no financeiro. Peça a um dono para reabrir o mês e tente de novo.",
+  [PERIOD_CLOSED]:
+    "O mês deste lançamento estava fechado no financeiro. Se já foi reaberto, tente de novo.",
   product_not_found: "O produto deste ticket não existe mais no estoque.",
   movement_not_found: "O estoque não achou o movimento deste ticket. Avise quem cuida do sistema.",
   title_has_settlements:
@@ -125,7 +124,20 @@ export function rejectionCause(
   return { text: UNKNOWN_REJECTION, short: null, fix: null, code };
 }
 
-export function reversalRejection(code: string): { text: string; code: string | null } {
+export function reversalRejection(
+  code: string,
+  closedMonth: string | null = null,
+  canRegister = true,
+): { text: string; code: string | null } {
+  if (code === "insufficient_stock") {
+    return {
+      text: `O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. ${missingStockText(canRegister)}`,
+      code: null,
+    };
+  }
+  if (code === PERIOD_CLOSED && closedMonth) {
+    return { text: `${closedMonthText(closedMonth)} Depois, tente de novo.`, code: null };
+  }
   const known = Object.hasOwn(REVERSAL_REJECTIONS, code) ? REVERSAL_REJECTIONS[code] : undefined;
   return known ? { text: known, code: null } : { text: UNKNOWN_REVERSAL_REJECTION, code };
 }

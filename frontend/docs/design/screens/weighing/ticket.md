@@ -202,7 +202,8 @@ When there are two missing links, the first button is `default` and the second `
 
 | Code | Text |
 |---|---|
-| `insufficient_stock` | "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo." |
+| `insufficient_stock` | "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo." Without `stock_entry_exit:create` (which `movement:create` includes): "… Peça a quem lança no estoque a entrada que faltou; depois tente de novo." |
+| `period_closed` | "O mês {mm/aaaa} está fechado. Um dono precisa reabrir o mês. Depois, tente de novo."; once `closed_month` is null (reopened), "O mês deste lançamento estava fechado no financeiro. Se já foi reaberto, tente de novo." |
 | `product_not_found` | "O produto deste ticket não existe mais no estoque." |
 | `movement_not_found` | "O estoque não achou o movimento deste ticket. Avise quem cuida do sistema." |
 | `invalid` | "O estoque não conseguiu desfazer este lançamento. Avise quem cuida do sistema." |

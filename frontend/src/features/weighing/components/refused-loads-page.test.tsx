@@ -282,6 +282,25 @@ describe("loads that can't be posted now", () => {
     expect(screen.queryByRole("button", { name: /Relançar/ })).not.toBeInTheDocument();
   });
 
+  it("sends who can't post in the stock to someone who can", async () => {
+    serveStock([aLoad({ can_repost: false, repost_blocker: "insufficient_stock" })]);
+    const scale = renderPage(<RefusedLoadsPage />, { membership: restrictedTo("ticket:read", "ticket:update") });
+    expect(
+      await screen.findByText(
+        "Hoje o estoque recusaria de novo: falta saldo. Peça a quem lança no estoque a entrada que faltou; depois relance. Se a safra estiver fechada, um dono precisa reabrir antes.",
+      ),
+    ).toBeInTheDocument();
+    scale.unmount();
+
+    for (const permission of ["stock_entry_exit:create", "movement:create"]) {
+      const page = renderPage(<RefusedLoadsPage />, {
+        membership: restrictedTo("ticket:read", "ticket:update", permission),
+      });
+      expect(await screen.findByText(/Registre no estoque a entrada que faltou e depois relance\./)).toBeInTheDocument();
+      page.unmount();
+    }
+  });
+
   it("names the ticket that may be the same load", async () => {
     serveStock([
       aLoad({
@@ -354,7 +373,7 @@ describe("loads of a closed month", () => {
       "O estoque só recebe estas cargas depois que o mês for reaberto. Reabra o mês para lançar.",
     );
     const table = within(section).getByRole("table", { name: `${TITLE}, de mês fechado` });
-    expect(table).toHaveTextContent("O mês 09/2026 está fechado.");
+    expect(table).toHaveTextContent("O mês 09/2026 está fechado. Um dono precisa reabrir o mês.");
     expect(table).not.toHaveTextContent("Hoje o estoque recusaria de novo");
     expect(within(screen.getByRole("table", { name: TITLE })).getAllByRole("link", { name: /^\d+$/ })).toHaveLength(1);
 

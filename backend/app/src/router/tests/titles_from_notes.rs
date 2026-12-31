@@ -621,6 +621,61 @@ async fn an_entry_note_makes_no_account_whoever_issued_it(pool: PgPool) {
     assert_eq!(titles["meta"]["total"], 0, "{titles}");
 }
 
+/// The notes were imported before, and only their kept files say what they are.
+#[sqlx::test]
+async fn neither_note_of_a_sale_for_future_delivery_makes_an_account(pool: PgPool) {
+    let world = World::start(pool).await;
+    world.supplier().await;
+    let category = qa_category(&world.api, &world.token, &world.company, "Insumos").await;
+    let item = |cfop: &str| format!("<det><prod><CFOP>{cfop}</CFOP></prod></det>");
+    for (number, items, starts_with) in [
+        (
+            91,
+            item("5922"),
+            "Esta é uma nota de venda para entrega futura: a mercadoria vem depois",
+        ),
+        (
+            92,
+            [item("5102"), item("6117"), item("5101")].concat(),
+            "Esta nota é uma entrega de uma venda para entrega futura",
+        ),
+    ] {
+        let key = access_key(number);
+        let xml = String::from_utf8(note_xml_of(&key, "10000.00", DUPLICATAS))
+            .unwrap()
+            .replace("<total>", &format!("{items}<total>"));
+        let note = world.import(&key, xml.as_bytes()).await;
+        let confirmation = json!({
+            "invoice_id": note,
+            "category_id": category,
+            "draft_sha256": "x",
+            "confirm_duplicate": true
+        });
+
+        for (method, path, body) in [
+            ("GET", draft_of(&note), None),
+            ("POST", CREATE.to_string(), Some(confirmation)),
+        ] {
+            let (status, answer) = world.call(method, &path, body).await;
+
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{method} {answer}"
+            );
+            assert_eq!(
+                answer["error"]["code"], "fiscal_note_future_delivery",
+                "{method}"
+            );
+            let message = answer["error"]["message"].as_str().unwrap();
+            assert!(message.starts_with(starts_with), "{method} {message}");
+        }
+    }
+
+    let (_, titles) = world.call("GET", "/titles", None).await;
+    assert_eq!(titles["meta"]["total"], 0, "{titles}");
+}
+
 #[sqlx::test]
 async fn a_purchase_with_the_notes_amount_waits_for_the_confirmation(pool: PgPool) {
     let (world, note) = start(pool).await;

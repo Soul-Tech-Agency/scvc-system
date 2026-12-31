@@ -48,13 +48,12 @@ async fn lock_employee(
     locked.ok_or_else(|| conflict("staff.employees"))
 }
 
-async fn check_closed_months(
+async fn closed_months(
     conn: &mut PgConnection,
     company_id: Uuid,
     employee_id: Uuid,
-    expected: &[Month],
-) -> Result<(), RepositoryError> {
-    let stored: Vec<chrono::NaiveDate> = sqlx::query_scalar(
+) -> Result<Vec<Month>, RepositoryError> {
+    let months: Vec<chrono::NaiveDate> = sqlx::query_scalar(
         "SELECT month FROM staff.time_sheet_closings
          WHERE company_id = $1 AND employee_id = $2 AND reopened_at IS NULL
          ORDER BY month",
@@ -63,10 +62,21 @@ async fn check_closed_months(
     .bind(employee_id)
     .fetch_all(&mut *conn)
     .await?;
-    let mut expected: Vec<chrono::NaiveDate> =
-        expected.iter().map(|month| month.first_day()).collect();
+    months
+        .into_iter()
+        .map(|month| Month::restore(month).map_err(corrupt))
+        .collect()
+}
+
+async fn check_closed_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+    expected: &[Month],
+) -> Result<(), RepositoryError> {
+    let mut expected = expected.to_vec();
     expected.sort();
-    if stored == expected {
+    if closed_months(conn, company_id, employee_id).await? == expected {
         Ok(())
     } else {
         Err(conflict("staff.time_sheet_closings"))

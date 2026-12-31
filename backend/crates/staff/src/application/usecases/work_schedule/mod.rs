@@ -68,11 +68,8 @@ fn keep_closed_months(
 ) -> Result<(), UseCaseError> {
     let before = ExpectedHours::new(employee, read.schedules.clone(), &read.absences);
     let after = ExpectedHours::new(employee, after, &read.absences);
-    let closed = || read.closed_months.iter().copied();
-    let changed = closed()
-        .filter(|month| before.of_month(*month) != after.of_month(*month))
-        .max();
-    let (Some(changed), Some(last)) = (changed, closed().max()) else {
+    let changed = before.last_change(&after, &read.closed_months);
+    let (Some(changed), Some(last)) = (changed, read.closed_months.iter().max()) else {
         return Ok(());
     };
     Err(rule(

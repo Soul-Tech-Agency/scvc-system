@@ -182,6 +182,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_employee_with_a_closed_month_is_terminated_not_removed() {
+        let world = World::new();
+        world.close_month(&world.maria, "2026-10");
+        let request = || RemoveEmployeeRequest {
+            id: world.maria.id(),
+        };
+        let actor = owner(world.company_id);
+
+        let refused = usecase(&world).handle(&actor, request()).await;
+
+        assert_eq!(rule_code(refused), "employee_has_records");
+        assert!(!world.store.employee(world.maria.id()).unwrap().is_removed());
+        world.store.update_closing(0, |closing| {
+            closing
+                .reopen(world.manager_user, Some("Fechado por engano"))
+                .unwrap();
+        });
+        assert!(usecase(&world).handle(&actor, request()).await.is_ok());
+    }
+
+    #[tokio::test]
     async fn requires_employee_delete_in_the_company() {
         let world = World::new();
 

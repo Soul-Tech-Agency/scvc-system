@@ -2,13 +2,13 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{RepositoryError, outbox};
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{conflict, corrupt, lock_employee};
+use super::{absence_repository, conflict, corrupt, lock_employee, work_schedule_repository};
 use crate::application::repositories::traits::time_punch_repository::OWN_CHANGES_MAX;
 use crate::application::repositories::traits::time_sheet_closing_repository::{
-    PunchesRead, TimeSheetClosingRepository,
+    SheetRead, TimeSheetClosingRepository,
 };
 use crate::enterprise::entities::time_sheet_closing::{TimeSheetClosing, TimeSheetClosingRecord};
 use crate::enterprise::value_objects::month::Month;
@@ -63,20 +63,26 @@ impl PgTimeSheetClosingRepository {
     }
 }
 
-async fn punches_read(
-    executor: impl PgExecutor<'_>,
+async fn sheet_read(
+    conn: &mut PgConnection,
     company_id: Uuid,
     employee_id: Uuid,
-) -> Result<PunchesRead, RepositoryError> {
-    let (count, versions) = sqlx::query_as(
+) -> Result<SheetRead, RepositoryError> {
+    let (punches, punch_versions) = sqlx::query_as(
         "SELECT count(*), COALESCE(sum(version), 0)::bigint FROM staff.time_punches
          WHERE company_id = $1 AND employee_id = $2",
     )
     .bind(company_id)
     .bind(employee_id)
-    .fetch_one(executor)
+    .fetch_one(&mut *conn)
     .await?;
-    Ok(PunchesRead { count, versions })
+    let ids = [employee_id];
+    Ok(SheetRead {
+        punches,
+        punch_versions,
+        schedules: work_schedule_repository::of_employees(&mut *conn, company_id, &ids).await?,
+        absences: absence_repository::of_employees(&mut *conn, company_id, &ids).await?,
+    })
 }
 
 #[async_trait]
@@ -143,24 +149,25 @@ impl TimeSheetClosingRepository for PgTimeSheetClosingRepository {
         .collect()
     }
 
-    async fn punches_read(
+    async fn sheet_read(
         &self,
         company_id: Uuid,
         employee_id: Uuid,
-    ) -> Result<PunchesRead, RepositoryError> {
-        punches_read(&self.pool, company_id, employee_id).await
+    ) -> Result<SheetRead, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        sheet_read(&mut conn, company_id, employee_id).await
     }
 
     async fn register(
         &self,
         closing: &TimeSheetClosing,
-        read: PunchesRead,
+        read: SheetRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         lock_employee(&mut tx, closing.company_id(), closing.employee_id()).await?;
-        if punches_read(&mut *tx, closing.company_id(), closing.employee_id()).await? != read {
-            return Err(conflict("staff.time_punches"));
+        if sheet_read(&mut tx, closing.company_id(), closing.employee_id()).await? != read {
+            return Err(conflict("staff.time_sheet_closings"));
         }
         sqlx::query(
             "INSERT INTO staff.time_sheet_closings
@@ -217,16 +224,24 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
+    use crate::application::repositories::traits::absence_repository::AbsenceRepository;
     use crate::application::repositories::traits::employee_repository::EmployeeRepository;
     use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-    use crate::application::usecases::fixtures::{World, at, date};
+    use crate::application::repositories::traits::work_schedule_repository::{
+        ExpectedHoursRead, WorkScheduleRepository,
+    };
+    use crate::application::usecases::fixtures::{FULL_WEEK, World, at, date};
     use crate::enterprise::entities::time_sheet_closing::NewClosing;
+    use crate::infra::database::absence_repository::PgAbsenceRepository;
     use crate::infra::database::employee_repository::PgEmployeeRepository;
     use crate::infra::database::testing::{action, migrate};
+    use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
-    const NO_PUNCHES: PunchesRead = PunchesRead {
-        count: 0,
-        versions: 0,
+    const NO_PUNCHES: SheetRead = SheetRead {
+        punches: 0,
+        punch_versions: 0,
+        schedules: Vec::new(),
+        absences: Vec::new(),
     };
 
     fn october(world: &World) -> TimeSheetClosing {
@@ -272,7 +287,7 @@ mod tests {
             .unwrap();
         let repository = PgTimeSheetClosingRepository::new(pool.clone());
         let read = repository
-            .punches_read(world.company_id, world.jose.id())
+            .sheet_read(world.company_id, world.jose.id())
             .await
             .unwrap();
 
@@ -284,6 +299,64 @@ mod tests {
             .await;
 
         assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        assert!(accepted.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_is_refused_when_a_schedule_or_an_absence_was_saved_after_the_sheet_was_read(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let world = World::new();
+        let jose = &world.jose;
+        PgEmployeeRepository::new(pool.clone())
+            .register(jose, &action(jose.id()))
+            .await
+            .unwrap();
+        let closing = october(&world);
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = async || {
+            closings
+                .sheet_read(world.company_id, jose.id())
+                .await
+                .unwrap()
+        };
+        let empty = read().await;
+        let schedule = world.schedule(jose, "2026-10-01", FULL_WEEK);
+        PgWorkScheduleRepository::new(pool.clone())
+            .save(
+                &schedule,
+                world.manager_user,
+                &ExpectedHoursRead::default(),
+                &action(jose.id()),
+            )
+            .await
+            .unwrap();
+        let scheduled = read().await;
+        let expected = ExpectedHoursRead {
+            schedules: vec![schedule],
+            ..ExpectedHoursRead::default()
+        };
+        PgAbsenceRepository::new(pool.clone())
+            .register(
+                &world.absence(jose, "vacation", "2026-10-19", "2026-10-30"),
+                world.manager_user,
+                &expected,
+                &action(jose.id()),
+            )
+            .await
+            .unwrap();
+
+        for before in [empty, scheduled] {
+            let refused = closings
+                .register(&closing, before, &action(closing.id()))
+                .await;
+            assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        }
+        let now = read().await;
+        let accepted = closings
+            .register(&closing, now, &action(closing.id()))
+            .await;
         assert!(accepted.is_ok());
     }
 
@@ -338,7 +411,7 @@ mod tests {
             .unwrap();
             assert!(adjustment.created_at() <= closing.created_at());
             let read = closings
-                .punches_read(world.company_id, employee.id())
+                .sheet_read(world.company_id, employee.id())
                 .await
                 .unwrap();
             let adjust_action = action(saida.id());

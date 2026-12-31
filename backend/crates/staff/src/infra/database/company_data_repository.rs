@@ -174,6 +174,22 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(partner_id)
         .execute(&mut *tx)
         .await?;
+        for statement in [
+            "DELETE FROM staff.work_schedules s
+             USING staff.employees e
+             WHERE s.employee_id = e.id AND s.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2 AND s.removed_at IS NOT NULL",
+            "DELETE FROM staff.absences a
+             USING staff.employees e
+             WHERE a.employee_id = e.id AND a.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2 AND a.removed_at IS NOT NULL",
+        ] {
+            sqlx::query(statement)
+                .bind(company_id)
+                .bind(partner_id)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query(
             "UPDATE staff.employees SET job_title = '', notes = NULL
              WHERE company_id = $1 AND partner_id = $2",
