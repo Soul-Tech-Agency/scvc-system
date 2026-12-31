@@ -29907,7 +29907,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The line already in a match, by hand or automatic (`already_matched`); an entry of the same date and value separated from this line before (`line_already_posted`); the account or the category removed at the same time (`conflict`) */
+            /** @description The line already in a match, by hand or automatic (`already_matched`); an entry taken off this line by an undo, of any kind, day or value, while nothing matches it (`line_already_posted`); the account or the category removed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
