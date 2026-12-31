@@ -91,7 +91,6 @@ import {
 } from "./operation-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { PurchasePriceDialog } from "./purchase-price-dialog";
-import { PurchaseTaxGuides } from "./purchase-tax-guides";
 import { PurchaseTaxMonth } from "./purchase-tax-month";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
@@ -549,7 +548,6 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
         </ul>
       )}
       <PurchaseTaxMonth purchase={purchase} heading={heading} />
-      <PurchaseTaxGuides purchase={purchase} />
       <div className="flex max-w-prose flex-col items-start gap-1 text-sm text-muted-foreground">
         {pending ? <p>{WITHHOLDING_TEXTS.laterAmounts}</p> : null}
         {reverted ? <p>{WITHHOLDING_TEXTS.revertedExplained}</p> : null}
