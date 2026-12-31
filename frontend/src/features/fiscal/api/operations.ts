@@ -41,7 +41,7 @@ function productText(prefix: string, product: string | null | undefined): string
 
 const UNDONE: Readonly<Record<string, string>> = { canceled: " · Cancelada", reverted: " · Desfeita" };
 
-function undoneText(status: string): string {
+export function undoneText(status: string): string {
   return UNDONE[status] ?? "";
 }
 

@@ -9,6 +9,7 @@ import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import type { Invoice } from "@/lib/records/invoices";
 
 import { noteImportFields, type NoteDuplicatas } from "../lib/note-import-fields";
+import { livePurchaseOf } from "../lib/note-purchase";
 import { DuplicatasDialog, createLabel, titleHref, type CategoryPickerProps } from "./duplicatas-dialog";
 import { SectionHeading } from "./page-parts";
 
@@ -26,11 +27,16 @@ export function duplicatasOf(invoice: Invoice): NoteDuplicatas {
 }
 
 export function canCreateFromDuplicatas(invoice: Invoice): boolean {
-  return duplicatasOf(invoice).state === "read" && noteImportFields(invoice).title === null;
+  return (
+    duplicatasOf(invoice).state === "read" &&
+    noteImportFields(invoice).title === null &&
+    livePurchaseOf(invoice) === null
+  );
 }
 
 export function DuplicatasSection({
   invoice,
+  showAction,
   open,
   onOpenChange,
   renderCategory,
@@ -38,6 +44,7 @@ export function DuplicatasSection({
   onCreated,
 }: {
   invoice: Invoice;
+  showAction: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   renderCategory: (props: CategoryPickerProps) => ReactNode;
@@ -76,7 +83,7 @@ export function DuplicatasSection({
           {" · "}
           <Money value={duplicatas.total} />
         </p>
-        {mayCreate ? (
+        {showAction ? (
           <Button type="button" variant="outline" className="self-start max-sm:w-full" onClick={() => onOpenChange(true)}>
             {`${createLabel(kind)} a partir das duplicatas`}
           </Button>

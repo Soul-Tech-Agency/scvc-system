@@ -25,6 +25,7 @@ import {
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
 import { importKeys } from "../import/import-queries";
+import { isLinkingPurchase } from "../lib/note-purchase";
 
 export const ATTACH_INVOICE_PATH = "/invoices";
 
@@ -155,7 +156,9 @@ export function useInvoice(id: string) {
   const wait = useWaitWindow(ANOTHER_MODULE_WINDOW);
   const query = useQuery({
     ...invoiceQueryOptions(id),
-    refetchInterval: wait.refetchWhile((invoice: Invoice) => issueStatusOf(invoice) === "processing"),
+    refetchInterval: wait.refetchWhile(
+      (invoice: Invoice) => issueStatusOf(invoice) === "processing" || isLinkingPurchase(invoice),
+    ),
     refetchIntervalInBackground: false,
   });
   return { query, timedOut: wait.timedOut, restartWait: wait.restart };

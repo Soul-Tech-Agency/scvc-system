@@ -623,7 +623,7 @@ Linking moves no stock (AC-34) and changes no amount (AC-18); the alert does not
 
 ### 11.3 "Criar conta a pagar a partir das duplicatas" (AC-25)
 
-**Where:** a button in a new section **"Duplicatas"** after "A nota", plus the same item in "Mais ações". The name follows the kind: "Criar conta a receber a partir das duplicatas" on an own note (`kind = receivable`, AC-25).
+**Where:** a button in a new section **"Duplicatas"** after "A nota", plus the same item in "Mais ações". On a free note the button is in "O que fazer com esta nota" instead, and a note with a purchase has no action (`invoice.md`). The name follows the kind: "Criar conta a receber a partir das duplicatas" on an own note (`kind = receivable`, AC-25).
 
 | `duplicatas.state`, `title` (A7) | The section |
 |---|---|
