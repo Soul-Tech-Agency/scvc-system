@@ -16,6 +16,7 @@ pub struct CertificateExpiry {
 
 pub const COUNTER_LOCKED_CONFLICT: &str = "next_number_locked";
 pub const NUMBER_BELOW_HIGHEST_CONFLICT: &str = "number_below_highest";
+pub const VOIDING_PENDING_CONFLICT: &str = "voiding_pending";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CounterChanges {
@@ -37,6 +38,9 @@ pub trait FiscalProfileRepository: Send + Sync {
 
     async fn certificate_expiries(&self) -> Result<Vec<CertificateExpiry>, RepositoryError>;
 
+    /// Refused with `Conflict(VOIDING_PENDING_CONFLICT)`, as [`Self::save_update`] is, when it
+    /// would change the address's state while a voiding of the company is sending, checked in
+    /// the save's own transaction: the voiding is sent again with the profile's state.
     async fn save(
         &self,
         profile: &FiscalProfile,

@@ -40,14 +40,25 @@ impl drying::FinanceDirectory for FinanceCostDirectory {
         category_ids: &[Uuid],
         from: NaiveDate,
         to: NaiveDate,
+        without_payroll: bool,
     ) -> Result<HashMap<Uuid, i64>, UseCaseError> {
-        Ok(
-            finance::find_category_expenses(&self.pool, company_id, category_ids, from, to)
-                .await?
-                .into_iter()
-                .map(|expense| (expense.category_id, expense.amount))
-                .collect(),
-        )
+        let pool = &self.pool;
+        let expenses = if without_payroll {
+            finance::find_category_expenses_without_payroll(
+                pool,
+                company_id,
+                category_ids,
+                from,
+                to,
+            )
+            .await?
+        } else {
+            finance::find_category_expenses(pool, company_id, category_ids, from, to).await?
+        };
+        Ok(expenses
+            .into_iter()
+            .map(|expense| (expense.category_id, expense.amount))
+            .collect())
     }
 
     async fn drying_fee(&self, company_id: Uuid) -> Result<Option<i64>, UseCaseError> {
@@ -143,11 +154,29 @@ mod tests {
         );
         assert_eq!(
             directory
-                .category_expenses(company_id, &[firewood, other], from, to)
+                .category_expenses(company_id, &[firewood, other], from, to, false)
                 .await
                 .unwrap(),
             HashMap::from([(firewood, 150000)])
         );
+        let salaries = category_with_expense(&pool, company_id, "Salários").await;
+        sqlx::query("UPDATE finance.categories SET is_payroll = true WHERE id = $1")
+            .bind(salaries)
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (without_payroll, expected) in [
+            (
+                false,
+                HashMap::from([(firewood, 150000), (salaries, 150000)]),
+            ),
+            (true, HashMap::from([(firewood, 150000)])),
+        ] {
+            let found = directory
+                .category_expenses(company_id, &[firewood, salaries], from, to, without_payroll)
+                .await;
+            assert_eq!(found.unwrap(), expected);
+        }
         assert_eq!(directory.drying_fee(company_id).await.unwrap(), None);
         fee_of(&pool, company_id, 90).await;
         assert_eq!(directory.drying_fee(company_id).await.unwrap(), Some(90));

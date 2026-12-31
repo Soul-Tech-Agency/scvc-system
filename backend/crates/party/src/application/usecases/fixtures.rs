@@ -10,7 +10,9 @@ use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
 use crate::application::ports::fakes::open_items::FakeOpenItems;
+use crate::application::ports::fakes::payment_account_change_directory::FakePaymentAccountChangeDirectory;
 use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
+use crate::application::ports::payment_account_change_directory::PaymentAccountChangeDirectory;
 use crate::enterprise::entities::company::Company;
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::entities::partner_payment_account::PartnerPaymentAccount;
@@ -178,6 +180,10 @@ pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
 
 pub fn nothing_open() -> PartnerPurgeGuard {
     Arc::new(FakeOpenItems::default()).guard()
+}
+
+pub fn no_account_changes() -> Arc<dyn PaymentAccountChangeDirectory> {
+    Arc::new(FakePaymentAccountChangeDirectory::default())
 }
 
 pub fn no_documents() -> Arc<crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository>{

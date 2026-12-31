@@ -3,10 +3,10 @@ mod common;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use common::{brt, scale_id, ticket};
+use common::{brt, open, scale_id, ticket};
 use scale_core::answer::{ApiAnswer, DOCUMENTED_STATUSES, KNOWN_CODES, Outcome, classify};
 use scale_core::body::{self, content, event_id, fingerprint, request_body};
-use scale_core::{Code, Direction, Participant, PartnerType};
+use scale_core::{Code, Direction, Participant, PartnerType, open_list};
 use serde_json::{Value, json};
 
 fn openapi() -> Value {
@@ -17,9 +17,13 @@ fn openapi() -> Value {
 }
 
 fn register_ticket_validator(doc: &Value) -> jsonschema::Validator {
+    validator_of(doc, "RegisterTicketBody")
+}
+
+fn validator_of(doc: &Value, name: &str) -> jsonschema::Validator {
     let schema = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$ref": "#/components/schemas/RegisterTicketBody",
+        "$ref": format!("#/components/schemas/{name}"),
         "components": doc["components"].clone(),
     });
     jsonschema::options()
@@ -35,7 +39,7 @@ fn assert_valid(validator: &jsonschema::Validator, body: &Value) {
         .collect();
     assert!(
         errors.is_empty(),
-        "body breaks RegisterTicketBody: {errors:?}\n{body:#}"
+        "body breaks the contract: {errors:?}\n{body:#}"
     );
 }
 
@@ -137,6 +141,20 @@ fn minimal_outbound_body_matches_register_ticket_body() {
         .chain(["event_id"])
         .collect();
     assert_eq!(keys, required);
+}
+
+#[test]
+fn the_open_list_matches_its_body_and_its_route() {
+    let doc = openapi();
+    let body = open_list::body(&[open(1)]);
+    assert_valid(&validator_of(&doc, "ReportOpenTicketsBody"), &body);
+    let known = doc["components"]["schemas"]["OpenTicketBody"]["properties"]
+        .as_object()
+        .unwrap();
+    for key in body["tickets"][0].as_object().unwrap().keys() {
+        assert!(known.contains_key(key), "{key} is not in OpenTicketBody");
+    }
+    assert!(doc["paths"]["/scales/{id}/open-tickets"]["put"].is_object());
 }
 
 #[test]

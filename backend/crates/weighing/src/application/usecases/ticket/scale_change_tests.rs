@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use chrono::{Duration, Utc};
-use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview, TicketStockRequested};
+use shared_kernel::events::{
+    ScaleReviewKind, TicketScaleRemovalToReview, TicketStockRequested, TicketStockReversalRequested,
+};
+use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -11,24 +14,29 @@ use super::decide_scale_change::{
     DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
 };
 use super::get::{GetTicketRequest, GetTicketUseCase};
+use super::linked_undo::LinkedUndo;
 use super::list::{ListTicketsRequest, ListTicketsUseCase};
-use super::purge::{PurgeTicketRequest, PurgeTicketUseCase};
-use super::redo::{
-    PairScaleRedosRequest, PairScaleRedosUseCase, RejectScaleRedoRequest, RejectScaleRedoUseCase,
+use super::redo::{RejectScaleRedoRequest, RejectScaleRedoUseCase};
+use super::register::{
+    ImportedParticipantRequest, RegisterTicketRequest, RegisterTicketResponse,
+    RegisterTicketUseCase,
 };
-use super::register::{RegisterTicketRequest, RegisterTicketResponse, RegisterTicketUseCase};
 use super::resolve_scale_changes::{ResolveScaleChangesRequest, ResolveScaleChangesUseCase};
 use super::scale_review_summary::{ScaleReviewSummaryRequest, ScaleReviewSummaryUseCase};
 use super::set_scale_removal_reason::{SetScaleRemovalReasonRequest, SetScaleRemovalReasonUseCase};
+use super::update::{ParticipantChoice, UpdateTicketRequest, UpdateTicketUseCase};
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::usecases::fixtures::{
-    World, inbox, integration, member, moment, owner, system, system_caller,
+    World, inbox, integration, member, moment, nota, nothing_linked, owner, suggested_before,
+    system, system_caller,
 };
-use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::entities::participant_alias::ParticipantAlias;
+use crate::enterprise::entities::ticket::{Participant, Ticket, TicketLinks};
 use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldValue};
-use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
+use crate::enterprise::value_objects::participant_link::ParticipantLink;
+use crate::enterprise::value_objects::residue::{ResidueAnswer, TicketResidue};
 use crate::enterprise::value_objects::scale_review::{
     RedoMatch, RedoStatus, ReviewReason, ScaleChangeStatus,
 };
@@ -107,17 +115,28 @@ impl Bench {
         request
     }
 
-    async fn resolve(&self) -> Vec<Ticket> {
+    fn resolver(&self) -> ResolveScaleChangesUseCase {
         ResolveScaleChangesUseCase::new(
             self.world.store.clone(),
             self.world.store.clone(),
             self.world.aliases(),
             self.links.clone(),
         )
-        .handle(&system_caller(), ResolveScaleChangesRequest)
-        .await
-        .unwrap()
-        .data
+    }
+
+    async fn resolve(&self) -> Vec<Ticket> {
+        self.resolver()
+            .handle(&system_caller(), ResolveScaleChangesRequest { after: None })
+            .await
+            .unwrap()
+            .data
+    }
+
+    /// The state a version with the automatic reversal left while the stock answered.
+    fn reversing_by_the_system(&self, ticket: &Ticket) {
+        self.world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.revert_for_scale_change(Utc::now()).unwrap().unwrap();
+        });
     }
 
     async fn answer(&self, ticket: &Ticket, result: StockResult) {
@@ -144,10 +163,21 @@ impl Bench {
         ticket: &Ticket,
         decision: ScaleChangeDecision,
     ) -> Result<Ticket, UseCaseError> {
-        DecideScaleChangeUseCase::new(self.world.store.clone(), self.sources(), decision)
-            .handle(actor, DecideScaleChangeRequest { id: ticket.id() })
-            .await
-            .map(|response| response.data)
+        DecideScaleChangeUseCase::new(
+            self.world.store.clone(),
+            self.sources(),
+            LinkedUndo::switched_on(self.links.clone()),
+            decision,
+        )
+        .handle(
+            actor,
+            DecideScaleChangeRequest {
+                id: ticket.id(),
+                reason: "Conferido no papel".to_string(),
+            },
+        )
+        .await
+        .map(|response| response.data)
     }
 
     fn actions(&self) -> Vec<String> {
@@ -243,6 +273,115 @@ async fn a_newer_version_supersedes_the_change_still_waiting() {
 }
 
 #[tokio::test]
+async fn a_scale_that_goes_back_on_its_change_withdraws_it_from_the_review() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+
+    let back = bench.send(bench.version("e-3", |_| {})).await.unwrap().data;
+
+    assert_eq!(back.gross_weight_kg(), 33_000);
+    let stored = bench.stored(&ticket);
+    assert!(stored.pending_scale_change().is_none());
+    assert_eq!(
+        stored.scale_changes()[0].status(),
+        ScaleChangeStatus::Superseded
+    );
+    assert_eq!(bench.actions(), ["weighing.ticket.scale_change_superseded"]);
+    assert_eq!(bench.world.store.scale_events()[0].event_id, "e-3");
+}
+
+#[tokio::test]
+async fn a_scale_that_goes_back_after_the_change_was_accepted_waits_as_a_new_change() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let reverting = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+
+    let early = bench.send(bench.version("e-3", |_| {})).await;
+    assert_eq!(conflict(early), "ticket_in_stock");
+    assert!(bench.world.store.scale_events().is_empty());
+    bench.answer(&reverting, StockResult::Reversed).await;
+    assert_eq!(bench.stored(&ticket).gross_weight_kg(), 33_100);
+
+    let again = bench.send(bench.version("e-3", |_| {})).await;
+
+    assert_eq!(conflict(again), "ticket_in_stock");
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 33_100);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().changes()[0].after,
+        FieldValue::Kilograms(33_000)
+    );
+}
+
+#[tokio::test]
+async fn a_scale_that_goes_back_on_a_weight_and_a_plate_takes_both_back() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    let plate = ticket.tractor_plate().cloned();
+    let refused = bench
+        .send(bench.version("e-2", |request| {
+            request.gross_weight_kg = 33_100;
+            request.tractor_plate = Some("XYZ9A88".to_string());
+        }))
+        .await;
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    let held = bench.stored(&ticket);
+    assert_eq!(held.tractor_plate().unwrap().as_str(), "XYZ9A88");
+
+    bench.send(bench.version("e-3", |_| {})).await.unwrap();
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.tractor_plate(), plate.as_ref());
+    assert_eq!(stored.gross_weight_kg(), 33_000);
+    assert!(stored.pending_scale_change().is_none());
+    assert_eq!(
+        stored.scale_changes()[0].status(),
+        ScaleChangeStatus::Superseded
+    );
+}
+
+#[tokio::test]
+async fn an_old_weight_sent_with_another_driver_while_reverting_is_not_lost() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let reverting = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+    let back = || {
+        bench.version("e-3", |request| {
+            request.participants[1].external_id = "8".to_string();
+            request.participants[1].name = "Outro Motorista".to_string();
+        })
+    };
+
+    assert_eq!(conflict(bench.send(back()).await), "ticket_in_stock");
+    assert!(bench.world.store.scale_events().is_empty());
+    bench.answer(&reverting, StockResult::Reversed).await;
+    assert_eq!(conflict(bench.send(back()).await), "ticket_in_stock");
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 33_100);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().changes()[0].after,
+        FieldValue::Kilograms(33_000)
+    );
+}
+
+#[tokio::test]
 async fn driver_and_plate_are_applied_at_once_and_only_the_weight_waits() {
     let bench = Bench::new();
     let ticket = bench.posted().await;
@@ -280,6 +419,44 @@ async fn driver_and_plate_are_applied_at_once_and_only_the_weight_waits() {
 }
 
 #[tokio::test]
+async fn only_plate_driver_and_carrier_changed_on_a_posted_ticket_enter_without_a_person() {
+    let bench = Bench::new();
+    bench.posted().await;
+
+    let updated = bench
+        .send(bench.version("e-2", |request| {
+            request.tractor_plate = Some("XYZ9A88".to_string());
+            request.participants[1].external_id = "8".to_string();
+            request.participants.push(ImportedParticipantRequest {
+                partner_type: "carrier".to_string(),
+                external_id: "9".to_string(),
+                name: "Transportadora Exemplo".to_string(),
+            });
+        }))
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(updated.stock().status(), StockStatus::Posted);
+    assert!(updated.pending_scale_change().is_none());
+    assert_eq!(updated.tractor_plate().unwrap().as_str(), "XYZ9A88");
+    assert_eq!(
+        updated
+            .participant(shared_kernel::value_objects::PartnerType::Carrier)
+            .unwrap()
+            .name(),
+        Some("Transportadora Exemplo")
+    );
+    assert!(
+        bench
+            .world
+            .store
+            .published::<TicketStockReversalRequested>()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn filling_an_empty_driver_on_a_posted_ticket_is_a_transport_fill_in_without_the_corrected_mark()
  {
     let bench = Bench::new();
@@ -303,10 +480,605 @@ async fn filling_an_empty_driver_on_a_posted_ticket_is_a_transport_fill_in_witho
     assert!(changes.iter().all(|change| change.before.is_empty()));
 }
 
+fn carrier(request: &mut RegisterTicketRequest) {
+    request.participants.push(ImportedParticipantRequest {
+        partner_type: "carrier".to_string(),
+        external_id: "9".to_string(),
+        name: "Transportadora Exemplo".to_string(),
+    });
+}
+
+impl Bench {
+    /// Sent before the scale app read the driver and the carrier.
+    async fn sent_without_transport(&self) -> Ticket {
+        let mut request = self.world.request();
+        request.participants.truncate(1);
+        self.world.import_request(request).await
+    }
+
+    fn alias(&self, partner_type: PartnerType, code: &str, name: &str) -> Uuid {
+        let alias = ParticipantAlias::new(
+            self.world.company_id,
+            self.world.scale.id(),
+            partner_type,
+            code,
+            Some(name),
+        )
+        .unwrap();
+        self.world.store.add_participant_alias(alias.clone());
+        alias.id()
+    }
+
+    async fn correct(&self, request: UpdateTicketRequest) -> Ticket {
+        let id = request.id;
+        UpdateTicketUseCase::new(self.world.store.clone(), self.sources())
+            .handle(&owner(self.world.company_id), request)
+            .await
+            .unwrap();
+        self.world.store.forget_writes();
+        self.world.store.ticket(id).unwrap()
+    }
+
+    async fn driver_and_plate_by_hand(&self, ticket: &Ticket, driver: Option<Uuid>) -> Ticket {
+        self.correct(UpdateTicketRequest {
+            tractor_plate: Some(Some("XYZ9A88".to_string())),
+            participants: vec![ParticipantChoice {
+                partner_type: PartnerType::Driver,
+                alias_id: driver,
+            }],
+            ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+        })
+        .await
+    }
+
+    fn waiting(&self, ticket: &Ticket) -> Vec<String> {
+        self.stored(ticket)
+            .pending_scale_change()
+            .unwrap()
+            .changes()
+            .iter()
+            .map(|change| change.field.clone())
+            .collect()
+    }
+
+    /// Weight, plate, date and producer corrected by a person, then taken to `status`.
+    async fn corrected_by_hand(&self, status: StockStatus) -> Ticket {
+        let ticket = self.sent_without_transport().await;
+        self.world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+        let producer = self.alias(PartnerType::Producer, "87", "Ana");
+        self.correct(UpdateTicketRequest {
+            gross_weight_kg: Some(32_500),
+            second_weighing_at: Some(moment("2026-10-14T08:00:00-03:00")),
+            tractor_plate: Some(Some("XYZ9A88".to_string())),
+            participants: vec![ParticipantChoice {
+                partner_type: PartnerType::Producer,
+                alias_id: Some(producer),
+            }],
+            ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+        })
+        .await;
+        let links = TicketLinks {
+            product_id: Some(self.world.soybean),
+            producer: ParticipantLink::Partner(self.world.joao),
+            ..TicketLinks::default()
+        };
+        self.world.store.update_ticket(ticket.id(), |ticket| {
+            if status != StockStatus::Rejected {
+                ticket.repost(None, &links).unwrap().unwrap();
+                ticket.record_posted(Uuid::now_v7(), None);
+            }
+            if status == StockStatus::Reverted {
+                ticket.revert().unwrap();
+                ticket.record_reversed();
+            }
+        });
+        let ticket = self.stored(&ticket);
+        assert_eq!(ticket.stock().status(), status);
+        ticket
+    }
+}
+
+#[tokio::test]
+async fn a_driver_sent_alone_enters_and_what_a_person_corrected_stays() {
+    for status in [
+        StockStatus::Rejected,
+        StockStatus::Posted,
+        StockStatus::Reverted,
+    ] {
+        let bench = Bench::new();
+        let corrected = bench.corrected_by_hand(status).await;
+        bench.close(october());
+        freight(&corrected, &bench);
+
+        let filled = bench.send(bench.version("e-2", |_| {})).await.unwrap().data;
+
+        assert_eq!(
+            filled.participant(PartnerType::Driver).unwrap().name(),
+            Some("José"),
+            "{status:?}"
+        );
+        assert_eq!(filled.gross_weight_kg(), 32_500, "{status:?}");
+        assert_eq!(filled.tractor_plate(), corrected.tractor_plate());
+        assert_eq!(filled.second_weighing_at(), corrected.second_weighing_at());
+        assert_eq!(
+            filled.participant(PartnerType::Producer),
+            corrected.participant(PartnerType::Producer)
+        );
+        assert_eq!(filled.stock(), corrected.stock(), "{status:?}");
+        assert!(filled.scale_changes().is_empty(), "{status:?}");
+        assert_eq!(filled.corrections().len(), 2);
+        let correction = filled.corrections().last().unwrap();
+        assert_eq!(correction.source(), CorrectionSource::ScaleTransport);
+        assert_eq!(correction.fields(), ["participants.driver"]);
+        assert!(bench.world.store.events().is_empty(), "{status:?}");
+        assert_eq!(bench.actions(), ["weighing.ticket.update"]);
+
+        let again = bench.send(bench.version("e-3", |_| {})).await.unwrap().data;
+        assert_eq!(again, bench.stored(&corrected), "{status:?}");
+        assert_eq!(bench.actions().len(), 1, "{status:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_carrier_typed_at_the_scale_after_the_driver_enters_alone_too() {
+    let bench = Bench::new();
+    bench.corrected_by_hand(StockStatus::Posted).await;
+    bench.send(bench.version("e-2", |_| {})).await.unwrap();
+
+    let filled = bench
+        .send(bench.version("e-3", carrier))
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(
+        filled.participant(PartnerType::Carrier).unwrap().name(),
+        Some("Transportadora Exemplo")
+    );
+    assert_eq!(filled.gross_weight_kg(), 32_500);
+    assert!(filled.scale_changes().is_empty());
+}
+
+#[tokio::test]
+async fn a_driver_a_person_chose_stays_and_only_the_empty_carrier_is_filled_in() {
+    let bench = Bench::new();
+    let ticket = bench.sent_without_transport().await;
+    let maria = bench.alias(PartnerType::Driver, "8", "Maria");
+    bench
+        .correct(UpdateTicketRequest {
+            participants: vec![ParticipantChoice {
+                partner_type: PartnerType::Driver,
+                alias_id: Some(maria),
+            }],
+            ..UpdateTicketRequest::new(ticket.id(), "Motorista do papel")
+        })
+        .await;
+
+    let driver_only = bench.send(bench.version("e-2", |_| {})).await.unwrap().data;
+    let both = bench
+        .send(bench.version("e-3", carrier))
+        .await
+        .unwrap()
+        .data;
+
+    for sent in [&driver_only, &both] {
+        assert_eq!(
+            sent.participant(PartnerType::Driver).unwrap().alias_id(),
+            maria
+        );
+    }
+    assert!(both.participant(PartnerType::Carrier).is_some());
+    assert_eq!(
+        both.corrections().last().unwrap().fields(),
+        ["participants.carrier"]
+    );
+}
+
+#[tokio::test]
+async fn a_driver_that_came_with_a_weight_the_scale_took_back_still_follows_the_scale() {
+    let bench = Bench::new();
+    let ticket = bench.corrected_by_hand(StockStatus::Posted).await;
+    let refused = bench
+        .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+        .await;
+    assert_eq!(conflict(refused), "ticket_in_stock");
+
+    bench
+        .send(bench.version("e-3", |request| {
+            let driver = request.participants.last_mut().unwrap();
+            driver.external_id = "8".to_string();
+            driver.name = "Maria".to_string();
+        }))
+        .await
+        .unwrap();
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(
+        stored.participant(PartnerType::Driver).unwrap().name(),
+        Some("Maria")
+    );
+    assert_eq!(stored.gross_weight_kg(), 32_500);
+    assert!(stored.pending_scale_change().is_none());
+}
+
+#[tokio::test]
+async fn a_driver_a_person_took_off_does_not_come_back_with_the_carrier() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    bench
+        .correct(UpdateTicketRequest {
+            participants: vec![ParticipantChoice {
+                partner_type: PartnerType::Driver,
+                alias_id: None,
+            }],
+            ..UpdateTicketRequest::new(ticket.id(), "Motorista errado")
+        })
+        .await;
+
+    let filled = bench
+        .send(bench.version("e-2", carrier))
+        .await
+        .unwrap()
+        .data;
+
+    assert!(filled.participant(PartnerType::Driver).is_none());
+    assert!(filled.participant(PartnerType::Carrier).is_some());
+}
+
+#[tokio::test]
+async fn a_driver_sent_with_another_weight_enters_at_once_and_the_weight_waits() {
+    let bench = Bench::new();
+    let corrected = bench.corrected_by_hand(StockStatus::Posted).await;
+
+    let refused = bench
+        .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    let stored = bench.stored(&corrected);
+    assert!(stored.participant(PartnerType::Driver).is_some());
+    assert_eq!(stored.gross_weight_kg(), 32_500);
+    assert_eq!(stored.tractor_plate(), corrected.tractor_plate());
+    assert_eq!(bench.waiting(&corrected), ["gross_weight_kg"]);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().changes()[0].after,
+        FieldValue::Kilograms(33_100)
+    );
+}
+
+type DriverChange = (fn(&mut RegisterTicketRequest), Option<&'static str>);
+
+#[tokio::test]
+async fn a_driver_renamed_replaced_or_emptied_at_the_scale_leaves_what_a_person_corrected() {
+    let changes: [DriverChange; 3] = [
+        (
+            |request| request.participants[1].name = "JOSÉ".to_string(),
+            Some("JOSÉ"),
+        ),
+        (
+            |request| {
+                request.participants[1].external_id = "8".to_string();
+                request.participants[1].name = "Maria".to_string();
+            },
+            Some("Maria"),
+        ),
+        (|request| request.participants.truncate(1), None),
+    ];
+    for (change, driver) in changes {
+        for status in [StockStatus::Rejected, StockStatus::Posted] {
+            let bench = Bench::new();
+            let corrected = bench.corrected_by_hand(status).await;
+            bench.send(bench.version("e-2", |_| {})).await.unwrap();
+            bench.close(october());
+            bench.world.store.forget_writes();
+
+            let sent = bench.send(bench.version("e-3", change)).await.unwrap().data;
+
+            assert_eq!(
+                sent.participant(PartnerType::Driver)
+                    .and_then(Participant::name),
+                driver,
+                "{status:?}"
+            );
+            assert_eq!(sent.tractor_plate(), corrected.tractor_plate());
+            assert_eq!(sent.gross_weight_kg(), 32_500, "{status:?} {driver:?}");
+            assert_eq!(sent.second_weighing_at(), corrected.second_weighing_at());
+            assert_eq!(sent.stock(), corrected.stock(), "{status:?}");
+            assert!(sent.scale_changes().is_empty(), "{status:?} {driver:?}");
+            assert!(bench.world.store.events().is_empty(), "{status:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_weight_sent_with_another_driver_never_takes_the_place_of_the_persons_choice() {
+    for took_off in [false, true] {
+        let bench = Bench::new();
+        let ticket = bench.posted().await;
+        let driver = (!took_off).then(|| bench.alias(PartnerType::Driver, "8", "Maria"));
+        let corrected = bench.driver_and_plate_by_hand(&ticket, driver).await;
+        bench.close(october());
+
+        let refused = bench
+            .send(bench.version("e-2", |request| {
+                request.gross_weight_kg = 33_100;
+                request.participants[1].external_id = "9".to_string();
+                request.participants[1].name = "João".to_string();
+            }))
+            .await;
+
+        assert_eq!(conflict(refused), "ticket_in_stock");
+        let held = bench.stored(&ticket);
+        assert_eq!(held.participants(), corrected.participants());
+        assert_eq!(held.tractor_plate(), corrected.tractor_plate());
+        assert_eq!(held.stock(), corrected.stock());
+        assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"]);
+
+        bench.resolve().await;
+        bench.reopen(october());
+        let person = owner(bench.world.company_id);
+        let reverting = bench
+            .decide(&person, &ticket, ScaleChangeDecision::Apply)
+            .await
+            .unwrap();
+        bench.answer(&reverting, StockResult::Reversed).await;
+
+        let applied = bench.stored(&ticket);
+        assert_eq!(applied.gross_weight_kg(), 33_100);
+        assert_eq!(applied.participants(), corrected.participants());
+        assert_eq!(applied.tractor_plate(), corrected.tractor_plate());
+    }
+}
+
+#[tokio::test]
+async fn a_driver_renamed_at_the_scale_changes_nothing_where_a_person_chose_another() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    let maria = bench.alias(PartnerType::Driver, "8", "Maria");
+    let corrected = bench.driver_and_plate_by_hand(&ticket, Some(maria)).await;
+    bench.close(october());
+    let renamed = |request: &mut RegisterTicketRequest| {
+        request.participants[1].name = "JOSÉ".to_string();
+    };
+
+    let sent = bench
+        .send(bench.version("e-2", renamed))
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(sent.participants(), corrected.participants());
+    assert_eq!(sent.tractor_plate(), corrected.tractor_plate());
+    assert_eq!(sent.corrections(), corrected.corrections());
+    assert!(sent.scale_changes().is_empty());
+
+    let refused = bench
+        .send(bench.version("e-3", |request| {
+            renamed(request);
+            request.gross_weight_kg = 33_100;
+        }))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"]);
+    assert_eq!(
+        bench.stored(&ticket).tractor_plate(),
+        corrected.tractor_plate()
+    );
+}
+
+#[tokio::test]
+async fn a_scale_that_goes_back_with_a_carrier_takes_back_the_plate_it_had_filled_in() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    let refused = bench
+        .send(bench.version("e-2", |request| {
+            request.gross_weight_kg = 33_100;
+            request.tractor_plate = Some("XYZ9A88".to_string());
+        }))
+        .await;
+    assert_eq!(conflict(refused), "ticket_in_stock");
+
+    bench.send(bench.version("e-3", carrier)).await.unwrap();
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.tractor_plate(), ticket.tractor_plate());
+    assert!(stored.participant(PartnerType::Carrier).is_some());
+    assert!(stored.pending_scale_change().is_none());
+}
+
+#[tokio::test]
+async fn a_weight_a_person_refused_is_not_shown_again_with_another_date() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let person = owner(bench.world.company_id);
+    bench
+        .decide(&person, &ticket, ScaleChangeDecision::Decline)
+        .await
+        .unwrap();
+
+    let refused = bench
+        .send(bench.version("e-3", |request| {
+            request.gross_weight_kg = 33_100;
+            request.second_weighing_at = moment("2026-10-13T15:55:00-03:00");
+        }))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(bench.waiting(&ticket), ["second_weighing_at"]);
+}
+
+#[tokio::test]
+async fn a_refused_weight_waits_again_after_the_scale_went_back_on_it() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let person = owner(bench.world.company_id);
+    bench
+        .decide(&person, &ticket, ScaleChangeDecision::Decline)
+        .await
+        .unwrap();
+    bench.send(bench.version("e-3", |_| {})).await.unwrap();
+
+    let refused = bench
+        .send(bench.version("e-4", |request| request.gross_weight_kg = 33_100))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"]);
+}
+
+#[tokio::test]
+async fn the_second_plate_a_person_typed_stays_when_the_scale_repeats_the_first() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    let typed = |plate: &str| UpdateTicketRequest {
+        tractor_plate: Some(Some(plate.to_string())),
+        ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+    };
+    let adopted = |request: &mut RegisterTicketRequest| {
+        request.tractor_plate = Some("XYZ9A87".to_string());
+    };
+    bench.correct(typed("XYZ9A87")).await;
+    bench.send(bench.version("e-2", adopted)).await.unwrap();
+    let corrected = bench.correct(typed("XYZ9A88")).await;
+
+    let refused = bench
+        .send(bench.version("e-3", |request| {
+            adopted(request);
+            request.gross_weight_kg = 33_100;
+        }))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"]);
+    assert_eq!(
+        bench.stored(&ticket).tractor_plate(),
+        corrected.tractor_plate()
+    );
+}
+
+#[tokio::test]
+async fn a_number_and_a_first_time_a_person_typed_and_replaced_do_not_come_back_from_the_scale() {
+    let bench = Bench::new();
+    let ticket = bench.world.ticket_in(StockStatus::Rejected).await;
+    let [replaced, last] = ["2026-10-13T14:10:00-03:00", "2026-10-13T14:15:00-03:00"].map(moment);
+    for (scale_code, at) in [("48214", replaced), ("48215", last)] {
+        bench
+            .correct(UpdateTicketRequest {
+                scale_code: Some(scale_code.to_string()),
+                first_weighing_at: Some(at),
+                ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+            })
+            .await;
+    }
+
+    bench
+        .send(bench.version("e-2", |request| {
+            request.scale_code = "48214".to_string();
+            request.first_weighing_at = replaced;
+            request.tractor_plate = Some("XYZ9A87".to_string());
+        }))
+        .await
+        .unwrap();
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A87");
+    assert_eq!(stored.scale_code(), "48215");
+    assert_eq!(stored.first_weighing_at(), last);
+}
+
+#[tokio::test]
+async fn a_weight_a_person_typed_and_replaced_waits_when_the_scale_really_changes_to_it() {
+    let bench = Bench::new();
+    let ticket = bench.world.ticket_in(StockStatus::Rejected).await;
+    for typed in [33_100, 33_050] {
+        bench
+            .correct(UpdateTicketRequest {
+                gross_weight_kg: Some(typed),
+                ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+            })
+            .await;
+    }
+
+    let refused = bench
+        .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"]);
+    assert_eq!(bench.stored(&ticket).gross_weight_kg(), 33_050);
+}
+
+#[tokio::test]
+async fn a_weight_waiting_over_a_corrected_one_still_waits_when_the_scale_sends_it_again() {
+    let bench = Bench::new();
+    let ticket = bench.world.ticket_in(StockStatus::Rejected).await;
+    bench
+        .correct(UpdateTicketRequest {
+            gross_weight_kg: Some(32_500),
+            ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+        })
+        .await;
+    let agreed = bench.version("e-2", |request| request.gross_weight_kg = 32_500);
+    bench.send(agreed).await.unwrap();
+    let another_driver = |request: &mut RegisterTicketRequest| {
+        request.participants[1].external_id = "8".to_string();
+        request.participants[1].name = "Maria".to_string();
+    };
+
+    for (event_id, with_carrier) in [("e-3", false), ("e-3", false), ("e-4", true)] {
+        let refused = bench
+            .send(bench.version(event_id, |request| {
+                another_driver(request);
+                if with_carrier {
+                    carrier(request);
+                }
+            }))
+            .await;
+
+        assert_eq!(conflict(refused), "ticket_in_stock", "{event_id}");
+        assert_eq!(bench.waiting(&ticket), ["gross_weight_kg"], "{event_id}");
+    }
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 32_500);
+    assert!(stored.participant(PartnerType::Carrier).is_some());
+}
+
+#[tokio::test]
+async fn weights_that_do_not_hold_with_the_corrected_one_wait_whole() {
+    let bench = Bench::new();
+    let ticket = bench.world.ticket_in(StockStatus::Rejected).await;
+    let corrected = bench
+        .correct(UpdateTicketRequest {
+            gross_weight_kg: Some(20_000),
+            tractor_plate: Some(Some("XYZ9A88".to_string())),
+            ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+        })
+        .await;
+
+    let refused = bench
+        .send(bench.version("e-2", |request| request.tare_weight_kg = 21_000))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    assert_eq!(
+        bench.waiting(&ticket),
+        ["tare_weight_kg", "gross_weight_kg"]
+    );
+    assert_eq!(
+        bench.stored(&ticket).tractor_plate(),
+        corrected.tractor_plate()
+    );
+}
+
 #[tokio::test]
 async fn every_correction_keeps_each_field_before_and_after() {
     let bench = Bench::new();
-    let ticket = bench.world.ticket_in(StockStatus::Reverted).await;
+    let ticket = bench.world.ticket_in(StockStatus::Rejected).await;
 
     let corrected = bench
         .send(bench.version("e-2", |request| request.tare_weight_kg = 15_100))
@@ -323,26 +1095,206 @@ async fn every_correction_keeps_each_field_before_and_after() {
     assert_eq!(changes[0].after, FieldValue::Kilograms(15_100));
 }
 
-#[tokio::test]
-async fn a_producer_change_goes_to_review_at_once_whatever_the_switch() {
-    let bench = Bench::new();
+async fn producer_change_held(bench: &Bench) -> Ticket {
     let ticket = bench.posted().await;
-
     let refused = bench
         .send(bench.version("e-2", |request| {
             request.participants[0].external_id = "16".to_string();
         }))
         .await;
-
     assert_eq!(conflict(refused), "ticket_in_stock");
-    let change = bench
-        .stored(&ticket)
-        .pending_scale_change()
-        .cloned()
-        .unwrap();
+    bench.stored(&ticket)
+}
+
+fn freight(ticket: &Ticket, bench: &Bench) {
+    bench.links.link(
+        ticket.company_id(),
+        ticket.id(),
+        TicketLink {
+            kind: TicketLinkKind::Freight,
+            reference: None,
+            record_id: Some(Uuid::now_v7()),
+            detail: None,
+            allocated: false,
+        },
+    );
+}
+
+#[tokio::test]
+async fn a_producer_change_goes_to_review_at_once_and_has_its_links_read_once() {
+    let bench = Bench::new();
+    let ticket = producer_change_held(&bench).await;
+    let change = ticket.pending_scale_change().unwrap();
     assert_eq!(change.status(), ScaleChangeStatus::InReview);
     assert_eq!(change.reasons(), [ReviewReason::ProducerChange]);
+    assert_eq!(change.links_checked_at(), None);
+    bench.world.store.forget_writes();
+
+    assert_eq!(bench.resolve().await.len(), 1);
     assert!(bench.resolve().await.is_empty());
+
+    let stored = bench.stored(&ticket);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::InReview);
+    assert_eq!(change.reasons(), [ReviewReason::ProducerChange]);
+    assert!(change.links().is_empty());
+    assert!(change.links_checked_at().is_some());
+    assert_eq!(
+        bench.actions(),
+        ["weighing.ticket.scale_change_links_checked"]
+    );
+    assert!(bench.world.store.events().is_empty());
+}
+
+#[tokio::test]
+async fn a_change_born_in_review_receives_the_links_of_its_ticket() {
+    let bench = Bench::new();
+    let ticket = producer_change_held(&bench).await;
+    freight(&ticket, &bench);
+
+    bench.resolve().await;
+
+    let stored = bench.stored(&ticket);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(
+        change.reasons(),
+        [ReviewReason::ProducerChange, ReviewReason::Linked]
+    );
+    assert_eq!(change.links().len(), 1);
+    assert_eq!(stored.stock().status(), StockStatus::Posted);
+}
+
+#[tokio::test]
+async fn a_failed_reading_of_the_links_is_never_taken_as_no_links() {
+    let bench = Bench::new();
+    let ticket = producer_change_held(&bench).await;
+    bench.links.fail_for(ticket.id());
+
+    assert!(bench.resolve().await.is_empty());
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().links_checked_at(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_run_goes_on_from_the_last_change_the_run_before_it_tried() {
+    let bench = Bench::new();
+    let unread = producer_change_held(&bench).await;
+    bench.links.fail_for(unread.id());
+    let mut request = bench.world.request();
+    request.external_id = "9002".to_string();
+    let next = bench.world.import_request(request).await;
+    bench.world.store.update_ticket(next.id(), |ticket| {
+        ticket.record_posted(Uuid::now_v7(), None);
+    });
+    let refused = bench
+        .send(bench.version("e-3", |request| {
+            request.external_id = "9002".to_string();
+            request.participants[0].external_id = "16".to_string();
+        }))
+        .await;
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    let run = async |after| {
+        let mut resolver = bench.resolver();
+        resolver.batch = 1;
+        resolver.pages_per_run = 1;
+        let response = resolver
+            .handle(&system_caller(), ResolveScaleChangesRequest { after })
+            .await
+            .unwrap();
+        let resolved: Vec<_> = response.data.iter().map(Ticket::id).collect();
+        (resolved, response.stopped_after)
+    };
+
+    let (first, stopped_first) = run(None).await;
+    let (second, stopped_second) = run(stopped_first).await;
+    let (third, stopped_third) = run(stopped_second).await;
+
+    assert!(first.is_empty());
+    assert_eq!(stopped_first.map(|due| due.key.id), Some(unread.id()));
+    assert_eq!(second, [next.id()]);
+    assert_eq!(stopped_second.map(|due| due.key.id), Some(next.id()));
+    assert!(third.is_empty());
+    assert_eq!(stopped_third, None);
+}
+
+#[tokio::test]
+async fn a_change_to_a_ticket_already_reversed_waits_for_a_person() {
+    let bench = Bench::new();
+    let ticket = bench.world.ticket_in(StockStatus::Reverted).await;
+
+    let refused = bench
+        .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+        .await;
+    bench.resolve().await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 33_000);
+    assert_eq!(stored.stock().status(), StockStatus::Reverted);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().status(),
+        ScaleChangeStatus::InReview
+    );
+}
+
+#[tokio::test]
+async fn a_new_change_after_the_system_version_was_kept_waits_for_a_person_too() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Decline,
+        )
+        .await
+        .unwrap();
+    bench.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+    });
+
+    let refused = bench
+        .send(bench.version("e-3", |request| request.gross_weight_kg = 33_200))
+        .await;
+
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 33_000);
+    assert!(stored.pending_scale_change().is_some());
+}
+
+#[tokio::test]
+async fn a_change_made_after_the_ticket_was_excluded_keeps_waiting() {
+    let bench = Bench::new();
+    let ticket = bench.world.ticket_in(StockStatus::Reverted).await;
+    bench.world.detect_open_removal(ticket.id());
+    bench.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket
+            .resolve_scale_removal(Vec::new(), &[], Utc::now())
+            .unwrap();
+    });
+
+    for _ in 0..2 {
+        let refused = bench
+            .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+            .await;
+        assert_eq!(conflict(refused), "ticket_in_stock");
+        assert!(bench.resolve().await.is_empty());
+    }
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 33_000);
+    assert_eq!(stored.scale_changes().len(), 1);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().status(),
+        ScaleChangeStatus::Open
+    );
 }
 
 fn change_notices(bench: &Bench, ticket: &Ticket) -> Vec<TicketScaleRemovalToReview> {
@@ -400,7 +1352,7 @@ async fn a_change_the_resolver_sends_to_review_tells_the_responsible() {
 async fn a_change_back_in_review_after_a_refused_reversal_tells_the_responsible() {
     let bench = Bench::new();
     let ticket = bench.weight_change_held().await;
-    bench.resolve().await;
+    bench.reversing_by_the_system(&ticket);
     assert!(change_notices(&bench, &ticket).is_empty());
 
     bench
@@ -408,6 +1360,7 @@ async fn a_change_back_in_review_after_a_refused_reversal_tells_the_responsible(
             &bench.stored(&ticket),
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await;
@@ -416,51 +1369,67 @@ async fn a_change_back_in_review_after_a_refused_reversal_tells_the_responsible(
 }
 
 #[tokio::test]
-async fn a_weight_change_with_nothing_linked_is_reverted_applied_and_reposted_in_its_harvest() {
+async fn a_weight_change_waits_for_a_person_even_with_the_old_setting_on() {
     let bench = Bench::new();
     let ticket = bench.weight_change_held().await;
 
-    let resolved = bench.resolve().await;
+    assert_eq!(bench.resolve().await.len(), 1);
+    assert!(bench.resolve().await.is_empty());
 
-    assert_eq!(resolved.len(), 1);
-    let reverting = bench.stored(&ticket);
-    assert_eq!(reverting.stock().status(), StockStatus::ReversalRequested);
-    let change = reverting.pending_scale_change().unwrap();
-    assert_eq!(change.status(), ScaleChangeStatus::Reverting);
-    assert!(change.automatic());
-    assert_eq!(
-        bench.actions(),
-        [
-            "weighing.ticket.scale_change_reversal_requested",
-            "weighing.ticket.revert"
-        ]
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.stock().status(), StockStatus::Posted);
+    assert_eq!(stored.gross_weight_kg(), 33_000);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::InReview);
+    assert_eq!(change.reasons(), [ReviewReason::AutoOff]);
+    assert_eq!(bench.actions(), ["weighing.ticket.scale_change_to_review"]);
+}
+
+#[tokio::test]
+async fn a_change_reversed_when_the_version_changed_ends_in_review_and_only_a_person_applies_it() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+    bench.reversing_by_the_system(&ticket);
+
+    bench
+        .answer(&bench.stored(&ticket), StockResult::Reversed)
+        .await;
+
+    let reversed = bench.stored(&ticket);
+    assert_eq!(reversed.stock().status(), StockStatus::Reverted);
+    assert_eq!(reversed.gross_weight_kg(), 33_000);
+    let change = reversed.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::InReview);
+    assert_eq!(change.reasons(), [ReviewReason::AutoOff]);
+    assert!(change.reversed_at().is_some());
+    assert_eq!(change_notices(&bench, &ticket).len(), 1);
+    assert!(
+        bench
+            .world
+            .store
+            .published::<TicketStockRequested>()
+            .is_empty()
     );
-
-    bench.answer(&reverting, StockResult::Reversed).await;
-
-    let applied = bench.stored(&ticket);
-    assert_eq!(applied.gross_weight_kg(), 33_100);
-    assert_eq!(applied.stock().status(), StockStatus::Requested);
-    let change = applied.latest_scale_change().unwrap();
-    assert_eq!(change.status(), ScaleChangeStatus::Applied);
-    assert_eq!(
-        applied.corrections().last().unwrap().source(),
-        CorrectionSource::ScaleRedo
-    );
-    let requested = bench.world.store.published::<TicketStockRequested>();
-    assert_eq!(
-        requested.last().unwrap().harvest_id,
-        Some(bench.world.harvest)
-    );
-
     let retried = bench
         .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+        .await;
+    assert_eq!(conflict(retried), "ticket_in_stock");
+    assert_eq!(bench.stored(&ticket).gross_weight_kg(), 33_000);
+
+    let applied = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
         .await
         .unwrap();
-    assert!(!retried.created);
+
+    assert_eq!(applied.gross_weight_kg(), 33_100);
+    assert_eq!(applied.stock().status(), StockStatus::Requested);
     assert_eq!(
-        retried.data.corrections().len(),
-        applied.corrections().len()
+        applied.corrections().last().unwrap().source(),
+        CorrectionSource::Scale
     );
 }
 
@@ -468,13 +1437,14 @@ async fn a_weight_change_with_nothing_linked_is_reverted_applied_and_reposted_in
 async fn a_refused_reversal_sends_the_change_to_review() {
     let bench = Bench::new();
     let ticket = bench.weight_change_held().await;
-    bench.resolve().await;
+    bench.reversing_by_the_system(&ticket);
 
     bench
         .answer(
             &bench.stored(&ticket),
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await;
@@ -509,13 +1479,14 @@ async fn a_person_applying_after_a_refused_automatic_reversal_is_recorded_as_the
  {
     let bench = Bench::new();
     let ticket = bench.weight_change_held().await;
-    bench.resolve().await;
+    bench.reversing_by_the_system(&ticket);
     assert_eq!(used_last_24h(&bench).await, 1);
     bench
         .answer(
             &bench.stored(&ticket),
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await;
@@ -594,7 +1565,7 @@ async fn a_change_time_ahead_of_the_clock_is_refused_and_one_before_the_weighing
             .pending_scale_change()
             .unwrap()
             .reasons(),
-        [ReviewReason::Backlog]
+        [ReviewReason::AutoOff]
     );
 }
 
@@ -624,35 +1595,6 @@ async fn versions_going_back_and_forth_keep_at_most_five_changes_a_day_and_updat
         stored.pending_scale_change().unwrap().changes()[0].after,
         FieldValue::Kilograms(33_300)
     );
-}
-
-#[tokio::test]
-async fn the_pairing_pages_past_a_hundred_deletions_without_a_candidate() {
-    let bench = Bench::new();
-    for index in 0..101 {
-        let mut request = bench.world.request();
-        request.external_id = format!("8{index:03}");
-        request.participants[0].external_id = "99".to_string();
-        let ticket = bench.world.import_request(request).await;
-        bench.world.detect_removal(ticket.id());
-    }
-    let mut old = bench.world.request();
-    old.external_id = "9100".to_string();
-    let old = bench.world.import_request(old).await;
-    bench.world.detect_removal(old.id());
-    let mut redo = bench.world.request();
-    redo.external_id = "9101".to_string();
-    let new = bench.world.import_request(redo).await;
-
-    PairScaleRedosUseCase::new(bench.world.store.clone(), bench.world.aliases())
-        .handle(&system_caller(), PairScaleRedosRequest)
-        .await
-        .unwrap();
-
-    let pairs = bench.world.store.redos();
-    assert_eq!(pairs.len(), 1);
-    assert_eq!(pairs[0].old_ticket_id(), old.id());
-    assert_eq!(pairs[0].new_ticket_id(), new.id());
 }
 
 #[tokio::test]
@@ -687,11 +1629,14 @@ async fn without_the_posted_harvest_the_change_goes_to_review() {
         .pending_scale_change()
         .cloned()
         .unwrap();
-    assert_eq!(change.reasons(), [ReviewReason::HarvestUnknown]);
+    assert_eq!(
+        change.reasons(),
+        [ReviewReason::HarvestUnknown, ReviewReason::AutoOff]
+    );
 }
 
 #[tokio::test]
-async fn a_new_date_in_another_harvest_goes_to_review_and_in_the_same_one_is_redone() {
+async fn a_new_date_in_another_harvest_says_so_in_the_review() {
     let bench = Bench::new();
     bench.harvests.answer_dates_with(Some(Some(Uuid::now_v7())));
     let other = bench.posted().await;
@@ -708,7 +1653,7 @@ async fn a_new_date_in_another_harvest_goes_to_review_and_in_the_same_one_is_red
             .pending_scale_change()
             .unwrap()
             .reasons(),
-        [ReviewReason::DateOtherHarvest]
+        [ReviewReason::DateOtherHarvest, ReviewReason::AutoOff]
     );
 
     let bench = Bench::new();
@@ -724,8 +1669,12 @@ async fn a_new_date_in_another_harvest_goes_to_review_and_in_the_same_one_is_red
     assert_eq!(conflict(refused), "ticket_in_stock");
     bench.resolve().await;
     assert_eq!(
-        bench.stored(&same).pending_scale_change().unwrap().status(),
-        ScaleChangeStatus::Reverting
+        bench
+            .stored(&same)
+            .pending_scale_change()
+            .unwrap()
+            .reasons(),
+        [ReviewReason::AutoOff]
     );
 }
 
@@ -741,6 +1690,7 @@ async fn a_linked_ticket_keeps_its_change_in_review_with_the_links() {
             reference: None,
             record_id: Some(Uuid::now_v7()),
             detail: None,
+            allocated: false,
         },
     );
 
@@ -751,7 +1701,10 @@ async fn a_linked_ticket_keeps_its_change_in_review_with_the_links() {
         .pending_scale_change()
         .cloned()
         .unwrap();
-    assert_eq!(change.reasons(), [ReviewReason::Linked]);
+    assert_eq!(
+        change.reasons(),
+        [ReviewReason::AutoOff, ReviewReason::Linked]
+    );
     assert_eq!(change.links().len(), 1);
     assert_eq!(bench.stored(&ticket).stock().status(), StockStatus::Posted);
 }
@@ -760,7 +1713,7 @@ async fn a_linked_ticket_keeps_its_change_in_review_with_the_links() {
 async fn the_daily_cap_counts_the_automatic_reversals_of_changes() {
     let bench = Bench::new();
     let first = bench.weight_change_held().await;
-    bench.resolve().await;
+    bench.reversing_by_the_system(&first);
 
     let volume = bench
         .world
@@ -831,15 +1784,104 @@ async fn applying_on_a_posted_ticket_reverts_it_and_the_answer_applies_and_repos
     assert_eq!(change.status(), ScaleChangeStatus::Reverting);
     assert!(!change.automatic());
     assert_eq!(change.resolved_by_user_id(), person.user_id());
+    assert_eq!(change.decision_reason(), Some("Conferido no papel"));
+    let actions = bench.world.store.actions();
+    let requested = actions
+        .iter()
+        .find(|action| action.action == "weighing.ticket.scale_change_reversal_requested")
+        .unwrap();
+    assert_eq!(requested.personal_fields, ["/decision_reason"]);
 
     bench.answer(&reverting, StockResult::Reversed).await;
 
     let applied = bench.stored(&ticket);
+    assert_eq!(
+        applied.latest_scale_change().unwrap().decision_reason(),
+        Some("Conferido no papel")
+    );
     assert_eq!(applied.gross_weight_kg(), 33_100);
     assert_eq!(applied.stock().status(), StockStatus::Requested);
     assert_eq!(
         applied.corrections().last().unwrap().source(),
         CorrectionSource::Scale
+    );
+}
+
+#[tokio::test]
+async fn a_change_on_a_linked_ticket_is_accepted_only_by_who_may_undo_it_and_anyone_keeps_it() {
+    for decision in [ScaleChangeDecision::Apply, ScaleChangeDecision::Decline] {
+        let bench = Bench::switched_off();
+        let ticket = bench.weight_change_held().await;
+        bench.resolve().await;
+        bench
+            .links
+            .link(ticket.company_id(), ticket.id(), nota("1234"));
+        bench.world.store.forget_writes();
+        let held = bench.stored(&ticket);
+        let clerk = member(ticket.company_id(), &["ticket:update"]);
+
+        let decided = bench.decide(&clerk, &ticket, decision).await;
+
+        if decision == ScaleChangeDecision::Decline {
+            let kept = decided.unwrap();
+            assert_eq!(
+                kept.latest_scale_change().unwrap().status(),
+                ScaleChangeStatus::Declined
+            );
+            continue;
+        }
+        assert!(matches!(
+            decided,
+            Err(UseCaseError::ForbiddenBecause { .. })
+        ));
+        assert_eq!(bench.stored(&ticket), held);
+        assert!(bench.world.store.events().is_empty());
+        assert!(bench.actions().is_empty());
+
+        let who_may = member(
+            ticket.company_id(),
+            &["ticket:update", "linked_ticket:manage"],
+        );
+        let reverting = bench.decide(&who_may, &ticket, decision).await.unwrap();
+        assert_eq!(reverting.stock().status(), StockStatus::ReversalRequested);
+        let actions = bench.world.store.actions();
+        let undone = actions
+            .iter()
+            .find(|action| action.action == "weighing.ticket.revert")
+            .unwrap();
+        assert_eq!(
+            undone.after.as_ref().unwrap()["links"],
+            serde_json::json!([{ "kind": "nfe", "number": "1234" }])
+        );
+    }
+}
+
+#[tokio::test]
+async fn applying_a_change_of_the_scale_on_a_posted_ticket_takes_its_residue_back_too() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
+    bench.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket.record_residue(Some(ResidueAnswer::Recorded(residue)));
+    });
+
+    bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        bench
+            .world
+            .store
+            .published::<TicketStockReversalRequested>()[0]
+            .residue_movement_id,
+        Some(residue.movement_id())
     );
 }
 
@@ -929,7 +1971,106 @@ async fn deciding_needs_ticket_update_a_user_and_a_change_in_review_of_the_compa
 }
 
 #[tokio::test]
-async fn a_ticket_reverted_by_a_person_takes_the_scale_version_from_the_import() {
+async fn a_decision_without_a_reason_is_refused_and_changes_nothing() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    bench.world.store.forget_writes();
+
+    for decision in [ScaleChangeDecision::Apply, ScaleChangeDecision::Decline] {
+        let refused = DecideScaleChangeUseCase::new(
+            bench.world.store.clone(),
+            bench.sources(),
+            nothing_linked(),
+            decision,
+        )
+        .handle(
+            &owner(bench.world.company_id),
+            DecideScaleChangeRequest {
+                id: ticket.id(),
+                reason: "  ".to_string(),
+            },
+        )
+        .await;
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "reason",
+                ..
+            }))
+        ));
+    }
+
+    assert!(bench.actions().is_empty());
+    let stored = bench.stored(&ticket);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.status(), ScaleChangeStatus::InReview);
+    assert_eq!(change.decision_reason(), None);
+}
+
+#[tokio::test]
+async fn a_plate_changed_after_the_system_version_was_kept_does_not_reopen_the_review() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Decline,
+        )
+        .await
+        .unwrap();
+
+    let resent = bench
+        .send(bench.version("e-3", |request| {
+            request.gross_weight_kg = 33_100;
+            request.tractor_plate = Some("XYZ9A88".to_string());
+        }))
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(resent.tractor_plate().unwrap().as_str(), "XYZ9A88");
+    assert_eq!(resent.gross_weight_kg(), 33_000);
+    assert!(resent.pending_scale_change().is_none());
+    assert_eq!(resent.scale_changes().len(), 1);
+
+    let other_weight = bench
+        .send(bench.version("e-4", |request| request.gross_weight_kg = 33_200))
+        .await;
+    assert_eq!(conflict(other_weight), "ticket_in_stock");
+    assert!(bench.stored(&ticket).pending_scale_change().is_some());
+}
+
+#[tokio::test]
+async fn a_change_held_out_of_the_stock_does_not_ask_to_undo_a_posting() {
+    let bench = Bench::switched_off();
+    let ticket = bench.posted().await;
+    bench.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+    });
+
+    for _ in 0..2 {
+        match bench
+            .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
+            .await
+        {
+            Err(UseCaseError::Conflict { code, message }) => {
+                assert_eq!(code, "ticket_in_stock");
+                assert_eq!(
+                    message,
+                    "A alteração feita na balança espera a decisão de uma pessoa em Balança: para revisar."
+                );
+            }
+            _ => panic!("expected ticket_in_stock"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_change_of_a_ticket_reverted_by_a_person_goes_to_review_instead_of_being_imported() {
     let bench = Bench::switched_off();
     let ticket = bench.weight_change_held().await;
     bench.world.store.update_ticket(ticket.id(), |ticket| {
@@ -937,18 +2078,18 @@ async fn a_ticket_reverted_by_a_person_takes_the_scale_version_from_the_import()
         ticket.record_reversed();
     });
 
-    let applied = bench
+    let retried = bench
         .send(bench.version("e-2", |request| request.gross_weight_kg = 33_100))
-        .await
-        .unwrap()
-        .data;
+        .await;
+    bench.resolve().await;
 
-    assert_eq!(applied.gross_weight_kg(), 33_100);
+    assert_eq!(conflict(retried), "ticket_in_stock");
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 33_000);
     assert_eq!(
-        applied.latest_scale_change().unwrap().status(),
-        ScaleChangeStatus::Applied
+        stored.pending_scale_change().unwrap().status(),
+        ScaleChangeStatus::InReview
     );
-    assert!(applied.pending_scale_change().is_none());
 }
 
 #[tokio::test]
@@ -962,7 +2103,7 @@ async fn a_ticket_excluded_at_the_scale_supersedes_its_change() {
     bench.world.detect_open_removal(ticket.id());
     bench.world.store.update_ticket(ticket.id(), |ticket| {
         ticket
-            .resolve_scale_removal(Vec::new(), None, Utc::now())
+            .resolve_scale_removal(Vec::new(), &[], Utc::now())
             .unwrap();
     });
 
@@ -982,7 +2123,7 @@ async fn the_summary_counts_the_changes_in_review() {
     bench.weight_change_held().await;
     bench.resolve().await;
 
-    let summary = ScaleReviewSummaryUseCase::new(bench.world.store.clone())
+    let summary = ScaleReviewSummaryUseCase::new(bench.world.store.clone(), bench.sources())
         .handle(&owner(bench.world.company_id), ScaleReviewSummaryRequest)
         .await
         .unwrap()
@@ -1009,11 +2150,9 @@ impl Redo {
         Self { bench, old }
     }
 
-    async fn pair(&self) {
-        PairScaleRedosUseCase::new(self.bench.world.store.clone(), self.bench.world.aliases())
-            .handle(&system_caller(), PairScaleRedosRequest)
-            .await
-            .unwrap();
+    async fn suggested_before(&self) -> Uuid {
+        let new_id = self.new_ticket().id();
+        suggested_before(self.bench.world.store.as_ref(), &self.old, new_id).await
     }
 
     fn new_ticket(&self) -> Ticket {
@@ -1048,67 +2187,20 @@ impl Redo {
 }
 
 #[tokio::test]
-async fn a_redo_with_the_same_code_is_linked_by_the_system_and_fills_the_reason() {
+async fn a_pair_suggested_before_is_confirmed_by_the_person_who_gives_the_reason() {
     let redo = Redo::new(|_| {}).await;
+    let person = owner(redo.bench.world.company_id);
+    let pair = redo.suggested_before().await;
 
-    redo.pair().await;
+    redo.set_reason(&person, "wrong_weight_redone", Some(redo.new_ticket().id()))
+        .await
+        .unwrap();
 
     let pairs = redo.bench.world.store.redos();
     assert_eq!(pairs.len(), 1);
+    assert_eq!(pairs[0].id(), pair);
     assert_eq!(pairs[0].status(), RedoStatus::Confirmed);
-    assert_eq!(pairs[0].new_ticket_id(), redo.new_ticket().id());
-    assert!(pairs[0].matched_on().contains(&RedoMatch::ScaleCode));
-    let old = redo.bench.stored(&redo.old);
-    let removal = old.pending_scale_removal().unwrap();
-    assert_eq!(removal.reason().unwrap().code(), DeletionReasonCode::Redone);
-    assert!(removal.reason_set_by_user_id().is_none());
-    assert!(
-        redo.bench
-            .actions()
-            .contains(&"weighing.ticket.scale_redo_linked".to_string())
-    );
-}
-
-#[tokio::test]
-async fn a_redo_without_the_same_code_or_plate_is_only_suggested() {
-    let redo = Redo::new(|request| {
-        request.scale_code = "48299".to_string();
-        request.tractor_plate = None;
-    })
-    .await;
-
-    redo.pair().await;
-
-    let pairs = redo.bench.world.store.redos();
-    assert_eq!(pairs[0].status(), RedoStatus::Suggested);
-    assert!(
-        redo.bench
-            .stored(&redo.old)
-            .pending_scale_removal()
-            .unwrap()
-            .reason()
-            .is_none()
-    );
-}
-
-#[tokio::test]
-async fn several_candidates_link_nothing_and_are_listed_on_the_old_ticket() {
-    let redo = Redo::new(|_| {}).await;
-    let mut third = redo.bench.world.request();
-    third.external_id = "9003".to_string();
-    redo.bench.world.import_request(third).await;
-
-    redo.pair().await;
-
-    assert!(redo.bench.world.store.redos().is_empty());
-    let got = GetTicketUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
-        .handle(
-            &owner(redo.bench.world.company_id),
-            GetTicketRequest { id: redo.old.id() },
-        )
-        .await
-        .unwrap();
-    assert_eq!(got.redo_candidates.len(), 2);
+    assert_eq!(pairs[0].resolved_by_user_id(), person.user_id());
 }
 
 #[tokio::test]
@@ -1197,54 +2289,6 @@ async fn the_new_ticket_of_a_pair_may_not_be_deleted_at_the_scale_nor_paired_twi
 }
 
 #[tokio::test]
-async fn a_ticket_with_a_pair_is_never_purged() {
-    let redo = Redo::new(|_| {}).await;
-    redo.pair().await;
-    let new = redo.new_ticket();
-    redo.bench.world.store.update_ticket(new.id(), |ticket| {
-        ticket.record_posted(Uuid::now_v7(), None);
-        ticket.revert().unwrap();
-        ticket.record_reversed();
-    });
-
-    let result = PurgeTicketUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
-        .handle(
-            &owner(redo.bench.world.company_id),
-            PurgeTicketRequest { id: new.id() },
-        )
-        .await;
-
-    assert_eq!(rule(result), "ticket_has_scale_history");
-}
-
-async fn resolve_removals(bench: &Bench) {
-    super::resolve_scale_removals::ResolveScaleRemovalsUseCase::new(
-        bench.world.store.clone(),
-        bench.world.store.clone(),
-        bench.world.aliases(),
-        bench.links.clone(),
-    )
-    .handle(
-        &system_caller(),
-        super::resolve_scale_removals::ResolveScaleRemovalsRequest,
-    )
-    .await
-    .unwrap();
-}
-
-async fn posted_with_open_removal(bench: &Bench, external_id: &str) -> Ticket {
-    let mut request = bench.world.request();
-    request.external_id = external_id.to_string();
-    let ticket = bench.world.import_request(request).await;
-    let harvest = bench.world.harvest;
-    bench.world.store.update_ticket(ticket.id(), |ticket| {
-        ticket.record_posted_in(Uuid::now_v7(), None, Some(Some(harvest)));
-    });
-    bench.world.detect_open_removal(ticket.id());
-    bench.stored(&ticket)
-}
-
-#[tokio::test]
 async fn a_newer_version_supersedes_a_change_already_in_review() {
     let bench = Bench::new();
     let ticket = bench.posted().await;
@@ -1282,7 +2326,7 @@ async fn a_newer_version_supersedes_a_change_already_in_review() {
 async fn a_newer_version_while_reverting_applies_its_other_fields_and_waits() {
     let bench = Bench::new();
     let ticket = bench.weight_change_held().await;
-    bench.resolve().await;
+    bench.reversing_by_the_system(&ticket);
     assert_eq!(
         bench
             .stored(&ticket)
@@ -1380,7 +2424,7 @@ async fn a_change_is_resolved_when_the_deletion_was_kept_in_the_system() {
             .pending_scale_change()
             .unwrap()
             .status(),
-        ScaleChangeStatus::Reverting
+        ScaleChangeStatus::InReview
     );
 }
 
@@ -1401,6 +2445,7 @@ async fn transport_fields_only_update_the_ticket_even_with_everything_linked() {
                 reference: None,
                 record_id: Some(Uuid::now_v7()),
                 detail: None,
+                allocated: false,
             },
         );
     }
@@ -1476,134 +2521,9 @@ async fn a_discount_with_other_kilograms_waits_for_the_resolver() {
 }
 
 #[tokio::test]
-async fn the_daily_cap_is_shared_by_removals_and_changes() {
-    let bench = Bench::new();
-    for index in 0..3 {
-        posted_with_open_removal(&bench, &format!("80{index}")).await;
-    }
-    resolve_removals(&bench).await;
-    let used = bench
-        .world
-        .store
-        .auto_reversal_volumes(
-            bench.world.company_id,
-            &[bench.world.scale.id()],
-            Utc::now(),
-        )
-        .await
-        .unwrap()
-        .remove(&bench.world.scale.id())
-        .unwrap()
-        .used_last_24h;
-    assert_eq!(used, 3);
-    let ticket = bench.weight_change_held().await;
-
-    bench.resolve().await;
-
-    let change = bench
-        .stored(&ticket)
-        .pending_scale_change()
-        .cloned()
-        .unwrap();
-    assert_eq!(change.status(), ScaleChangeStatus::InReview);
-    assert_eq!(change.reasons(), [ReviewReason::DailyCap]);
-    assert_eq!(bench.stored(&ticket).stock().status(), StockStatus::Posted);
-}
-
-#[tokio::test]
-async fn a_removal_beyond_the_cap_reached_by_changes_goes_to_review() {
-    let bench = Bench::new();
-    let mut held = Vec::new();
-    for index in 0..3 {
-        let mut request = bench.world.request();
-        request.external_id = format!("81{index}");
-        let ticket = bench.world.import_request(request).await;
-        let harvest = bench.world.harvest;
-        bench.world.store.update_ticket(ticket.id(), |ticket| {
-            ticket.record_posted_in(Uuid::now_v7(), None, Some(Some(harvest)));
-        });
-        let sent = bench
-            .send(bench.version("e-2", |request| {
-                request.external_id = format!("81{index}");
-                request.gross_weight_kg = 33_100;
-            }))
-            .await;
-        assert_eq!(conflict(sent), "ticket_in_stock");
-        held.push(ticket);
-    }
-    bench.resolve().await;
-    let reverting = held
-        .iter()
-        .filter(|ticket| {
-            bench
-                .stored(ticket)
-                .pending_scale_change()
-                .unwrap()
-                .status()
-                == ScaleChangeStatus::Reverting
-        })
-        .count();
-    assert_eq!(reverting, 3);
-    let deleted = posted_with_open_removal(&bench, "899").await;
-
-    resolve_removals(&bench).await;
-
-    let removal = bench
-        .stored(&deleted)
-        .pending_scale_removal()
-        .cloned()
-        .unwrap();
-    assert_eq!(
-        removal.status(),
-        crate::enterprise::value_objects::scale_review::ScaleRemovalStatus::InReview
-    );
-    assert_eq!(removal.reasons(), [ReviewReason::DailyCap]);
-}
-
-#[tokio::test]
-async fn a_rejected_pair_is_not_suggested_again_for_the_same_new_ticket() {
-    let redo = Redo::new(|_| {}).await;
-    redo.pair().await;
-    let pair = redo.bench.world.store.redos()[0].id();
-    RejectScaleRedoUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
-        .handle(
-            &owner(redo.bench.world.company_id),
-            RejectScaleRedoRequest { id: pair },
-        )
-        .await
-        .unwrap();
-
-    redo.pair().await;
-
-    let pairs = redo.bench.world.store.redos();
-    assert_eq!(pairs.len(), 1);
-    assert_eq!(pairs[0].status(), RedoStatus::Rejected);
-}
-
-#[tokio::test]
-async fn a_ticket_of_another_direction_producer_or_scale_is_not_a_candidate() {
-    for variation in 0..3 {
-        let redo = Redo::new(|request| match variation {
-            0 => request.direction = "outbound".to_string(),
-            1 => request.participants[0].external_id = "16".to_string(),
-            _ => request.product.as_mut().unwrap().external_id = "4".to_string(),
-        })
-        .await;
-
-        redo.pair().await;
-
-        assert!(
-            redo.bench.world.store.redos().is_empty(),
-            "variation {variation}"
-        );
-    }
-}
-
-#[tokio::test]
 async fn rejecting_a_pair_needs_ticket_update_a_user_and_the_same_company() {
     let redo = Redo::new(|_| {}).await;
-    redo.pair().await;
-    let pair = redo.bench.world.store.redos()[0].id();
+    let pair = redo.suggested_before().await;
     let company = redo.bench.world.company_id;
     let reject = |actor: shared_kernel::Actor| {
         let redo = &redo;
@@ -1628,7 +2548,7 @@ async fn rejecting_a_pair_needs_ticket_update_a_user_and_the_same_company() {
     ));
     assert_eq!(
         redo.bench.world.store.redos()[0].status(),
-        RedoStatus::Confirmed
+        RedoStatus::Suggested
     );
     assert!(reject(member(company, &["ticket:update"])).await.is_ok());
 }
@@ -1679,7 +2599,7 @@ async fn the_redo_of_a_ticket_paired_by_hand_to_another_is_rejected_when_the_cho
 async fn a_deletion_detected_while_the_change_reverts_supersedes_it_when_the_stock_answers() {
     let bench = Bench::new();
     let ticket = bench.weight_change_held().await;
-    bench.resolve().await;
+    bench.reversing_by_the_system(&ticket);
     let reverting = bench.stored(&ticket);
     assert_eq!(
         reverting.pending_scale_change().unwrap().status(),
@@ -1708,36 +2628,26 @@ async fn a_deletion_detected_while_the_change_reverts_supersedes_it_when_the_sto
 
 #[tokio::test]
 async fn every_correction_written_from_a_change_names_its_episode() {
-    let automatic = Bench::new();
-    let ticket = automatic.weight_change_held().await;
-    automatic.resolve().await;
-    automatic
-        .answer(&automatic.stored(&ticket), StockResult::Reversed)
-        .await;
-    let applied = automatic.stored(&ticket);
-    assert_eq!(
-        applied.corrections().last().unwrap().scale_change_id(),
-        Some(applied.latest_scale_change().unwrap().id())
-    );
-
-    let imported = Bench::switched_off();
-    let ticket = imported.weight_change_held().await;
-    imported.world.store.update_ticket(ticket.id(), |ticket| {
-        ticket.revert().unwrap();
-        ticket.record_reversed();
-    });
-    let applied = imported
-        .send(imported.version("e-2", |request| request.gross_weight_kg = 33_100))
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let reverting = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
         .await
-        .unwrap()
-        .data;
+        .unwrap();
+    bench.answer(&reverting, StockResult::Reversed).await;
+    let applied = bench.stored(&ticket);
     assert_eq!(
         applied.corrections().last().unwrap().scale_change_id(),
         Some(applied.latest_scale_change().unwrap().id())
     );
 
     let plain = Bench::new();
-    let ticket = plain.world.ticket_in(StockStatus::Reverted).await;
+    let ticket = plain.world.ticket_in(StockStatus::Rejected).await;
     let corrected = plain
         .send(plain.version("e-2", |request| request.tare_weight_kg = 15_100))
         .await
@@ -1753,7 +2663,7 @@ async fn every_correction_written_from_a_change_names_its_episode() {
 #[tokio::test]
 async fn the_list_carries_the_open_pairs_of_its_page_and_get_keeps_the_rejected_ones() {
     let redo = Redo::new(|_| {}).await;
-    redo.pair().await;
+    let pair = redo.suggested_before().await;
     let new = redo.new_ticket();
     let person = owner(redo.bench.world.company_id);
 
@@ -1782,7 +2692,6 @@ async fn the_list_carries_the_open_pairs_of_its_page_and_get_keeps_the_rejected_
     );
     assert_eq!(of(redo.old.id())[0].other_removed_at, None);
 
-    let pair = redo.bench.world.store.redos()[0].id();
     RejectScaleRedoUseCase::new(redo.bench.world.store.clone(), redo.bench.sources())
         .handle(&person, RejectScaleRedoRequest { id: pair })
         .await
@@ -1800,4 +2709,199 @@ async fn the_list_carries_the_open_pairs_of_its_page_and_get_keeps_the_rejected_
     assert_eq!(got.redos.len(), 1);
     assert_eq!(got.redos[0].redo.status(), RedoStatus::Rejected);
     assert_eq!(got.redos[0].redo.resolved_by_user_id(), person.user_id());
+}
+
+fn october() -> chrono::NaiveDate {
+    "2026-10-01".parse().unwrap()
+}
+
+impl Bench {
+    fn close(&self, month: chrono::NaiveDate) {
+        self.world.closed_months.close(self.world.company_id, month);
+    }
+
+    fn reopen(&self, month: chrono::NaiveDate) {
+        self.world
+            .closed_months
+            .reopen(self.world.company_id, month);
+    }
+
+    async fn corrected_in_a_closed_month(&self) -> Ticket {
+        let ticket = self.weight_change_held().await;
+        self.close(october());
+        self.resolve().await;
+        self.stored(&ticket)
+    }
+
+    fn assert_nothing_undone(&self, ticket: &Ticket) {
+        let stored = self.stored(ticket);
+        assert_eq!(stored.stock().status(), StockStatus::Posted);
+        assert_eq!(stored.gross_weight_kg(), ticket.gross_weight_kg());
+        assert!(self.reversals().is_empty());
+    }
+
+    fn reversals(&self) -> Vec<TicketStockReversalRequested> {
+        self.world.store.published()
+    }
+}
+
+#[tokio::test]
+async fn a_correction_in_a_closed_month_waits_for_a_person() {
+    for bench in [Bench::new(), Bench::switched_off()] {
+        let ticket = bench.corrected_in_a_closed_month().await;
+
+        bench.assert_nothing_undone(&ticket);
+        let change = ticket.pending_scale_change().unwrap();
+        assert_eq!(change.status(), ScaleChangeStatus::InReview);
+        assert_eq!(
+            change.reasons(),
+            [ReviewReason::AutoOff, ReviewReason::MonthClosed]
+        );
+        assert_eq!(change_notices(&bench, &ticket).len(), 1);
+
+        bench.reopen(october());
+        assert!(bench.resolve().await.is_empty());
+        bench.assert_nothing_undone(&ticket);
+    }
+}
+
+#[tokio::test]
+async fn another_companys_closed_month_is_no_reason_for_a_correction() {
+    let bench = Bench::new();
+    bench.world.closed_months.close(Uuid::now_v7(), october());
+    let ticket = bench.weight_change_held().await;
+
+    bench.resolve().await;
+
+    let stored = bench.stored(&ticket);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(change.reasons(), [ReviewReason::AutoOff]);
+}
+
+#[tokio::test]
+async fn a_newer_correction_takes_the_place_of_the_one_waiting_for_the_month() {
+    let bench = Bench::new();
+    let ticket = bench.corrected_in_a_closed_month().await;
+
+    let again = bench
+        .send(bench.version("e-3", |request| request.gross_weight_kg = 33_200))
+        .await;
+    assert_eq!(conflict(again), "ticket_in_stock");
+    bench.resolve().await;
+
+    bench.assert_nothing_undone(&ticket);
+    let stored = bench.stored(&ticket);
+    let waiting: Vec<_> = stored
+        .scale_changes()
+        .iter()
+        .filter(|change| !change.is_resolved())
+        .collect();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(
+        waiting[0].reasons(),
+        [ReviewReason::AutoOff, ReviewReason::MonthClosed]
+    );
+    assert_eq!(waiting[0].changes()[0].after, FieldValue::Kilograms(33_200));
+    assert_eq!(change_notices(&bench, &ticket).len(), 1);
+}
+
+#[tokio::test]
+async fn a_person_applies_the_correction_only_after_the_month_is_reopened() {
+    let bench = Bench::new();
+    let ticket = bench.corrected_in_a_closed_month().await;
+    let person = owner(bench.world.company_id);
+
+    let refused = bench
+        .decide(&person, &ticket, ScaleChangeDecision::Apply)
+        .await;
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::PeriodClosed { month, .. }) if month == october()
+    ));
+    bench.assert_nothing_undone(&ticket);
+    assert_eq!(bench.stored(&ticket).version(), ticket.version());
+
+    bench.reopen(october());
+    let reverting = bench
+        .decide(&person, &ticket, ScaleChangeDecision::Apply)
+        .await
+        .unwrap();
+    assert_eq!(bench.reversals().len(), 1);
+    bench.answer(&reverting, StockResult::Reversed).await;
+
+    let applied = bench.stored(&ticket);
+    assert_ne!(applied.gross_weight_kg(), ticket.gross_weight_kg());
+    assert_eq!(applied.stock().status(), StockStatus::Requested);
+}
+
+#[tokio::test]
+async fn the_system_version_can_be_kept_while_the_month_is_closed() {
+    let bench = Bench::new();
+    let ticket = bench.corrected_in_a_closed_month().await;
+
+    bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Decline,
+        )
+        .await
+        .unwrap();
+
+    bench.assert_nothing_undone(&ticket);
+    assert!(bench.stored(&ticket).pending_scale_change().is_none());
+}
+
+#[tokio::test]
+async fn a_correction_that_moves_the_ticket_to_a_closed_month_waits_too() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    bench.close("2026-09-01".parse().unwrap());
+    let moved = bench
+        .send(bench.version("e-2", |request| {
+            request.first_weighing_at = moment("2026-09-30T20:00:00-03:00");
+            request.second_weighing_at = moment("2026-09-30T23:30:00-03:00");
+        }))
+        .await;
+    assert_eq!(conflict(moved), "ticket_in_stock");
+
+    bench.resolve().await;
+
+    bench.assert_nothing_undone(&ticket);
+    let stored = bench.stored(&ticket);
+    let reasons = stored.pending_scale_change().unwrap().reasons().to_vec();
+    assert!(reasons.contains(&ReviewReason::MonthClosed));
+}
+
+#[tokio::test]
+async fn the_links_are_shown_beside_the_closed_month() {
+    let bench = Bench::new();
+    let ticket = bench.weight_change_held().await;
+    bench.links.link(
+        ticket.company_id(),
+        ticket.id(),
+        TicketLink {
+            kind: TicketLinkKind::Freight,
+            reference: None,
+            record_id: Some(Uuid::now_v7()),
+            detail: None,
+            allocated: false,
+        },
+    );
+    bench.close(october());
+
+    bench.resolve().await;
+
+    bench.assert_nothing_undone(&ticket);
+    let stored = bench.stored(&ticket);
+    let change = stored.pending_scale_change().unwrap();
+    assert_eq!(
+        change.reasons(),
+        [
+            ReviewReason::AutoOff,
+            ReviewReason::MonthClosed,
+            ReviewReason::Linked
+        ]
+    );
+    assert_eq!(change.links().len(), 1);
 }

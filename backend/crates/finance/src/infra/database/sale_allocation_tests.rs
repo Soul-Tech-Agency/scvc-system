@@ -173,6 +173,10 @@ impl Pg {
                     buyer_id: None,
                     price_per_sack: price,
                     contract_id: contract.map(Contract::id),
+                    due_on: None,
+                    version: Some(self.find_sale(sale.id()).await.version()),
+                    confirm_end_allocations: Some(true),
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -1059,6 +1063,7 @@ async fn a_new_offset_points_at_the_active_allocation_of_its_contract_only(pool:
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         })
         .unwrap()
     };

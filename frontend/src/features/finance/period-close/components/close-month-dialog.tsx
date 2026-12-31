@@ -27,7 +27,6 @@ export type CloseMonthDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   month: string;
-  withFunrural: boolean;
   stockLocked: boolean;
   onClosed: () => void;
   onRefresh: () => void;
@@ -38,7 +37,6 @@ export function CloseMonthDialog({
   open,
   onOpenChange,
   month,
-  withFunrural,
   stockLocked,
   onClosed,
   onRefresh,
@@ -74,8 +72,8 @@ export function CloseMonthDialog({
       title={DIALOG_TEXTS.closeMonthTitle(month)}
       description={
         <span className="flex flex-col gap-2">
-          <span>{DIALOG_TEXTS.closeMonthBody(withFunrural, stockLocked)}</span>
-          {stockLocked ? null : <span className="text-muted-foreground">{DIALOG_TEXTS.stockNotice}</span>}
+          <span>{DIALOG_TEXTS.closeMonthBody(stockLocked)}</span>
+          {stockLocked ? null : <span className="text-muted-foreground">{DIALOG_TEXTS.stockNotLocked}</span>}
         </span>
       }
       confirmLabel={DIALOG_TEXTS.closeMonth}

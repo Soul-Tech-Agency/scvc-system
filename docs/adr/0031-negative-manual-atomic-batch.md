@@ -18,6 +18,8 @@
 **Related:** ADR 0013 (negative producer balance; one statement per line, key order; balance visibility D9); the hotfix "any product of a partner may go negative" (2026-11-16); ADR 0004 (assistant operations and classes); the purchase H4 confirmation (`negative-balance-confirm.tsx`, MCP AC-3b).
 **Contract fragment:** `docs/adr/0031-negative-manual-atomic-batch.openapi.yaml`.
 
+**Amendment 2026-12-30 (EST-10):** the company's own grain may go below zero too. In D1 and AC-4, `Never` holds only for its other products: own grain follows the partner's rows, with the same confirmation, plus a manual loss and the origin of a manual `Sale`. Only a person confirms: an integration key and the assistant still get `insufficient_stock`. See Negative balances in [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md).
+
 ## Context
 
 - **The rule lives in one pure function.** `inventory::enterprise::stock_policy::may_go_negative(movement, line)` is true only for a decreasing line of a partner (`owner_id` set) whose flow is a ticket or manual exit, or a `Purchase` transfer. Two places call it:

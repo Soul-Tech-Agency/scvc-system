@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { saveBlob } from "@/lib/files";
@@ -64,9 +65,77 @@ function plain(element: HTMLElement): string {
   return (element.textContent ?? "").replace(/ /g, " ");
 }
 
+function KeptPage() {
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setShown((visible) => !visible)}>
+        Trocar de página
+      </button>
+      <Activity mode={shown ? "visible" : "hidden"}>
+        <ShareholderPositionPage partnerId={PARTNER_ID} />
+      </Activity>
+    </>
+  );
+}
+
 describe("Posição do sócio (detail)", () => {
   beforeEach(() => {
     vi.mocked(saveBlob).mockReset();
+  });
+
+  it("leads a member without partner:read back to the list of sócios, never to Parceiros", async () => {
+    serve(() => aPosition());
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    const links = await screen.findAllByRole("link", { name: "Posição dos sócios" });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute("href", "/financeiro/posicao-de-socios");
+    expect(screen.queryByRole("link", { name: "Parceiros" })).not.toBeInTheDocument();
+  });
+
+  it("shows what his farm owes on its own, outside the total, and the farm that is nobody's by CPF", async () => {
+    serve(() =>
+      aPosition({
+        farm_debts: [{ farm_name: "Fazenda Exemplo", open_amount: 1250000 }],
+        farms_not_linked: [
+          { farm_name: "Sítio Exemplo", reason: "other_cpf" },
+          { farm_name: "Estância Exemplo", reason: "several_partners" },
+          { farm_name: "Granja Exemplo", reason: "other_partner" },
+        ],
+      }),
+    );
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    const farms = await screen.findByRole("region", { name: "Fazendas do sócio (fora do total)" });
+    expect(within(farms).getAllByRole("listitem").map(plain)).toEqual([
+      "Fazenda Exemplo deve à Cerealista: R$ 12.500,00. Fora do total.",
+      "Não ligada a nenhum sócio pelo CPF: Sítio Exemplo.",
+      "Não ligada: Estância Exemplo tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.",
+      "Não ligada: Granja Exemplo tem o CPF de um sócio, mas o sócio nas Configurações dela não tem esse CPF no cadastro.",
+    ]);
+    const [his, ...others] = within(farms).getAllByRole("listitem");
+    expect(farms).not.toHaveClass("print:hidden");
+    expect(his).not.toHaveClass("print:hidden");
+    for (const other of others) expect(other).toHaveClass("print:hidden");
+    expect(plain(screen.getByRole("region", { name: "Saldo após o encontro" }))).toContain(
+      "A favor da Cerealista: R$ 60.779,80",
+    );
+  });
+
+  it("prints no farms block when the only ones to name are not his", async () => {
+    serve(() => aPosition({ farm_debts: [], farms_not_linked: [{ farm_name: "Sítio Exemplo", reason: "other_cpf" }] }));
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    expect(await screen.findByRole("region", { name: "Fazendas do sócio (fora do total)" })).toHaveClass("print:hidden");
+  });
+
+  it("has no farms block when none is to show", async () => {
+    serve(() => aPosition({ farm_debts: [], farms_not_linked: [] }));
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    await screen.findByRole("region", { name: "Saldo após o encontro" });
+    expect(screen.queryByRole("region", { name: /Fazendas do sócio/ })).not.toBeInTheDocument();
   });
 
   it("shows the net in words with its equation, the notice, and both sides line by line (AC-26, AC-27, AC-28, AC-29)", async () => {
@@ -320,6 +389,19 @@ describe("Posição do sócio (detail)", () => {
     expect(screen.getByText("Decidido por Lauro em 10/12/2026")).toBeInTheDocument();
   });
 
+  it("sets the paper only while it is the page on the screen", async () => {
+    serve(() => aPosition());
+    renderInCompany(<KeptPage />);
+    await screen.findByRole("button", { name: "Imprimir ou salvar PDF" });
+    const rules = [...document.querySelectorAll("style")].find((style) => style.textContent?.includes("@page"));
+    expect(rules?.media).toBe("");
+    await userEvent.click(screen.getByRole("button", { name: "Trocar de página" }));
+    expect(rules?.isConnected).toBe(true);
+    expect(rules?.media).toBe("not all");
+    await userEvent.click(screen.getByRole("button", { name: "Trocar de página" }));
+    expect(rules?.media).toBe("");
+  });
+
   it("downloads the CSV built in the browser and prints the page (AC-29a)", async () => {
     serve(() => aPosition());
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
@@ -362,10 +444,7 @@ describe("Posição do sócio (detail)", () => {
     serve(() => failure(404, "not_found", "Registro não encontrado."));
     renderInCompany(<ShareholderPositionPage partnerId="x" />);
     expect(await screen.findByRole("heading", { level: 1, name: "Sócio não encontrado" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Voltar para a posição dos sócios" })).toHaveAttribute(
-      "href",
-      "/financeiro/posicao-de-socios",
-    );
+    expect(screen.getByRole("link", { name: "Voltar para o cadastro" })).toHaveAttribute("href", "/parceiros/x");
   });
 
   it("keeps the header and shows the API's message on error, such as an overflow", async () => {

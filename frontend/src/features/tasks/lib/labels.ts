@@ -19,15 +19,19 @@ export const observationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}`;
 export const editObservationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}/editar`;
 export const auditHref = (entity: string, id: string) => `/auditoria/alteracoes?entidade=${entity}&registro=${id}`;
 
+export const NO_AREA_FILTER = "sem";
+export const NO_AREA_LABEL = "Sem área";
 export const FORMER_MEMBER_SUFFIX = "(não é mais membro)";
 export const UNKNOWN_PERSON = "Pessoa sem nome disponível";
 export const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e tente de novo.";
 export const REFRESH_LABEL = "Atualizar";
 export const RETRY_LABEL = "Tentar de novo";
 export const TEXT_MAX = 200;
-export const LONG_TEXT_MAX = 2000;
+export const LONG_TEXT_MAX = 10_000;
+export const COMMENT_MAX = 2000;
 export const TOO_LONG = "Use até 200 caracteres.";
-export const LONG_TOO_LONG = "Use até 2.000 caracteres.";
+export const LONG_TOO_LONG = "Use até 10.000 caracteres.";
+export const COMMENT_TOO_LONG = "Use até 2.000 caracteres.";
 
 export function personName(person: Person): string {
   const name = person.name ?? UNKNOWN_PERSON;

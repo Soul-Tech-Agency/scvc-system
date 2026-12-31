@@ -14,6 +14,7 @@ export const employeeKeys = {
   list: (params: EmployeeListParams) => [...employeeKeys.lists(), params] as const,
   details: () => [...employeeKeys.all, "detail"] as const,
   detail: (id: string) => [...employeeKeys.details(), id] as const,
+  timeClock: (id: string) => [...employeeKeys.detail(id), "time-clock"] as const,
   own: (companyId: string) => [...employeeKeys.all, "own", companyId] as const,
 };
 
@@ -26,13 +27,19 @@ export const timeKeys = {
   day: (date: string) => [...timeKeys.all, "day", date] as const,
   punches: (employeeId: string, date: string) => [...timeKeys.all, "punches", employeeId, date] as const,
   ownPunches: (companyId: string, date: string) => [...timeKeys.all, "punches", "own", companyId, date] as const,
+  schedules: (employeeId: string) => [...timeKeys.all, "schedules", employeeId] as const,
 };
 
 export const salaryKeys = {
   all: [...ROOT, "salary"] as const,
   preview: (params: unknown) => [...salaryKeys.all, "preview", params] as const,
   launches: (employeeId: string) => [...salaryKeys.all, "launches", employeeId] as const,
+  payments: (partnerId: string) => [...salaryKeys.all, "payments", partnerId] as const,
   categories: () => [...salaryKeys.all, "categories"] as const,
+};
+
+export const costCenterKeys = {
+  list: () => [...ROOT, "cost-centers"] as const,
 };
 
 export const memberKeys = {

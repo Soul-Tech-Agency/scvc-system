@@ -1,4 +1,6 @@
 import type {
+  GuideComponent,
+  GuideKind,
   RunType,
   EmployerType,
   ManagementCategory,
@@ -108,6 +110,39 @@ export function rubricCountText(count: number): string {
   return count === 1 ? "1 rubrica" : `${count} rubricas`;
 }
 
+export const GUIDE_KINDS: readonly GuideKind[] = ["fgts_digital", "dctfweb_darf", "darf_irrf", "other"];
+
+export const GUIDE_KIND_LABELS: Record<GuideKind, string> = {
+  fgts_digital: "FGTS Digital",
+  dctfweb_darf: "DARF DCTFWeb",
+  darf_irrf: "DARF IRRF",
+  other: "Outra guia",
+};
+
+export const GUIDE_COMPONENTS: readonly GuideComponent[] = [
+  "fgts",
+  "employer_inss",
+  "rat",
+  "third_parties",
+  "employee_inss",
+  "irrf",
+  "funrural_production",
+  "funrural_withheld",
+  "other_tax",
+];
+
+export const GUIDE_COMPONENT_LABELS: Record<GuideComponent, string> = {
+  fgts: "FGTS",
+  employer_inss: "INSS patronal",
+  rat: "RAT",
+  third_parties: "Terceiros",
+  employee_inss: "INSS descontado dos funcionários",
+  irrf: "IRRF retido dos funcionários",
+  funrural_production: "Funrural da produção",
+  funrural_withheld: "Funrural retido",
+  other_tax: "Outro imposto",
+};
+
 export const RUN_TYPES: readonly RunType[] = [
   "monthly",
   "vacation",
@@ -128,4 +163,15 @@ export const RUN_TYPE_LABELS: Record<RunType, string> = {
 
 export function payrollRunCountText(count: number): string {
   return count === 1 ? "1 folha" : `${count} folhas`;
+}
+
+export const COST_CENTER_KIND_LABELS: Record<string, string> = {
+  field: "Talhão",
+  machine: "Máquina",
+  silo: "Silo",
+  administrative: "Administrativo",
+};
+
+export function sectorCountText(count: number): string {
+  return count === 1 ? "1 setor" : `${count} setores`;
 }

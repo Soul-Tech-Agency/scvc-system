@@ -6,7 +6,8 @@ import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
-import { addDays } from "../lib/time";
+import { isNotFound } from "../lib/page-errors";
+import { addDays, type PunchRole } from "../lib/time";
 import { staffKeys, timeKeys } from "./keys";
 
 export type TimeSheet = components["schemas"]["TimeSheetData"];
@@ -19,10 +20,16 @@ export type TimeSheetDayBody = components["schemas"]["TimeSheetDayBody"];
 export type DayEmployee = components["schemas"]["DayEmployeeData"];
 export type DayToCheck = components["schemas"]["DayToCheckData"];
 export type Closing = components["schemas"]["ClosingData"];
+export type CloseBody = components["schemas"]["CloseTimeSheetBody"];
 export type TimePunch = components["schemas"]["TimePunchData"];
 export type TimePunchList = components["schemas"]["TimePunchListBody"];
 export type Adjustment = components["schemas"]["AdjustmentData"];
 export type RegisteredPunch = components["schemas"]["RegisteredPunchData"];
+export type WorkSchedule = components["schemas"]["WorkScheduleData"];
+export type Absence = components["schemas"]["AbsenceData"];
+export type AbsenceKind = components["schemas"]["AbsenceKindData"];
+export type DaySituation = components["schemas"]["DaySituationData"];
+export type SituationDays = components["schemas"]["SituationDaysData"];
 
 function useCompanyId(): string {
   return useActiveCompany()?.company.id ?? "";
@@ -108,31 +115,52 @@ function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables
   });
 }
 
-const PUNCH_TIMEOUT = 15_000;
+const WRITE_TIMEOUT = 15_000;
+const READ_TIMEOUT = 10_000;
 
-const REGISTER_PUNCH_PATH = "/time-punches";
+export function withinReadTimeout<T>(reading: Promise<T>): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), READ_TIMEOUT);
+    void reading
+      .catch(() => null)
+      .then((result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
+  });
+}
 
-type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined; sameTap: boolean };
-
-async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap, key: string): Promise<RegisteredPunch> {
+export async function withinWriteTimeout<T>(write: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PUNCH_TIMEOUT);
+  const timer = setTimeout(() => controller.abort(), WRITE_TIMEOUT);
   try {
-    const body = lastPunchId === undefined ? undefined : { last_punch_id: lastPunchId };
-    return dataOf(
-      await api.POST(REGISTER_PUNCH_PATH, {
-        body,
-        params: { header: { "Idempotency-Key": key } },
-        headers: companyHeaders(companyId),
-        signal: controller.signal,
-      }),
-    ).data;
+    return await write(controller.signal);
   } catch (error) {
     if (controller.signal.aborted) throw new ApiError({ status: 503, code: TIMEOUT_CODE, message: TIMEOUT_MESSAGE });
     throw error;
   } finally {
     clearTimeout(timer);
   }
+}
+
+const REGISTER_PUNCH_PATH = "/time-punches";
+
+type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined; role?: PunchRole; sameTap: boolean };
+
+async function registerPunch({ companyId, lastPunchId, role }: PunchOfTheTap, key: string): Promise<RegisteredPunch> {
+  const fields = { ...(lastPunchId === undefined ? {} : { last_punch_id: lastPunchId }), ...(role ? { role } : {}) };
+  const body = Object.keys(fields).length > 0 ? fields : undefined;
+  return withinWriteTimeout(
+    async (signal) =>
+      dataOf(
+        await api.POST(REGISTER_PUNCH_PATH, {
+          body,
+          params: { header: { "Idempotency-Key": key } },
+          headers: companyHeaders(companyId),
+          signal,
+        }),
+      ).data,
+  );
 }
 
 export function useRegisterPunch() {
@@ -192,13 +220,20 @@ export function useDisregardPunch() {
   );
 }
 
+export function useCheckRole() {
+  return useTimeMutation(
+    async ({ id, ...body }: { id: string; accept: boolean; reason?: string; version: number }) =>
+      dataOf(await api.POST("/time-punches/{id}/check-role", { params: { path: { id } }, body })).data,
+  );
+}
+
 export function useCloseTimeSheet(employeeId: string, month: string) {
   return useTimeMutation(
-    async (signedOn: string) =>
+    async (body: CloseBody) =>
       dataOf(
         await api.POST("/employees/{id}/time-sheets/{month}/close", {
           params: { path: { id: employeeId, month } },
-          body: { signed_on: signedOn },
+          body,
         }),
       ).data,
   );
@@ -214,4 +249,68 @@ export function useReopenTimeSheet(employeeId: string, month: string) {
         }),
       ).data,
   );
+}
+
+export function useWorkSchedules(employeeId: string) {
+  return useQuery({
+    queryKey: timeKeys.schedules(employeeId),
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/employees/{id}/work-schedules", { params: { path: { id: employeeId } }, signal })).data,
+    staleTime: "static",
+    gcTime: 0,
+  });
+}
+
+function useExpectedHoursMutation<TVariables, TResult>(mutationFn: (variables: TVariables) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: staffKeys.all });
+  return useMutation({
+    mutationFn,
+    onSuccess: refresh,
+    onError: () => void refresh(),
+  });
+}
+
+export function useSetWorkSchedule(employeeId: string) {
+  return useExpectedHoursMutation(
+    async ({ startsOn, minutes, updatedAt }: { startsOn: string; minutes: number[]; updatedAt: string | null }) =>
+      dataOf(
+        await api.PUT("/employees/{id}/work-schedules/{starts_on}", {
+          params: { path: { id: employeeId, starts_on: startsOn } },
+          body: { minutes, updated_at: updatedAt },
+        }),
+      ).data,
+  );
+}
+
+export function useRemoveWorkSchedule(employeeId: string) {
+  const queryClient = useQueryClient();
+  return useExpectedHoursMutation(async ({ starts_on, updated_at }: WorkSchedule) => {
+    let wasThere = true;
+    try {
+      await api.DELETE("/employees/{id}/work-schedules/{starts_on}", {
+        params: { path: { id: employeeId, starts_on }, query: { updated_at } },
+      });
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+      wasThere = false;
+    }
+    queryClient.setQueryData<WorkSchedule[]>(timeKeys.schedules(employeeId), (schedules) =>
+      schedules?.filter((schedule) => schedule.starts_on !== starts_on),
+    );
+    return wasThere;
+  });
+}
+
+export function useRegisterAbsence(employeeId: string) {
+  return useExpectedHoursMutation(
+    async (body: { kind: AbsenceKind; starts_on: string; ends_on: string }) =>
+      dataOf(await api.POST("/employees/{id}/absences", { params: { path: { id: employeeId } }, body })).data,
+  );
+}
+
+export function useRemoveAbsence() {
+  return useExpectedHoursMutation(async (id: string) => {
+    await api.DELETE("/absences/{id}", { params: { path: { id } } });
+  });
 }

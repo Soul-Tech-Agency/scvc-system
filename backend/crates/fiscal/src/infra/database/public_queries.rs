@@ -1,13 +1,18 @@
 use chrono::NaiveDate;
+use shared_kernel::nfe::{self, NoteReading};
+use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::{Address, AddressFields};
 use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::invoice_repository::PgInvoiceRepository;
 use super::note_maintenance::PgNoteMaintenance;
+use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::repositories::traits::note_maintenance::{NoteMaintenance, NoteSnapshot};
-use crate::enterprise::value_objects::invoice::IssueStatus;
+use crate::application::usecases::invoice::file_content::file_bytes;
+use crate::enterprise::value_objects::invoice::{FileKind, IssueStatus};
 
 pub type FiscalNoteRef = NoteSnapshot;
 
@@ -34,13 +39,18 @@ pub struct NoteForTitle {
     pub invoice_id: Uuid,
     pub number: String,
     pub issued_on: NaiveDate,
+    /// The month it was recorded in when it came after its own month closed.
+    pub recorded_month: Option<NaiveDate>,
     pub total: i64,
+    /// `issuer` also for a note the company issued to itself.
     pub company_role: Option<String>,
     pub counterpart_document: Option<String>,
     pub signature: Option<String>,
     pub source: Option<String>,
     pub duplicatas: Vec<DuplicataRef>,
     pub operation: Option<(String, Uuid)>,
+    /// The digest of the kept XML.
+    pub xml_sha256: Option<String>,
     pub active: bool,
 }
 
@@ -49,6 +59,7 @@ struct NoteRow {
     id: Uuid,
     number: String,
     issued_on: NaiveDate,
+    recorded_month: Option<NaiveDate>,
     total: i64,
     company_role: Option<String>,
     issuer_document: String,
@@ -57,6 +68,7 @@ struct NoteRow {
     source: Option<String>,
     operation: Option<String>,
     operation_id: Option<Uuid>,
+    xml_sha256: Option<String>,
     active: bool,
 }
 
@@ -66,12 +78,15 @@ pub async fn find_note_for_title(
     invoice_id: Uuid,
 ) -> Result<Option<NoteForTitle>, UseCaseError> {
     let row = sqlx::query_as::<_, NoteRow>(
-        "SELECT i.id, i.number, i.issued_on, i.total, d.company_role, i.issuer_document,
-                i.recipient_document, d.signature, d.source, o.operation, o.operation_id,
-                i.deleted_at IS NULL AS active
+        "SELECT i.id, i.number, i.issued_on, i.recorded_month, i.total,
+                CASE WHEN i.recipient_document = i.issuer_document THEN 'issuer'
+                     ELSE d.company_role END AS company_role,
+                i.issuer_document, i.recipient_document, d.signature, d.source, o.operation, o.operation_id,
+                f.sha256 AS xml_sha256, i.deleted_at IS NULL AS active
          FROM fiscal.invoices i
          LEFT JOIN fiscal.received_invoice_details d ON d.invoice_id = i.id
          LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
+         LEFT JOIN fiscal.invoice_files f ON f.invoice_id = i.id AND f.kind = 'received_xml'
          WHERE i.company_id = $1 AND i.id = $2 AND i.direction = 'received'",
     )
     .bind(company_id)
@@ -99,6 +114,7 @@ pub async fn find_note_for_title(
         invoice_id: row.id,
         number: row.number,
         issued_on: row.issued_on,
+        recorded_month: row.recorded_month,
         total: row.total,
         company_role: row.company_role,
         counterpart_document,
@@ -114,8 +130,58 @@ pub async fn find_note_for_title(
             })
             .collect(),
         operation: row.operation.zip(row.operation_id),
+        xml_sha256: row.xml_sha256,
         active: row.active,
     }))
+}
+
+/// Whether a received note is an entry (`tpNF` 0) or an exit, and one of a sale for future delivery
+/// or not, from its kept XML; `None` when the file is gone, altered or unreadable. A storage outage
+/// is an error.
+pub async fn find_note_reading(
+    pool: &PgPool,
+    storage: &dyn FileStorage,
+    company_id: Uuid,
+    invoice_id: Uuid,
+) -> Result<Option<NoteReading>, UseCaseError> {
+    let Some(file) = PgInvoiceRepository::new(pool.clone())
+        .file(company_id, invoice_id, FileKind::ReceivedXml)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let bytes = match file_bytes(storage, invoice_id, file).await {
+        Ok(file) => file.bytes,
+        Err(UseCaseError::Repository(_)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    tokio::task::spawn_blocking(move || {
+        nfe::read(&bytes).ok().map(|note| NoteReading {
+            direction: note.direction,
+            future_delivery: note.future_delivery,
+        })
+    })
+    .await
+    .map_err(|error| UseCaseError::Repository(RepositoryError::Unexpected(Box::new(error))))
+}
+
+/// The id and the number of the received note tied to the ticket.
+pub async fn find_note_of_ticket(
+    pool: &PgPool,
+    company_id: Uuid,
+    ticket_id: Uuid,
+) -> Result<Option<(Uuid, String)>, UseCaseError> {
+    Ok(sqlx::query_as(
+        "SELECT i.id, i.number
+         FROM fiscal.invoice_tickets t
+         JOIN fiscal.invoices i ON i.id = t.invoice_id
+         WHERE t.company_id = $1 AND t.ticket_id = $2 AND i.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(ticket_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(RepositoryError::from)?)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,9 +303,120 @@ pub async fn find_profile_for_print(
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
+    use shared_kernel::nfe::{FutureDelivery, NoteDirection};
+    use shared_kernel::storage::InMemoryFileStorage;
 
     use super::*;
+    use crate::application::usecases::import::tests::received_xml;
     use crate::infra::database::testing::migrate;
+
+    /// A received note keeping `xml` in its row, or in the bucket under `storage_key`.
+    async fn received(
+        pool: &PgPool,
+        company_id: Uuid,
+        number: u32,
+        xml: &[u8],
+        storage_key: Option<&str>,
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, access_key, number, series, issuer_document,
+                issuer_name, issued_on, total, created_at)
+             VALUES ($1, $2, 'received', 'nfe', $3, $4, '1', '45723174000110', 'Fornecedor',
+                     '2026-10-01', 150000, now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(format!("{number:044}"))
+        .bind(number.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.invoice_files
+               (invoice_id, kind, content_type, size, sha256, content, storage_key)
+             VALUES ($1, 'received_xml', 'application/xml', octet_length($2::bytea),
+                     encode(sha256($2::bytea), 'hex'),
+                     CASE WHEN $3::text IS NULL THEN $2::bytea END, $3)",
+        )
+        .bind(id)
+        .bind(xml)
+        .bind(storage_key)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn what_a_note_says_comes_from_its_kept_xml(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let (_, exit) = received_xml(1234);
+        let entry = String::from_utf8(exit.clone())
+            .unwrap()
+            .replace("<tpNF>1</tpNF>", "<tpNF>0</tpNF>");
+        let trip = String::from_utf8(exit.clone()).unwrap().replace(
+            "<total>",
+            "<det><prod><CFOP>5117</CFOP></prod></det><total>",
+        );
+        let key = format!("fiscal/{company_id}/{}", Uuid::now_v7());
+        let storage = InMemoryFileStorage::with(&key, entry.as_bytes());
+        let sold = received(&pool, company_id, 1, &exit, None).await;
+        let bought = received(&pool, company_id, 2, entry.as_bytes(), Some(&key)).await;
+        let delivered = received(&pool, company_id, 3, trip.as_bytes(), None).await;
+        let says = |direction, future_delivery| {
+            Some(NoteReading {
+                direction,
+                future_delivery,
+            })
+        };
+
+        for (company_id, id, expected) in [
+            (company_id, sold, says(NoteDirection::Outbound, None)),
+            (company_id, bought, says(NoteDirection::Inbound, None)),
+            (
+                company_id,
+                delivered,
+                says(NoteDirection::Outbound, Some(FutureDelivery::Trip)),
+            ),
+            (Uuid::now_v7(), bought, None),
+            (company_id, Uuid::now_v7(), None),
+        ] {
+            let found = find_note_reading(&pool, &storage, company_id, id).await;
+            assert_eq!(found.unwrap(), expected);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_kept_xml_gone_altered_or_unreadable_says_nothing_and_an_outage_is_an_error(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let (_, xml) = received_xml(1234);
+        let key = format!("fiscal/{company_id}/{}", Uuid::now_v7());
+        let storage = InMemoryFileStorage::default();
+        let kept = received(&pool, company_id, 1, &xml, Some(&key)).await;
+        let unreadable = received(&pool, company_id, 2, b"another file", None).await;
+        let reading = |id| find_note_reading(&pool, &storage, company_id, id);
+
+        assert_eq!(reading(unreadable).await.unwrap(), None);
+        assert_eq!(reading(kept).await.unwrap(), None);
+        storage.insert(&key, &xml.to_ascii_uppercase());
+        assert_eq!(reading(kept).await.unwrap(), None);
+        storage.insert(&key, &xml);
+        assert_eq!(
+            reading(kept).await.unwrap().map(|note| note.direction),
+            Some(NoteDirection::Outbound)
+        );
+        storage.fail_gets(true);
+        assert!(matches!(
+            reading(kept).await,
+            Err(UseCaseError::Gateway { .. })
+        ));
+    }
 
     async fn rule(pool: &PgPool, company_id: Uuid) -> Uuid {
         let profile_id = Uuid::now_v7();

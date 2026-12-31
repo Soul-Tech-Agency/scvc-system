@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 
 import { FreshPage } from "@/components/shared/fresh-page";
-import { PurchaseRequestPage } from "@/features/procurement/components/purchase-request-page";
+
+import { PurchaseRequestRouteView } from "./purchase-request-route-view";
 
 export const metadata: Metadata = { title: "Pedido de compra" };
 
@@ -9,7 +10,7 @@ export default async function PurchaseRequestRoute({ params }: PageProps<"/comer
   const { id } = await params;
   return (
     <FreshPage>
-      <PurchaseRequestPage id={id} />
+      <PurchaseRequestRouteView id={id} />
     </FreshPage>
   );
 }

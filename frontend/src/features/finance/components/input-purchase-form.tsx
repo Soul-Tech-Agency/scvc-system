@@ -18,6 +18,7 @@ import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { MoneyInput } from "@/components/shared/money-input";
+import { WarningNote } from "@/components/shared/warning-note";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -42,6 +43,7 @@ import {
   rereadIfChanged,
   SEE_REQUEST,
   launchedHref,
+  overApprovalText,
   supplierHint,
   type ExpensePreset,
 } from "@/lib/expense-preset";
@@ -72,6 +74,7 @@ import {
   INPUT_PURCHASE_MESSAGES,
   inputPurchaseFormSchema,
   itemsTotal,
+  supplierTotal,
   type InputPurchaseFormInput,
   type InputPurchaseFormValues,
   type InputPurchaseItemInput,
@@ -97,6 +100,13 @@ export const INPUT_PURCHASE_FORM_TEXTS = {
   grain: "É grão: use a compra de grão.",
   grainHint: "Use a compra de grão.",
   expenseHint: "Escolha uma categoria de despesa.",
+  freight: "Frete",
+  freightHelp: "O frete entra no custo dos produtos, dividido pelo valor de cada um. Depois de registrada a compra, ele não muda.",
+  carrierAsk: "Para frete de transportadora, peça a um dono «Fretes: Criar».",
+  noFreight: "Sem frete",
+  noteFreight: "Na mesma nota",
+  carrierFreight: "De uma transportadora",
+  carrierHelp: "A transportadora ganha uma conta a pagar própria, separada da conta do fornecedor.",
   payment: "Como foi pago",
   toPay: "A pagar",
   paid: "Já foi pago",
@@ -124,6 +134,9 @@ const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
     purchased_on: "date",
     invoice_number: "invoice",
     category_id: "category",
+    "freight.value": "freightValue",
+    "freight.carrier_id": "freightCarrier",
+    "freight.due_on": "freightDueOn",
     "paid_from.account_id": "paidAccount",
     "paid_from.settled_on": "paidOn",
     "paid_from.card_id": "paidAccount",
@@ -138,6 +151,10 @@ export function titleDescriptionPreview(date: string, invoice: string): string |
   return `A conta a pagar será descrita como «Compra de insumos${nota} em ${formatCalendarDate(date)}».`;
 }
 
+export function supplierSentence(total: number): string {
+  return `A pagar ao fornecedor, com o frete: ${formatMoney(total)}.`;
+}
+
 export function paidSentence(total: number, accountName: string, date: string): string {
   return `A conta a pagar nasce já paga: sai ${formatMoney(total)} da conta ${accountName} em ${formatCalendarDate(date)}.`;
 }
@@ -150,6 +167,10 @@ function defaultsOf(today: string, keep?: { date: string; category: string | nul
     invoice: "",
     category: keep?.category ?? null,
     items: [EMPTY_ITEM],
+    freight: "none",
+    freightValue: null,
+    freightCarrier: null,
+    freightDueOn: "",
     payment: "installments",
     installments: [{ due_on: date, amount: null }],
     paidAccount: null,
@@ -433,6 +454,90 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
   );
 }
 
+function FreightFields({ form, total }: { form: PurchaseForm; total: number }) {
+  const canCreateFreight = useCan("freight:create");
+  const freight = useWatch({ control: form.control, name: "freight" });
+  return (
+    <div className="flex flex-col gap-3">
+      <RadioField
+        control={form.control}
+        name="freight"
+        legend={INPUT_PURCHASE_FORM_TEXTS.freight}
+        description={
+          canCreateFreight
+            ? INPUT_PURCHASE_FORM_TEXTS.freightHelp
+            : `${INPUT_PURCHASE_FORM_TEXTS.freightHelp} ${INPUT_PURCHASE_FORM_TEXTS.carrierAsk}`
+        }
+        options={[
+          { value: "none", label: INPUT_PURCHASE_FORM_TEXTS.noFreight },
+          { value: "note", label: INPUT_PURCHASE_FORM_TEXTS.noteFreight },
+          ...(canCreateFreight ? [{ value: "carrier", label: INPUT_PURCHASE_FORM_TEXTS.carrierFreight }] : []),
+        ]}
+        onValueChange={(next) => {
+          if (next === "carrier" && form.getValues("freightDueOn") === "") {
+            form.setValue("freightDueOn", form.getValues("date"));
+          }
+        }}
+        className={canCreateFreight ? "md:grid-cols-3" : "md:grid-cols-2"}
+      />
+      {freight === "none" ? null : (
+        <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="freightValue"
+            label="Valor do frete"
+            render={({ field, controlProps }) => (
+              <MoneyInput
+                {...controlProps}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+          {freight === "carrier" ? (
+            <>
+              <FormField
+                control={form.control}
+                name="freightDueOn"
+                label="Vencimento do frete"
+                render={({ field, controlProps }) => (
+                  <DateInput
+                    {...controlProps}
+                    ref={field.ref}
+                    name={field.name}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="freightCarrier"
+                label="Transportadora"
+                description={INPUT_PURCHASE_FORM_TEXTS.carrierHelp}
+                render={({ field, controlProps }) => (
+                  <PartnerCombobox
+                    {...controlProps}
+                    ref={field.ref}
+                    value={field.value}
+                    onChange={(next) => field.onChange(next)}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+            </>
+          ) : null}
+        </div>
+      )}
+      {freight === "note" ? <p className="font-medium tabular-nums">{supplierSentence(total)}</p> : null}
+    </div>
+  );
+}
+
 function PaidFields({
   form,
   total,
@@ -563,7 +668,10 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const payment = values.payment ?? "installments";
   const date = values.date ?? today;
   const items = useWatch({ control: form.control, name: "items" });
-  const total = itemsTotal(items);
+  const freight = useWatch({ control: form.control, name: "freight" });
+  const freightValue = useWatch({ control: form.control, name: "freightValue" });
+  const total = supplierTotal({ items, freight, freightValue });
+  const overApproval = overApprovalText(total, preset?.approvalFrom);
   const preview = titleDescriptionPreview(date, values.invoice ?? "");
   const paidOnTouched = useRef(false);
   const { isSubmitting } = form.formState;
@@ -643,6 +751,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         purchased_on: valid.date,
         category_id: valid.category,
         items: valid.items,
+        ...(valid.freight ? { freight: valid.freight } : {}),
         ...(preset ? { purchase_request_id: preset.requestId, purchase_request_version: preset.version } : {}),
         ...(valid.invoice ? { invoice_number: valid.invoice } : {}),
         ...(valid.payment.mode === "installments"
@@ -850,6 +959,8 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           />
         </div>
         <ItemsField key={`items-${resetKey}`} form={form} preset={preset} />
+        <FreightFields key={`freight-${resetKey}`} form={form} total={total} />
+        {preset?.approvalFrom ? <div role="status">{overApproval ? <WarningNote>{overApproval}</WarningNote> : null}</div> : null}
         <RadioField
           control={form.control}
           name="payment"

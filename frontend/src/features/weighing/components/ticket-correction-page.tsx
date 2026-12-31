@@ -40,13 +40,14 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
 import { COMPANY_STOCK_LABEL, PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys } from "@/lib/records/products";
@@ -55,7 +56,13 @@ import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import { discountAliasKeys, participantAliasKeys, productAliasKeys } from "../api/keys";
 import { isManualTicket, manualOf, type ManualInfo } from "../lib/manual-ticket";
-import { MANUAL_EXCLUDED_PARTNER_TYPES, MANUAL_GROSS_CONFIRM_FROM_KG, MANUAL_MAX_TRAILER_PLATES } from "../lib/manual-limits";
+import {
+  MANUAL_EXCLUDED_PARTNER_TYPES,
+  MANUAL_GROSS_CONFIRM_FROM_KG,
+  MANUAL_GROSS_MAX_KG,
+  MANUAL_LIMIT_MESSAGES,
+  MANUAL_MAX_TRAILER_PLATES,
+} from "../lib/manual-limits";
 import {
   ticketQueryOptions,
   useRepostTicket,
@@ -76,11 +83,13 @@ import {
   type RoleField,
 } from "../lib/correction";
 import type { CodeChoice } from "../lib/code-choice";
+import { manualDiscountsText, manualDiscountsTotal } from "../lib/manual-discounts";
 import { EXIT_COVERS_TICKET, coveredTicketOf, duplicateLines, type CoveredTicket } from "../lib/do-not-post";
 import {
   DIRECTION_LABELS,
   MANUAL_REASON_LABELS,
   PARTNER_TYPE_LABELS,
+  REASON_NOT_GIVEN,
   TICKETS_PATH,
   isInStock,
   isRepostable,
@@ -92,10 +101,10 @@ import {
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { rejectionCause, reversalRejection } from "../lib/ticket-view";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
-import { REASON_MAX_LENGTH, reasonLength } from "../schemas/reason-schema";
 import {
   brasiliaParts,
   correctionSchema,
+  manualDiscountPercentages,
   normalizePlate,
   type CorrectionInput,
   type CorrectionValues,
@@ -109,6 +118,7 @@ import {
   TrailerPlates,
   lockedLine,
 } from "./correction-parts";
+import { ManualDiscountFields } from "./manual-discount-fields";
 import { RevertTicketDialog } from "./stock-dialogs";
 import { DirectionBadge, SituationBadge } from "./ticket-badges";
 import { STOCK_WHO } from "./ticket-status-block";
@@ -204,6 +214,7 @@ function SituationNotice({
   onRefresh: () => void;
   onRevert: () => void;
 }) {
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   const situation = situationOf(ticket);
   switch (situation) {
     case "conferir_duplicado": {
@@ -215,6 +226,25 @@ function SituationNotice({
             {(lines.length > 0 ? lines : [rejectionCause(ticket.stock_rejection ?? "").text]).map((line) => (
               <p key={line}>{line}</p>
             ))}
+          </AlertDescription>
+        </Alert>
+      );
+    }
+    case "esperando_aprovacao":
+    case "aprovacao_recusada": {
+      const reason = manualOf(ticket)?.approval?.reason;
+      return (
+        <Alert variant="info" role="status">
+          <Info aria-hidden="true" />
+          <AlertDescription className="flex flex-col gap-1 [&_p:not(:last-child)]:mb-0">
+            {situation === "aprovacao_recusada" ? (
+              <>
+                <p>Um responsável recusou este ticket. Ao salvar a correção, ele volta a esperar aprovação.</p>
+                {reason ? <p className="wrap-anywhere">{`Motivo da recusa: ${reason}`}</p> : null}
+              </>
+            ) : (
+              <p>Este ticket está esperando a aprovação de um responsável, que verá os dados já corrigidos.</p>
+            )}
           </AlertDescription>
         </Alert>
       );
@@ -240,16 +270,18 @@ function SituationNotice({
         </Alert>
       );
     case "posted": {
-      const refusal = ticket.stock_rejection ? reversalRejection(ticket.stock_rejection) : null;
+      const refusal = ticket.stock_rejection
+        ? reversalRejection(ticket.stock_rejection, ticket.closed_month, canRegister)
+        : null;
       return (
         <Alert variant="warning" role="status">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Este ticket está no estoque</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3 [&_p:not(:last-child)]:mb-0">
             <p>
-              Código, 1ª pesagem, placas, descontos, transportadora, motorista e cerealista podem ser corrigidos agora.
-              Para mudar pesos, 2ª pesagem, sentido, produto, produtor, cliente ou pesagem avulsa, primeiro desfaça o
-              lançamento no estoque.
+              {isManualTicket(ticket)
+                ? "Documento de origem, 1ª pesagem, placas, transportadora, motorista e cerealista podem ser corrigidos agora. Para mudar pesos, descontos, 2ª pesagem, sentido, produto, produtor ou cliente, primeiro desfaça o lançamento no estoque."
+                : "Código, 1ª pesagem, placas, descontos, transportadora, motorista e cerealista podem ser corrigidos agora. Para mudar pesos, 2ª pesagem, sentido, produto, produtor, cliente ou pesagem avulsa, primeiro desfaça o lançamento no estoque."}
             </p>
             {refusal ? (
               <p>
@@ -288,7 +320,16 @@ function useCorrectionValues(form: CorrectionForm): CorrectionInput {
   return form.getValues();
 }
 
+function netGramsOf(values: CorrectionInput): number | null {
+  const { gross_weight_kg: gross, tare_weight_kg: tare } = values;
+  return typeof gross === "number" && typeof tare === "number" && gross >= tare ? (gross - tare) * 1000 : null;
+}
+
 function discountGrams(values: CorrectionInput): number {
+  if (values.manual) {
+    const percentages = values.direction === "outbound" ? null : manualDiscountPercentages(values.manual_discounts);
+    return manualDiscountsTotal(netGramsOf(values) ?? 0, percentages ?? {});
+  }
   return values.discounts.reduce(
     (sum, row) => sum + (typeof row.weight_kg === "string" ? (kgDecimalToGrams(row.weight_kg) ?? 0) : 0),
     0,
@@ -321,6 +362,15 @@ function DiscountsTotal({ form }: { form: CorrectionForm }) {
   return (
     <p className="text-sm tabular-nums">{`Total dos descontos: ${formatQuantity(total, "kg")}`}</p>
   );
+}
+
+function ManualDiscounts({ form, locked }: { form: CorrectionForm; locked: boolean }) {
+  const values = useCorrectionValues(form);
+  if (locked) {
+    const text = manualDiscountsText(manualDiscountPercentages(values.manual_discounts) ?? {});
+    return <LockedValue label="Descontos" value={text} />;
+  }
+  return values.direction === "outbound" ? null : <ManualDiscountFields netGrams={netGramsOf(values)} />;
 }
 
 function CodeField({
@@ -459,7 +509,8 @@ function ManualRecordField({
 
 function manualReasonLine(ticket: Ticket, manual: ManualInfo): string {
   const date = formatCalendarDate(brasiliaParts(ticket.created_at).date);
-  return `Lançado em ${date}: ${MANUAL_REASON_LABELS[manual.reason]}`;
+  const reason = manual.reason_text === REASON_NOT_GIVEN ? REASON_NOT_GIVEN : MANUAL_REASON_LABELS[manual.reason];
+  return `Lançado em ${date}: ${reason}`;
 }
 
 function DateTimeField({
@@ -752,14 +803,12 @@ function Summary({
 }
 
 function ReasonField({ form }: { form: CorrectionForm }) {
-  const reason = useWatch({ control: form.control, name: "reason" });
   return (
     <FormField
       control={form.control}
       name="reason"
       label="Motivo da correção"
       description={REASON_HELP}
-      note={<span aria-hidden="true">{`${reasonLength(reason)}/${REASON_MAX_LENGTH}`}</span>}
       render={({ field, controlProps }) => (
         <Textarea {...controlProps} {...field} rows={3} autoComplete="off" className="max-md:text-base" />
       )}
@@ -857,7 +906,10 @@ function CorrectionForm({
   const isManual = isManualTicket(ticket);
   const scaleId = ticket.scale_id;
   const manual = manualOf(ticket);
-  const weight = useWeightConfirm<Ticket>({ confirmLabel: "Confirmar e salvar", pendingLabel: "Salvando…" });
+  const weight = useWeightConfirm<Ticket>({
+    confirmLabel: "Confirmar e salvar",
+    pendingLabel: "Salvando…",
+  });
   const form = useForm<CorrectionInput, unknown, CorrectionValues>({
     resolver: zodResolver(correctionSchema),
     mode: "onTouched",
@@ -877,6 +929,7 @@ function CorrectionForm({
     form.setValue("product", stock.product);
     form.setValue("producer", stock.producer);
     form.setValue("customer", stock.customer);
+    form.setValue("manual_discounts", stock.manual_discounts);
     form.setValue("third_party", stock.third_party);
   }, [ticket, locked, form]);
 
@@ -897,6 +950,7 @@ function CorrectionForm({
     form.setValue("product", stock.product);
     form.setValue("producer", stock.producer);
     form.setValue("customer", stock.customer);
+    form.setValue("manual_discounts", stock.manual_discounts);
     form.setValue("third_party", stock.third_party);
   };
 
@@ -921,16 +975,25 @@ function CorrectionForm({
     }
     const body = { ...diff.body, reason: values.reason.trim() };
     const gross = diff.body.gross_weight_kg ?? undefined;
+    if (gross !== undefined && gross > MANUAL_GROSS_MAX_KG) {
+      throw new ApiError({
+        status: 422,
+        code: "invalid",
+        message: MANUAL_LIMIT_MESSAGES.grossAboveMax,
+        field: "gross_weight_kg",
+      });
+    }
     const send = (confirmed: boolean) =>
       update.mutateAsync({ id: ticket.id, body: confirmed ? { ...body, weight_confirmed: true } : body });
+    let corrected: Ticket;
     try {
-      let ask = isManual && gross !== undefined && gross >= MANUAL_GROSS_CONFIRM_FROM_KG;
+      let ask = gross !== undefined && gross >= MANUAL_GROSS_CONFIRM_FROM_KG;
       for (;;) {
         try {
-          await (ask && gross !== undefined ? weight.ask(gross, () => send(true)) : send(false));
+          corrected = await (ask && gross !== undefined ? weight.ask(gross, () => send(true)) : send(false));
           break;
         } catch (error) {
-          if (isManual && gross !== undefined && isWeightConfirmationRequired(error)) {
+          if (gross !== undefined && isWeightConfirmationRequired(error)) {
             ask = true;
             continue;
           }
@@ -963,12 +1026,14 @@ function CorrectionForm({
       }
       throw error;
     }
-    if (relaunch.current) {
+    if (situationOf(corrected) === "esperando_aprovacao") {
+      notify.success(`Ticket corrigido. ${settledText("esperando_aprovacao")}`);
+    } else if (relaunch.current) {
       try {
         const sent = await repost.mutateAsync({ id: ticket.id, body: {} });
         const situation = situationOf(sent);
         notify.success(
-          situation === "conferir_duplicado"
+          situation === "conferir_duplicado" || situation === "esperando_aprovacao"
             ? `Ticket corrigido. ${settledText(situation)}`
             : "Ticket corrigido e enviado ao estoque.",
         );
@@ -997,7 +1062,7 @@ function CorrectionForm({
 
   const stockLocked = (label: string) => (locked ? [label] : []);
   const ticketLocked = stockLocked("Sentido");
-  const weighingLocked = locked ? ["Peso bruto", "Tara", "2ª pesagem"] : [];
+  const weighingLocked = locked ? ["Peso bruto", "Tara", ...(isManual ? ["Descontos"] : []), "2ª pesagem"] : [];
   const codesLocked = locked ? ["Produto", "Produtor", "Cliente"] : [];
   const avulsaLocked = stockLocked("Pesagem avulsa");
 
@@ -1121,6 +1186,7 @@ function CorrectionForm({
             )}
           </div>
           <WeightsLine ticket={ticket} form={form} />
+          {isManual ? <ManualDiscounts form={form} locked={locked} /> : null}
           <div className="grid gap-4 md:grid-cols-2">
             <DateTimeField form={form} which="first" locked={false} ticket={ticket} />
             <DateTimeField form={form} which="second" locked={locked} ticket={ticket} />
@@ -1132,7 +1198,7 @@ function CorrectionForm({
             control={form.control}
             name="tractor_plate"
             label="Placa do cavalo"
-            optional
+            optional={!isManual || !ticket.tractor_plate}
             description={PLATE_HELP}
             render={({ field, controlProps }) => (
               <Input

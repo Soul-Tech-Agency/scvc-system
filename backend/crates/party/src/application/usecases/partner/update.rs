@@ -149,7 +149,9 @@ impl UpdatePartnerUseCase {
             .after(after)
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([partner.id()]);
-        self.partner_repository.save(&partner, &action).await?;
+        self.partner_repository
+            .save(&partner, previous_document.as_ref(), &action)
+            .await?;
 
         Ok(UpdatePartnerResponse { data: partner })
     }

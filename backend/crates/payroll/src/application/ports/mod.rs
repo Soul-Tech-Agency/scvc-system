@@ -1,4 +1,5 @@
 pub mod clock;
+pub mod closed_months;
 pub mod company_directory;
 pub mod employee_directory;
 pub mod farming_directory;

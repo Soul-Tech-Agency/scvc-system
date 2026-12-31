@@ -11,6 +11,11 @@ use super::required_name;
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
 use crate::enterprise::value_objects::member::role::Role;
 
+/// How many companies a person creates in 24 hours, the removed ones included.
+pub const COMPANIES_A_DAY: i64 = 5;
+/// How many companies a person has created in all, the removed ones left out.
+pub const COMPANIES_IN_ALL: i64 = 30;
+
 const PURGE_DELAY_HOURS: i64 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +161,13 @@ impl Company {
         self.members
             .iter()
             .find(|member| member.is_active() && member.user_id() == user_id)
+    }
+
+    pub fn membership_ended_after(&self, user_id: Uuid, at: DateTime<Utc>) -> bool {
+        self.members
+            .iter()
+            .filter(|member| member.user_id() == user_id)
+            .any(|member| member.deleted_at().is_some_and(|ended_at| ended_at > at))
     }
 
     pub fn purge_request(&self) -> Option<&CompanyPurgeRequest> {

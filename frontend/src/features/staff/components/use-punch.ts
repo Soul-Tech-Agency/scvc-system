@@ -7,9 +7,15 @@ import { minutesBetween } from "@/lib/api/server-time";
 import { formatTime } from "@/lib/formatters";
 import { addMonths } from "@/lib/month";
 
-import { ownTimeSheetOptions, useRegisterPunch, type OwnTimeSheetBody, type RegisteredPunch } from "../api/time-clock";
+import {
+  ownTimeSheetOptions,
+  useRegisterPunch,
+  withinReadTimeout,
+  type OwnTimeSheetBody,
+  type RegisteredPunch,
+} from "../api/time-clock";
 import { clearPunchMark, keepPunchMark, minutesSince, readPunchMark, type PunchMark, type PunchOwner } from "../lib/punch-mark";
-import { todayIn } from "../lib/time";
+import { firstRole, todayIn, type PunchRole } from "../lib/time";
 import { lastPunchAt, todayView } from "../lib/today";
 
 const NOT_REGISTERED = "O ponto não foi registrado.";
@@ -18,7 +24,6 @@ const NETWORK_PUNCH =
 const UNCERTAIN = "Não deu para confirmar o ponto.";
 const CHECK_THE_LIST = "Confira a lista antes de tentar de novo.";
 const PUNCHES_CHANGED = "punches_changed";
-const READ_TIMEOUT = 10_000;
 const FIVE_MINUTES = 5;
 const SAME_TAP = 60_000;
 
@@ -27,7 +32,7 @@ type Result = { kind: "registered"; punch: Punched } | { kind: "failed"; title: 
 type LastPunchId = string | null | undefined;
 
 export type PunchCompany = { id: string; name: string };
-export type PunchTarget = { userId: string; company: PunchCompany; today: string };
+export type PunchTarget = { userId: string; company: PunchCompany; today: string; role?: PunchRole };
 export type Outcome = Result & { company: PunchCompany };
 
 const NOT_CONFIRMED: Result = { kind: "failed", title: UNCERTAIN, text: CHECK_THE_LIST };
@@ -52,18 +57,6 @@ function failureOf(error: unknown): Result {
   return { kind: "failed", title: NOT_REGISTERED, text: errorMessage(error) };
 }
 
-function withinReadTimeout<T>(reading: Promise<T>): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), READ_TIMEOUT);
-    void reading
-      .catch(() => null)
-      .then((result) => {
-        clearTimeout(timer);
-        resolve(result);
-      });
-  });
-}
-
 function punchIds(sheets: OwnTimeSheetBody[]): Set<string> {
   const days = sheets.flatMap((sheet) => sheet.data.days);
   return new Set([
@@ -74,8 +67,9 @@ function punchIds(sheets: OwnTimeSheetBody[]): Set<string> {
 
 function findPunch(sheets: OwnTimeSheetBody[], id: string) {
   const pairs = sheets.flatMap((sheet) => sheet.data.days).flatMap((day) => day.pairs);
-  for (const { entrada, saida } of pairs) {
-    if (entrada.punch_id === id) return { ...entrada, role: "entrada" as const };
+  for (const pair of pairs) {
+    const { entrada, saida } = pair;
+    if (entrada.punch_id === id) return { ...entrada, role: firstRole(pair) };
     if (saida?.punch_id === id) return { ...saida, role: "saida" as const };
   }
   return null;
@@ -179,7 +173,7 @@ export function usePunch(onNotAnEmployee: () => void) {
     setOutcome(null);
     keepPunchMark(ownerOf(target), { sentAt, lastPunchId, saved: null });
     try {
-      const saved = await register.mutateAsync({ companyId: company.id, lastPunchId, sameTap });
+      const saved = await register.mutateAsync({ companyId: company.id, lastPunchId, role: target.role, sameTap });
       keepPunchMark(ownerOf(target), { sentAt: Date.now(), saved: { id: saved.id, punchedAt: saved.punched_at } });
       settle({ kind: "registered", punch: saved });
       await readAgain(target);

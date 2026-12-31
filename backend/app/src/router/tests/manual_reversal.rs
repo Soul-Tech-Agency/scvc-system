@@ -471,3 +471,69 @@ async fn mr_ac15_the_reversal_of_a_producer_exit_cancels_its_withdrawal(pool: Pg
     assert_eq!(api.after_delivery::<String>(&status_of).await, "canceled");
     assert_eq!(world.balance_of(Some(&producer)).await, 3_000);
 }
+
+/// Finance has no sale for any of these four, so none of their reversals may stay in the outbox
+/// waiting for one.
+#[sqlx::test]
+async fn an_undone_loss_decrease_waiver_or_offset_leaves_no_event_to_retry(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let partner = world
+        .producer("P1", "(14) 98888-7777", "111.444.777-35")
+        .await;
+    let soy = |owner: Option<&str>, harvest: Option<&str>, quantity: i64| json!([{ "product_id": world.soy, "owner_id": owner, "harvest_id": harvest, "quantity": quantity }]);
+    let (his, harvest) = (Some(partner.as_str()), Some(world.harvest.as_str()));
+    for body in [
+        json!({ "kind": "entry", "lines": soy(None, harvest, 3_000) }),
+        json!({ "kind": "entry", "lines": soy(his, None, 1_000) }),
+        json!({ "kind": "exit", "confirm_negative_balance": true, "lines": soy(his, harvest, 1_000) }),
+    ] {
+        world.moved(body).await;
+    }
+
+    for body in [
+        json!({ "kind": "loss", "reason": "Quebra", "lines": soy(None, harvest, 500) }),
+        json!({ "kind": "adjustment", "direction": "decrease", "reason": "Contagem", "lines": soy(None, harvest, 500) }),
+    ] {
+        let id = world.moved(body).await;
+        let (status, out) = world.reverse_by_id(&id, None).await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+    }
+    let waive = json!({
+        "owner_id": partner, "product_id": world.soy, "harvest_id": world.harvest,
+        "quantity": 400, "expected_open_quantity": 1_000, "reason": "Acerto falado com o produtor"
+    });
+    let (status, waived) = world.call("POST", "/grain-debts/waive", Some(waive)).await;
+    assert_eq!(status, StatusCode::CREATED, "{waived}");
+    let undo = format!(
+        "/grain-debts/waivers/{}/reverse",
+        waived["data"]["action_id"].as_str().unwrap()
+    );
+    let why = json!({ "reason": "Acerto falado de novo" });
+    let (status, out) = world.call("POST", &undo, Some(why)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let offset = json!({
+        "owner_id": partner, "product_id": world.soy, "harvest_id": world.harvest,
+        "from_harvest_id": null, "quantity": 400, "expected_open_quantity": 1_000
+    });
+    let (status, offset) = world
+        .call("POST", "/grain-debts/offset", Some(offset))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{offset}");
+    let (status, out) = world
+        .reverse_by_id(offset["data"]["movement_id"].as_str().unwrap(), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(world.reversals().await, 4);
+
+    api.dispatcher.deliver_pending().await;
+
+    let left: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT event_type, last_error FROM outbox.events
+         WHERE attempts > 0 OR event_type = 'MovementRegistered'",
+    )
+    .fetch_all(&api.pool)
+    .await
+    .unwrap();
+    assert!(left.is_empty(), "{left:?}");
+}

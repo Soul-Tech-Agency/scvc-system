@@ -11,6 +11,7 @@ use crate::enterprise::value_objects::ticket_link::TicketLink;
 #[derive(Default)]
 pub struct FakeTicketLinkDirectory {
     links: Mutex<HashMap<(Uuid, Uuid), Vec<TicketLink>>>,
+    notes: Mutex<HashMap<(Uuid, Uuid), TicketLink>>,
     failing: Mutex<HashSet<Uuid>>,
     calls: Mutex<usize>,
 }
@@ -23,6 +24,13 @@ impl FakeTicketLinkDirectory {
             .entry((company_id, ticket_id))
             .or_default()
             .push(link);
+    }
+
+    pub fn tie(&self, company_id: Uuid, ticket_id: Uuid, note: TicketLink) {
+        self.notes
+            .lock()
+            .unwrap()
+            .insert((company_id, ticket_id), note);
     }
 
     pub fn fail_for(&self, ticket_id: Uuid) {
@@ -55,5 +63,18 @@ impl TicketLinkDirectory for FakeTicketLinkDirectory {
             .get(&(company_id, ticket_id))
             .cloned()
             .unwrap_or_default())
+    }
+
+    async fn received_note(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+    ) -> Result<Option<TicketLink>, UseCaseError> {
+        Ok(self
+            .notes
+            .lock()
+            .unwrap()
+            .get(&(company_id, ticket_id))
+            .cloned())
     }
 }

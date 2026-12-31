@@ -15,21 +15,29 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::harvest_catalog::HarvestInfo;
-use crate::application::usecases::harvest_position::compute;
+use crate::application::ports::product_catalog::ProductInfo;
+use crate::application::ports::stock_directory::ClosedHarvest;
+use crate::application::usecases::harvest_position::{ProductPosition, compute};
 use crate::application::usecases::{Ports, Repositories, rule};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::harvest_closing::{
     ClosingFigures, ClosingOwner, ClosingProduct, ClosingSurplus, ClosingTicket, HarvestClosing,
-    HarvestClosingDraft,
+    HarvestClosingDraft, RefusedLoad,
 };
 use crate::enterprise::value_objects::calendar::{date_of, format_date, start_of};
+use crate::enterprise::value_objects::harvest_position::HarvestPosition;
 use crate::enterprise::value_objects::surplus_status::SurplusStatus;
 
 pub const MAX_PRODUCTS: usize = 100;
 
+/// What the owner may do with the grain that went out beyond the company's stock, of any grain.
+pub const TECHNICAL_SURPLUS: &str = "technical_surplus";
+pub const MISSING_ENTRY: &str = "missing_entry";
+
 const PRICE: usize = 0;
 const EXCLUDED: usize = 1;
 const PRODUCT: usize = 2;
+const BEYOND_STOCK: usize = 3;
 
 fn check_products(inputs: &[ClosingInput]) -> Result<(), DomainError> {
     if inputs.len() > MAX_PRODUCTS {
@@ -57,13 +65,14 @@ fn check_products(inputs: &[ClosingInput]) -> Result<(), DomainError> {
 }
 
 fn product_field(index: Option<usize>, field: usize) -> &'static str {
-    static FIELDS: LazyLock<Vec<[&'static str; 3]>> = LazyLock::new(|| {
+    static FIELDS: LazyLock<Vec<[&'static str; 4]>> = LazyLock::new(|| {
         (0..MAX_PRODUCTS)
             .map(|index| {
                 [
                     &*format!("products.{index}.surplus_price_per_sack").leak(),
                     &*format!("products.{index}.excluded_ticket_ids").leak(),
                     &*format!("products.{index}.product_id").leak(),
+                    &*format!("products.{index}.beyond_stock").leak(),
                 ]
             })
             .collect()
@@ -76,6 +85,9 @@ fn product_field(index: Option<usize>, field: usize) -> &'static str {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClosingInput {
     pub product_id: Uuid,
+    pub beyond_stock: Option<String>,
+    /// Grams beyond the stock whoever closes saw, without the loads left out: nothing else closes.
+    pub beyond_stock_quantity: Option<i64>,
     pub surplus_price_per_sack: Option<i64>,
     pub excluded_ticket_ids: Vec<Uuid>,
 }
@@ -111,6 +123,8 @@ pub struct ClosingView {
     pub tickets: Vec<ClosingTicketView>,
     pub closed_by_name: Option<String>,
     pub reopened_by_name: Option<String>,
+    /// Something entered or left the harvest's stock after this closing in force.
+    pub outdated: bool,
 }
 
 pub fn closing_json(closing: &HarvestClosing) -> serde_json::Value {
@@ -149,6 +163,7 @@ pub fn closing_json(closing: &HarvestClosing) -> serde_json::Value {
                 "surplus_status": surplus.status.map(|status| status.as_str()),
                 "surplus_movement_id": surplus.movement_id,
                 "surplus_rejection_code": surplus.rejection_code,
+                "missing_quantity": product.missing_quantity,
             })
         }).collect::<Vec<_>>(),
         "owners": closing.owners().iter().map(|owner| json!({
@@ -163,6 +178,7 @@ pub fn closing_json(closing: &HarvestClosing) -> serde_json::Value {
             "quantity": ticket.quantity,
             "second_weighing_at": ticket.second_weighing_at,
             "customer_id": ticket.customer_id,
+            "refused": ticket.refused.map(RefusedLoad::as_str),
         })).collect::<Vec<_>>(),
     })
 }
@@ -198,11 +214,60 @@ pub async fn find_harvest(
         .ok_or(UseCaseError::NotFound("harvest"))
 }
 
+/// What whoever closes confirmed is the quantity on the screen: another one is shown first.
+fn check_seen(
+    input: Option<(usize, &ClosingInput)>,
+    beyond_stock: i64,
+    product_name: Option<&str>,
+) -> Result<(), UseCaseError> {
+    let Some((index, input)) = input else {
+        return Ok(());
+    };
+    if input.beyond_stock_quantity.unwrap_or(0) == beyond_stock {
+        return Ok(());
+    }
+    Err(UseCaseError::Domain(DomainError::Invalid {
+        field: product_field(Some(index), BEYOND_STOCK),
+        message: format!(
+            "O que saiu além do estoque de {} mudou. Atualize os números, confira e feche de novo.",
+            product_name.unwrap_or("um produto")
+        ),
+    }))
+}
+
+/// The sobra enters the harvest's result without money or grain coming in: only the owner says so.
+fn taken_as_surplus(
+    actor: &Actor,
+    quantity: i64,
+    input: Option<(usize, &ClosingInput)>,
+) -> Result<ClosingSurplus, UseCaseError> {
+    if !actor.is_owner() {
+        return Err(UseCaseError::ForbiddenBecause {
+            permission: "owner",
+            message: "Só o dono pode escolher «Sobra técnica»: ela entra no resultado da safra sem entrada de dinheiro nem de grão.".to_string(),
+        });
+    }
+    let price = input.and_then(|(_, input)| input.surplus_price_per_sack);
+    ClosingSurplus::new(quantity, price).map_err(|error| {
+        UseCaseError::Domain(match error {
+            DomainError::Invalid { message, .. } => DomainError::Invalid {
+                field: product_field(input.map(|(index, _)| index), PRICE),
+                message,
+            },
+            other => other,
+        })
+    })
+}
+
 pub struct Prepared {
     pub harvest: HarvestInfo,
     pub closing: HarvestClosing,
     pub board_prices: HashMap<Uuid, BoardPrice>,
     pub scale_codes: HashMap<Uuid, String>,
+    pub tickets_in_review: usize,
+    /// The grains of the harvest, with figures or not.
+    pub product_ids: Vec<Uuid>,
+    pub positions: HashMap<Uuid, HarvestPosition>,
 }
 
 pub async fn prepare(
@@ -243,16 +308,30 @@ pub async fn prepare(
             }
         }
         if !reopened.surplus_status(SurplusStatus::Rejected) {
-            already_taken.extend(reopened.tickets().iter().map(|ticket| ticket.ticket_id));
+            already_taken.extend(
+                reopened
+                    .tickets()
+                    .iter()
+                    .filter(|ticket| ticket.refused.is_none())
+                    .map(|ticket| ticket.ticket_id),
+            );
         }
     }
 
-    let position = compute(repositories, ports, company_id, harvest.clone(), true).await?;
-    let product_ids: Vec<Uuid> = position
+    let mut position = compute(repositories, ports, company_id, harvest.clone(), true).await?;
+    let mut product_ids: Vec<Uuid> = position
         .products
         .iter()
         .map(|line| line.product_id)
         .collect();
+    let without_figures: Vec<ProductInfo> = ports
+        .products
+        .grains_of_crop(company_id, &harvest.crop)
+        .await?
+        .into_iter()
+        .filter(|product| !product_ids.contains(&product.id))
+        .collect();
+    product_ids.extend(without_figures.iter().map(|product| product.id));
     let refused = if product_ids.is_empty() {
         Vec::new()
     } else {
@@ -267,10 +346,21 @@ pub async fn prepare(
             )
             .await?
     };
-    let proposed: Vec<_> = refused
+    let (held, proposed): (Vec<_>, Vec<_>) = refused
         .into_iter()
         .filter(|exit| !already_taken.contains(&exit.id))
-        .collect();
+        .partition(|exit| exit.old_one_in_review);
+    position.products.extend(
+        without_figures
+            .into_iter()
+            .filter(|product| proposed.iter().any(|exit| exit.product_id == product.id))
+            .map(|product| ProductPosition {
+                product_id: product.id,
+                product_name: Some(product.name),
+                position: HarvestPosition::default(),
+                balances: None,
+            }),
+    );
     if let Some(inputs) = inputs {
         for (index, input) in inputs.iter().enumerate() {
             let known = input.excluded_ticket_ids.iter().all(|id| {
@@ -288,6 +378,16 @@ pub async fn prepare(
         }
     }
 
+    for (index, input) in inputs.unwrap_or_default().iter().enumerate() {
+        if !position
+            .products
+            .iter()
+            .any(|line| line.product_id == input.product_id)
+        {
+            check_seen(Some((index, input)), 0, None)?;
+        }
+    }
+
     let mut board_prices = HashMap::new();
     let mut products = Vec::new();
     let mut owners = Vec::new();
@@ -301,44 +401,47 @@ pub async fn prepare(
                 .find(|(_, input)| input.product_id == product_id)
         });
         let excluded: &[Uuid] = input.map_or(&[], |(_, input)| &input.excluded_ticket_ids);
-        let taken: Vec<_> = proposed
+        let loads: Vec<_> = proposed
             .iter()
-            .filter(|exit| exit.product_id == product_id && !excluded.contains(&exit.id))
+            .filter(|exit| exit.product_id == product_id)
             .collect();
-        let tickets_quantity = taken.iter().fold(0_i64, |total, exit| {
-            total.saturating_add(exit.quantity_grams)
-        });
-        let quantity = ClosingSurplus::quantity_of(tickets_quantity, line.position.company_stock);
-        let surplus = match inputs {
-            Some(_) => ClosingSurplus::new(
-                quantity,
-                input.and_then(|(_, input)| input.surplus_price_per_sack),
-            )
-            .map_err(|error| match error {
-                DomainError::Invalid { message, .. } => DomainError::Invalid {
-                    field: product_field(input.map(|(index, _)| index), PRICE),
-                    message,
-                },
-                other => other,
-            })?,
-            None => {
-                let lousa = repositories
-                    .board_prices
-                    .in_effect_at(company_id, product_id, now)
-                    .await?;
-                let price = lousa.as_ref().map(BoardPrice::price_per_sack);
-                if let Some(lousa) = lousa {
-                    board_prices.insert(product_id, lousa);
+        let tickets_quantity = loads
+            .iter()
+            .filter(|exit| !excluded.contains(&exit.id))
+            .fold(0_i64, |total, exit| {
+                total.saturating_add(exit.quantity_grams)
+            });
+        let beyond_stock =
+            ClosingSurplus::quantity_of(tickets_quantity, line.position.company_stock);
+        check_seen(input, beyond_stock, line.product_name.as_deref())?;
+        let (surplus, missing_quantity) = match inputs {
+            Some(_) if beyond_stock > 0 => {
+                match input.and_then(|(_, input)| input.beyond_stock.as_deref()) {
+                    Some(TECHNICAL_SURPLUS) => {
+                        (taken_as_surplus(actor, beyond_stock, input)?, None)
+                    }
+                    Some(MISSING_ENTRY) => (ClosingSurplus::default(), Some(beyond_stock)),
+                    _ => {
+                        return Err(UseCaseError::Domain(DomainError::Invalid {
+                            field: product_field(input.map(|(index, _)| index), BEYOND_STOCK),
+                            message: format!(
+                                "Escolha «Sobra técnica» ou «Cobrir com entrada» para {}.",
+                                line.product_name.as_deref().unwrap_or("o produto")
+                            ),
+                        }));
+                    }
                 }
-                let mut surplus =
-                    ClosingSurplus::new(quantity, price).unwrap_or_else(|_| ClosingSurplus {
-                        quantity,
-                        ..ClosingSurplus::default()
-                    });
-                surplus.status = None;
-                surplus
             }
+            _ => (ClosingSurplus::default(), Some(beyond_stock)),
         };
+        if inputs.is_none()
+            && let Some(lousa) = repositories
+                .board_prices
+                .in_effect_at(company_id, product_id, now)
+                .await?
+        {
+            board_prices.insert(product_id, lousa);
+        }
         let (carried_quantity, carried_value) =
             carried.get(&product_id).copied().unwrap_or_default();
         products.push(ClosingProduct {
@@ -347,6 +450,7 @@ pub async fn prepare(
             carried_surplus_quantity: carried_quantity,
             carried_surplus_value: carried_value,
             surplus,
+            missing_quantity,
         });
         if let Some(balances) = &line.balances {
             owners.extend(balances.owners.iter().map(|owner| ClosingOwner {
@@ -356,13 +460,23 @@ pub async fn prepare(
                 group: owner.group,
             }));
         }
-        tickets.extend(taken.iter().map(|exit| ClosingTicket {
-            ticket_id: exit.id,
-            product_id,
-            quantity: exit.quantity_grams,
-            second_weighing_at: exit.second_weighing_at,
-            customer_id: exit.customer_id,
-        }));
+        for exit in loads {
+            let refused = if excluded.contains(&exit.id) {
+                Some(RefusedLoad::LeftOut)
+            } else if missing_quantity.is_some_and(|missing| missing > 0) {
+                Some(RefusedLoad::LacksEntry)
+            } else {
+                None
+            };
+            tickets.push(ClosingTicket {
+                ticket_id: exit.id,
+                product_id,
+                quantity: exit.quantity_grams,
+                second_weighing_at: exit.second_weighing_at,
+                customer_id: exit.customer_id,
+                refused,
+            });
+        }
     }
     let scale_codes = proposed
         .iter()
@@ -382,7 +496,49 @@ pub async fn prepare(
         closing,
         board_prices,
         scale_codes,
+        tickets_in_review: held.len(),
+        product_ids,
+        positions: position
+            .products
+            .iter()
+            .map(|line| (line.product_id, line.position))
+            .collect(),
     })
+}
+
+/// Marks the closings in force whose harvest moved after them. Read each time, nothing is stored.
+pub async fn mark_outdated(
+    ports: &Ports,
+    company_id: Uuid,
+    views: &mut [ClosingView],
+) -> Result<(), UseCaseError> {
+    let closed: Vec<ClosedHarvest> = views
+        .iter()
+        .filter(|view| view.closing.reopened_at().is_none())
+        .map(|view| ClosedHarvest {
+            harvest_id: view.closing.harvest_id(),
+            closed_at: view.closing.closed_at(),
+            posted_ticket_ids: view
+                .closing
+                .tickets()
+                .iter()
+                .filter(|ticket| ticket.refused.is_none())
+                .map(|ticket| ticket.ticket_id)
+                .collect(),
+        })
+        .collect();
+    if closed.is_empty() {
+        return Ok(());
+    }
+    let moved = ports
+        .stock
+        .harvests_moved_since(company_id, &closed)
+        .await?;
+    for view in views {
+        view.outdated =
+            view.closing.reopened_at().is_none() && moved.contains(&view.closing.harvest_id());
+    }
+    Ok(())
 }
 
 pub struct Known {
@@ -493,6 +649,7 @@ pub async fn view(
         reopened_by_name: closing
             .reopened_by()
             .and_then(|id| user_names.get(&id).cloned()),
+        outdated: false,
         closing,
     })
 }

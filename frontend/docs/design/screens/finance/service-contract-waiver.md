@@ -1,4 +1,4 @@
-# Isenção da taxa de retirada por sacas medidas (#84, W1)
+# Isenção da taxa de secagem e limpeza por sacas medidas (#84, W1)
 
 **Where:** blocks of `service-contract.md` (`/comercial/contratos/servico/{id}`), the unlink confirmation there, the toast of `service-contract-ticket-suggestions.md`, and `withdrawal.md` / `withdrawals.md` · **Users:** the office clerk (links and unlinks tickets), finance (approves or dismisses a pending charge), the owner · **Company kinds:** grain merchant only · **Feature:** `docs/product/features/service-contracts.md` (W1, AC-19 to AC-20l, AC-27), ADR 0034 D15, `backend/crates/finance/docs/service-contracts.md` ("Withdrawal fee waiver", "WaiverShortfallCharge") · **Track:** Full (money)
 
@@ -8,12 +8,12 @@ Patterns: 6.5, 6.8, 6.9, 6.15, 6.16, 7.1, 7.2, 7.5, 8, 9. Status: decided. Q-W12
 
 There is no switch, field, or date any more. Every service contract waives the withdrawal fee of its client's withdrawals of its product **only up to the sacas measured on it** (the final weight of its linked tickets), and only until **30 days after the period's end**. The excess pays the Settings fee. Removed from the screens: the row "Taxa de retirada", the dialog "Mudar a isenção", the "Isenta até" badge (header and list), and the form's "Isenta taxa de retirada" and "Isenta até" fields.
 
-## 1. The block "Isenção da taxa de retirada" (contract page, AC-20g)
+## 1. The block "Isenção da taxa de secagem e limpeza" (contract page, AC-20g)
 
 An `h2` section `id="isencao"`, right after "Andamento", for every service contract, **open or closed** (the window doesn't depend on it). Drawn for owner or `service_contract:read` (the page's own permission).
 
 ```
-Isenção da taxa de retirada
+Isenção da taxa de secagem e limpeza
 As retiradas de Soja de Prado Cereais não pagam a taxa de secagem e limpeza
 até as sacas medidas neste contrato, até 30/12/2026. O que passar paga a taxa.
 
@@ -145,7 +145,7 @@ Filter: a `Select` "Pendentes" / "Todas" next to the heading (`cobrancas=todas` 
 The confirmation of `service-contract.md` ("Desvincular") gains a computed warning. Before opening it the page has the contract's `waiver_balance` and the row's ticket final weight `t` (`ticket.final_weight_grams`). With `r` = `remaining_quantity`:
 
 - If `r − t ≥ 0`: the dialog is as today, plus the line "O saldo de isenção fica em {r − t} sc."
-- If `r − t < 0`: an `Alert` `warning` inside the dialog, before the buttons: "O saldo de isenção ficará negativo em {−(r − t)} sc. Será criada uma cobrança pendente da taxa de retirada sobre essa diferença, para o financeiro aprovar ou dispensar." (AC-20h, the spec's text). When `r` was already below 0, the second sentence becomes "Será criada uma cobrança pendente da taxa de retirada sobre a parte nova, {min(t, −(r − t))} sc, para o financeiro aprovar ou dispensar." (what is already uncovered is in earlier charges).
+- If `r − t < 0`: an `Alert` `warning` inside the dialog, before the buttons: "O saldo de isenção ficará negativo em {−(r − t)} sc. Será criada uma cobrança pendente da taxa de secagem e limpeza sobre essa diferença, para o financeiro aprovar ou dispensar." (AC-20h, the spec's text). When `r` was already below 0, the second sentence becomes "Será criada uma cobrança pendente da taxa de secagem e limpeza sobre a parte nova, {min(t, −(r − t))} sc, para o financeiro aprovar ou dispensar." (what is already uncovered is in earlier charges).
 - The unlink stays allowed (only unbilled tickets, as today); the button stays "Desvincular" (not destructive: the charge is a proposal).
 - Success: the API answers 200 `{ data: { shortfall_charge } }`; with a `shortfall_charge` (not null), the toast "Ticket desvinculado. Cobrança pendente de {x} sc criada." and focus on "Taxas de retirada a cobrar"; without it, "Ticket desvinculado." The page reads the contract and the charges again.
 - The warning is a preview from the page's figures; the API's leveling decides the real quantity (the toast uses the answer's).
@@ -172,7 +172,7 @@ Changes to `withdrawal.md` and `withdrawals.md` (written there; replaces section
 
 | Case | Sentence |
 |---|---|
-| All waived (`charged_quantity` 0) | title **Isenta pelo contrato de serviço**: "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." (without `service_contract:read`: "…de um contrato de serviço."); link "Ver o contrato". No "Definir taxa" (the allocations never change, AC-20a; the fee has no sacas to apply to) |
+| All waived (`charged_quantity` 0 with `waived_quantity` above 0) | title **Isenta pelo contrato de serviço**: "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." (without `service_contract:read`: "…de um contrato de serviço."); link "Ver o contrato". No "Definir taxa" (the allocations never change, AC-20a; the fee has no sacas to apply to) |
 | Part waived, fee set | the usual "Taxa definida" sentence on the charged part: "A retirada está registrada: {valor} a receber de {produtor}, com a taxa de {taxa} por saca sobre {cobrada} sc. {isenta} sc saíram com isenção do contrato de serviço {número}." |
 | Part waived, no fee yet | the usual "Sem taxa", with "O que falta:" "A taxa de secagem e limpeza por saca, sobre {cobrada} sc." |
 

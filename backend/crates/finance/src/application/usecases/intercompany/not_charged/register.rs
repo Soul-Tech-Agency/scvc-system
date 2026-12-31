@@ -5,7 +5,7 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{AuditedSide, CheckedPair, CheckedSide, audited, check, claims, commit};
+use super::{AuditedSide, CheckedPair, CheckedSide, audited, check, claims, commit, readers_of};
 use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::not_charged::token::PreviewKey;
@@ -14,7 +14,9 @@ use crate::application::usecases::not_charged::{
 };
 use crate::application::usecases::sharing::both_companies;
 use crate::application::usecases::{Repositories, attempt_of, record_removed};
-use crate::enterprise::entities::intercompany_settlement::{IntercompanySettlement, PairSide};
+use crate::enterprise::entities::intercompany_settlement::{
+    IntercompanySettlement, PairKind, PairSide,
+};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct RegisterIntercompanyNotChargedRequest {
@@ -73,7 +75,7 @@ impl RegisterIntercompanyNotChargedUseCase {
                 data: self
                     .repositories
                     .sharing
-                    .intercompany_settlement(actor.company_id(), id)
+                    .intercompany_settlement(actor.company_id(), id, PairKind::NotCharged)
                     .await?
                     .filter(|pair| !pair.is_reversed())
                     .ok_or_else(record_removed)?,
@@ -116,10 +118,11 @@ impl RegisterIntercompanyNotChargedUseCase {
 
         let pair_side = |side: &CheckedSide| PairSide {
             company_id: side.company_id,
-            offset_id: side.planned.offset.id(),
+            record_id: side.planned.offset.id(),
         };
         let pair = IntercompanySettlement {
             id,
+            kind: PairKind::NotCharged,
             link_id,
             initiator: Some(pair_side(&own)),
             initiator_company_name: own.company_name.clone(),
@@ -132,9 +135,11 @@ impl RegisterIntercompanyNotChargedUseCase {
             created_at: Utc::now(),
             reversal: None,
         };
+        let readers = readers_of(&self.repositories, actor, &own.title).await?;
         let copy = |side: &CheckedSide, other_company_name: &str| {
             audited(
                 actor,
+                readers,
                 "finance.intercompany_settlement.create",
                 id,
                 AuditedSide {

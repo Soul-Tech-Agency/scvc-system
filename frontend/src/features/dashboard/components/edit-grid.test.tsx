@@ -242,6 +242,21 @@ describe("Editar", () => {
     expect(router.push).toHaveBeenCalledWith("/contratos");
   });
 
+  it("says that it is still saving, not that the changes will be lost, and saves them all the same", async () => {
+    const { fake, user } = await edit();
+    await hold(user, "Saldo", "{ArrowDown}{Enter}");
+    const release = fake.hold("save");
+    await user.click(button("Salvar"));
+    await user.click(screen.getByRole("link", { name: "Contratos" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Sair antes de terminar de salvar?" });
+    expect(dialog).not.toHaveTextContent("não será salvo");
+    await user.click(within(dialog).getByRole("button", { name: "Sair" }));
+    expect(router.push).toHaveBeenCalledWith("/contratos");
+    release();
+    expect(await screen.findByRole("button", { name: "Editar" })).toBeInTheDocument();
+    expect(fake.callsTo("save")).toHaveLength(1);
+  });
+
   it("asks before the browser's Back leaves the page, only with changes", async () => {
     const navigation = fakeNavigation();
     const { user } = await edit();

@@ -22,7 +22,7 @@ function serveSummary(removals: number, changes: number) {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) => {
       calls += 1;
-      return response(200).json({ data: { removals, changes, reasons_pending: 4, can_decide: false } });
+      return response(200).json({ data: { removals, changes, reasons_pending: 4, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: false } });
     }),
   );
   return () => calls;

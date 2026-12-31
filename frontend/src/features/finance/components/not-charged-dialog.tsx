@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage, isApiError, isHandledByTheShell, NETWORK_ERROR_CODE } from "@/lib/api/api-error";
@@ -218,8 +219,18 @@ function PairPreviewView({ preview, id }: { preview: PairPreview; id: string }) 
   );
 }
 
-function PreviewView({ preview, kind, id }: { preview: NotChargedPreview; kind: TitleKind; id: string }) {
-  const { title } = preview;
+function PreviewView({
+  preview,
+  kind,
+  id,
+  reversesCommission,
+}: {
+  preview: NotChargedPreview;
+  kind: TitleKind;
+  id: string;
+  reversesCommission: boolean;
+}) {
+  const { title, commission } = preview;
   const openAfter = formatMoney(preview.open_after);
   return (
     <div id={id} className="flex flex-col gap-4">
@@ -254,8 +265,74 @@ function PreviewView({ preview, kind, id }: { preview: NotChargedPreview; kind: 
         )}
         {row(NOT_CHARGED_TEXTS.rowDate, formatCalendarDate(preview.settled_on))}
         {row(NOT_CHARGED_TEXTS.rowReason, preview.reason)}
+        {reversesCommission
+          ? row(
+              NOT_CHARGED_TEXTS.rowCommission,
+              <ul className="flex flex-col gap-0.5 tabular-nums">
+                {commission.commissions.map((entry) => (
+                  <li key={entry.commission_id}>
+                    {NOT_CHARGED_TEXTS.commissionReversed(entry.value, entry.broker_name)}
+                  </li>
+                ))}
+                {commission.payable ? (
+                  <li>
+                    {NOT_CHARGED_TEXTS.brokerBill(commission.payable.amount_before, commission.payable.amount_after)}
+                  </li>
+                ) : null}
+              </ul>,
+            )
+          : null}
       </dl>
+      {commission.broker_debit_proposed ? (
+        <Alert variant="warning" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>{NOT_CHARGED_TEXTS.brokerDebit(commission.broker_debit_proposed)}</AlertDescription>
+        </Alert>
+      ) : null}
       <p className="text-sm text-muted-foreground">{NOT_CHARGED_TEXTS.noBank}</p>
+    </div>
+  );
+}
+
+function CommissionQuestion({
+  reverses,
+  pending,
+  onChange,
+}: {
+  reverses: boolean;
+  pending: boolean;
+  onChange: (reverses: boolean) => void;
+}) {
+  const legendId = useId();
+  const helperId = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <span id={legendId} className="text-sm font-medium">
+        {NOT_CHARGED_TEXTS.commissionQuestion}
+      </span>
+      <RadioGroup
+        aria-labelledby={legendId}
+        aria-describedby={helperId}
+        aria-busy={pending}
+        className="flex gap-6"
+        value={reverses ? "yes" : "no"}
+        onValueChange={(value) => {
+          if (!pending) onChange(value === "yes");
+        }}
+      >
+        {[
+          ["no", NOT_CHARGED_TEXTS.commissionNo] as const,
+          ["yes", NOT_CHARGED_TEXTS.commissionYes] as const,
+        ].map(([value, label]) => (
+          <label key={value} className="flex min-h-11 items-center gap-2 text-sm">
+            <RadioGroupItem value={value} />
+            {label}
+          </label>
+        ))}
+      </RadioGroup>
+      <p id={helperId} className="text-sm text-muted-foreground">
+        {NOT_CHARGED_TEXTS.commissionHelper}
+      </p>
     </div>
   );
 }
@@ -399,6 +476,7 @@ function NotChargedFlow({
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
   const unanswered = useRef<RegisterNotChargedBody | null>(null);
+  const answering = useRef(false);
   const backButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const problemAction = useRef<HTMLButtonElement>(null);
@@ -415,7 +493,8 @@ function NotChargedFlow({
   }, [form]);
 
   useEffect(() => {
-    if (step === 2 && !problem) backButton.current?.focus();
+    if (answering.current) answering.current = false;
+    else if (step === 2 && !problem) backButton.current?.focus();
   }, [step, shown, problem]);
 
   useEffect(() => {
@@ -451,6 +530,11 @@ function NotChargedFlow({
     }
     if (error.code === "invalid" && error.field && FIELD_OF[error.field]) {
       toField(FIELD_OF[error.field], error.message);
+      return;
+    }
+    if (error.code === "invalid" && error.field === "reverse_commission") {
+      setSent((body) => (body ? { ...body, reverse_commission: undefined } : body));
+      setProblem({ tone: "destructive", message: error.message, action: "recheck" });
       return;
     }
     if (error.code === "settlement_exceeds_installment") {
@@ -542,6 +626,12 @@ function NotChargedFlow({
     await send({ ...sent, preview_token: shown.preview_token });
   };
 
+  const answerCommission = (reverses: boolean) => {
+    if (!sent) return;
+    answering.current = true;
+    void check({ ...sent, reverse_commission: reverses || undefined });
+  };
+
   const back = () => {
     setProblem(null);
     setStep(1);
@@ -580,7 +670,12 @@ function NotChargedFlow({
                 {"this_company" in shown ? (
                   <PairPreviewView preview={shown} id={previewId} />
                 ) : (
-                  <PreviewView preview={shown} kind={kind} id={previewId} />
+                  <PreviewView
+                    preview={shown}
+                    kind={kind}
+                    id={previewId}
+                    reversesCommission={Boolean(sent?.reverse_commission)}
+                  />
                 )}
               </div>
             ) : null}
@@ -608,6 +703,13 @@ function NotChargedFlow({
             unanswered.current = null;
             void (step === 1 ? form.handleSubmit(checkFilled)() : confirm());
           }}
+        />
+      ) : null}
+      {step === 2 && shown && "commission" in shown && shown.commission.present && !closing ? (
+        <CommissionQuestion
+          reverses={Boolean(sent?.reverse_commission)}
+          pending={pending}
+          onChange={answerCommission}
         />
       ) : null}
       {step === 2 && shown && !shown.preview_token ? (

@@ -12,6 +12,7 @@ use super::error::StaffError;
 use super::salary::{LaunchedMonthData, PaidAtOldAmountData, SalaryDueRuleData};
 use super::{StaffState, present};
 use crate::application::usecases::employee::EmployeeLabels;
+use crate::application::usecases::employee::change_kind::ChangeEmployeeKindRequest;
 use crate::application::usecases::employee::get::GetEmployeeRequest;
 use crate::application::usecases::employee::get_own::GetOwnEmployeeRequest;
 use crate::application::usecases::employee::list::ListEmployeesRequest;
@@ -81,6 +82,15 @@ pub struct RegisterEmployeeBody {
     pay_day: Option<i64>,
     /// An expense category of finance; required with `salary`.
     salary_category_id: Option<Uuid>,
+    /// Whether the previous month's salary, already past its due date, was paid: `true`
+    /// launches nothing for it. Required when `salary-preview` answers a `previous_month`
+    /// (422 `previous_month_unanswered`), ignored otherwise.
+    previous_month_paid: Option<bool>,
+    /// Whether he appears on the day view even without a punch; absent or `null` follows his
+    /// kind (only `registered` appears).
+    expected_to_punch: Option<bool>,
+    /// His sector: a cost center of payroll, where his cost goes from the next month recorded.
+    cost_center_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -97,7 +107,7 @@ pub struct UpdateEmployeeBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<NaiveDate>)]
     terminated_on: Option<Option<NaiveDate>>,
-    /// Cents; `null` answers 422 (only a termination stops the launches).
+    /// Cents; `null` answers 422 (`salary-launches/stop` stops the launches).
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>)]
     salary: Option<Option<i64>>,
@@ -114,6 +124,17 @@ pub struct UpdateEmployeeBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<NaiveDate>, example = "2026-11-01")]
     salary_starts_reference_month: Option<Option<NaiveDate>>,
+    /// As in the register, when the salary is set for the first time or `admitted_on` moves
+    /// back over months already past due.
+    previous_month_paid: Option<bool>,
+    /// As in the register; `null` follows his kind again.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<bool>)]
+    expected_to_punch: Option<Option<bool>>,
+    /// As in the register; `null` leaves him without a sector.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    cost_center_id: Option<Option<Uuid>>,
     version: Option<i64>,
 }
 
@@ -121,6 +142,23 @@ pub struct UpdateEmployeeBody {
 pub struct TerminateEmployeeBody {
     #[schema(example = "2026-09-30")]
     terminated_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ChangeEmployeeKindBody {
+    #[schema(value_type = Option<EmploymentKindData>, example = "registered")]
+    kind: Option<String>,
+    /// The first day in the new kind; the current record ends the day before.
+    #[schema(example = "2026-12-01")]
+    starts_on: Option<NaiveDate>,
+    /// As in the register, for the new kind.
+    #[schema(example = 250_000)]
+    salary: Option<i64>,
+    #[schema(minimum = 1, maximum = 28, example = 10)]
+    pay_day: Option<i64>,
+    salary_category_id: Option<Uuid>,
+    /// As in the register.
+    previous_month_paid: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -158,6 +196,13 @@ pub struct EmployeeData {
     user_rehired: Option<bool>,
     #[schema(required = true)]
     notes: Option<String>,
+    /// The choice of showing him on the day view even without a punch; `null` follows his
+    /// kind (only `registered` appears).
+    #[schema(required = true)]
+    expected_to_punch: Option<bool>,
+    /// His sector, a cost center of payroll; `null` without one.
+    #[schema(required = true)]
+    cost_center_id: Option<Uuid>,
     /// Cents; `null` when not set or the caller lacks `employee_payment:read`.
     #[schema(required = true, example = 250_000)]
     salary: Option<i64>,
@@ -172,6 +217,10 @@ pub struct EmployeeData {
     /// `yyyy-mm`: the first month the schedule may launch.
     #[schema(required = true, example = "2026-11")]
     salary_starts_month: Option<String>,
+    /// `yyyy-mm`: the reference month informed as already paid when the salary was first set;
+    /// nothing was launched for it.
+    #[schema(required = true, example = "2026-10")]
+    salary_informed_paid_month: Option<String>,
     version: i64,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
@@ -229,12 +278,15 @@ impl EmployeeData {
                 .user_id()
                 .map(|_| labels.user_rehired(employee.id())),
             notes: employee.notes().map(str::to_string),
+            expected_to_punch: employee.expected_to_punch(),
+            cost_center_id: employee.cost_center_id(),
             salary: None,
             pay_day: None,
             salary_due_rule: None,
             salary_category_id: None,
             salary_category_name: None,
             salary_starts_month: None,
+            salary_informed_paid_month: None,
             version: employee.version(),
             created_at: employee.created_at(),
             deleted_at: employee.deleted_at(),
@@ -258,6 +310,7 @@ impl EmployeeData {
             .category_name(terms.category_id())
             .map(str::to_string);
         self.salary_starts_month = Some(terms.starts_month().label());
+        self.salary_informed_paid_month = terms.informed_paid_month().map(|month| month.label());
         self
     }
 
@@ -336,9 +389,9 @@ pub struct EmployeeListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
-        (status = 404, description = "No such partner in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such partner or cost center in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
         (status = 409, description = "The person is already an active employee (`employee_exists`), the account is linked to another employee (`employee_account_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap)", body = ErrorBody),
+        (status = 422, description = "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -361,6 +414,9 @@ pub async fn register(
                 salary: body.salary,
                 pay_day: body.pay_day,
                 salary_category_id: body.salary_category_id,
+                previous_month_paid: body.previous_month_paid,
+                expected_to_punch: body.expected_to_punch,
+                cost_center_id: body.cost_center_id,
             },
         )
         .await?;
@@ -480,16 +536,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The employee's id")),
     request_body(
         content = UpdateEmployeeBody,
-        description = "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400"
+        description = "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), `cost_center_id` (`null` leaves no sector), and the `version` read; any other field, `kind` included, answers 400"
     ),
     responses(
         (status = 200, description = "The employee with the changes and `launched_months` (the months this change requested), `amount_changed_months` and `paid_at_old_amount` when the amount changed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`", body = EmployeeBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
-        (status = 404, description = "No such employee in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount changes (`salary_launch_pending`, message \"Os meses ainda estão sendo lançados. Tente de novo em instantes.\")", body = ErrorBody),
-        (status = 422, description = "The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message \"A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês.\"), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)", body = ErrorBody),
+        (status = 404, description = "No such employee or cost center in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount or the admission changes (`salary_launch_pending`, message \"Os meses ainda estão sendo lançados. Tente de novo em instantes.\")", body = ErrorBody),
+        (status = 422, description = "The account isn't a member (`not_a_member`), dates that would change the sheet of a closed month (`month_closed`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message \"A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês.\"), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -514,6 +570,9 @@ pub async fn update(
                 pay_day: body.pay_day,
                 salary_category_id: body.salary_category_id,
                 salary_starts_reference_month: body.salary_starts_reference_month.flatten(),
+                previous_month_paid: body.previous_month_paid,
+                expected_to_punch: body.expected_to_punch,
+                cost_center_id: body.cost_center_id,
                 version: body.version,
             },
         )
@@ -543,8 +602,8 @@ pub async fn update(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee:update`, or `employee_payment:read` and `employee_payment:create` to move an existing termination later on an employee with a salary (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The employee was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A date missing, before the admission, before the last valid punch, or on or after the admission of the person's next record (`invalid`, with `field` `terminated_on`)", body = ErrorBody),
+        (status = 409, description = "The employee was changed at the same time (`conflict`), or a termination in the admission month while that month is still being launched (`salary_launch_pending`)", body = ErrorBody),
+        (status = 422, description = "A date missing, before the admission, before the last valid punch, or on or after the admission of the person's next record (`invalid`, with `field` `terminated_on`), or one that would change the sheet of a closed month (`month_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -571,6 +630,56 @@ pub async fn terminate(
 }
 
 #[utoipa::path(
+    post,
+    path = "/employees/{id}/change-kind",
+    operation_id = "staff_employee_change_kind",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    request_body = ChangeEmployeeKindBody,
+    responses(
+        (status = 201, description = "The new record, of the new kind and with the same account, with `launched_months`, and `canceled_months` of the one that ended; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:update` or `employee:create`, or `employee_payment:read` and `employee_payment:create` for a new kind `registered` or `contractor` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The employee was changed at the same time (`conflict`), or a month is still being launched (`salary_launch_pending`)", body = ErrorBody),
+        (status = 422, description = "The record already has a last day (`employee_already_ended`), a first day that would change the sheet of a closed month (`month_closed`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `kind`, also for the current one; `starts_on`, on or before the admission or the last punch, not the first day of the current or a later month when the employee has a salary, or with a paid salary from it on; `salary`, `pay_day`, `salary_category_id`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn change_kind(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ChangeEmployeeKindBody>,
+) -> Result<(StatusCode, Json<EmployeeBody>), StaffError> {
+    let response = usecases
+        .change_employee_kind
+        .handle(
+            &actor,
+            ChangeEmployeeKindRequest {
+                id,
+                kind: body.kind,
+                starts_on: body.starts_on,
+                salary: body.salary,
+                pay_day: body.pay_day,
+                salary_category_id: body.salary_category_id,
+                previous_month_paid: body.previous_month_paid,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(EmployeeBody {
+            data: EmployeeData::new(&response.data, &response.labels)
+                .launched(&response.launched, &response.labels)
+                .canceled(&response.withdrawn_months, &response.labels),
+        }),
+    ))
+}
+
+#[utoipa::path(
     delete,
     path = "/employees/{id}",
     operation_id = "staff_employee_remove",
@@ -584,7 +693,7 @@ pub async fn terminate(
         (status = 403, description = "Missing `employee:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The employee was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The employee has punches (`employee_has_records`)", body = ErrorBody),
+        (status = 422, description = "The employee has punches or a closed month (`employee_has_records`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

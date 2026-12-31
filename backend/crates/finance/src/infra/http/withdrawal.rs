@@ -28,8 +28,7 @@ use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::fee_exemption::FeeExemption;
 
-/// Why a withdrawal was created without the fee: `shareholder`, a sócio's while Settings
-/// `shareholder_withdrawals_fee_free` was on (ADR 0039)
+/// Why a withdrawal was created without the fee: `shareholder`, a sócio's (ADR 0039)
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FeeExemptionData {
@@ -163,8 +162,11 @@ pub struct WithdrawalData {
     waived_by_service_contract: Option<WithdrawalWaiverData>,
     /// Grams waived by the client's service contracts (ADR 0034 D15.1); 0 when not waived
     waived_quantity: i64,
-    /// Grams that pay the withdrawal fee: `quantity − waived_quantity`
+    /// Grams that pay the withdrawal fee: `quantity − uncovered_quantity − waived_quantity`
     charged_quantity: i64,
+    /// Grams the producer did not have: grain he has to buy, which pays no fee. 0 when it was all
+    /// his or was not recorded
+    uncovered_quantity: i64,
     /// The service contracts that waived it, by `position` (FIFO with spill-over); `[]` when not
     /// waived, and `null` for a caller without `service_contract:read`
     #[schema(required = true)]
@@ -257,6 +259,7 @@ impl WithdrawalData {
                 }),
             waived_quantity: withdrawal.waived_quantity(),
             charged_quantity: withdrawal.charged_quantity(),
+            uncovered_quantity: withdrawal.uncovered_quantity(),
             waiver_allocations: actor.has("service_contract:read").then(|| {
                 let mut shares: Vec<WithdrawalWaiverAllocationData> = withdrawal
                     .waiver()
@@ -311,13 +314,10 @@ pub struct WithdrawalListQuery {
     ticket_id: Option<Uuid>,
     movement_id: Option<Uuid>,
     /// Only the loads linked to this partner contract; for the owner or `partner_contract:read`
-    /// (403 otherwise)
     partner_contract_id: Option<Uuid>,
     /// Only the withdrawals created fee-free as a sócio's; any other value answers 400
     fee_exemption: Option<FeeExemptionData>,
-    /// "Sócios com taxa": with `true`, only the withdrawals neither canceled nor reverted whose
-    /// producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no
-    /// filter; a value other than `true` or `false` answers 400
+    /// "Sócios com taxa": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now
     shareholder_with_fee: Option<bool>,
 }
 
@@ -705,5 +705,26 @@ mod waiver_tests {
         assert_eq!(shares[1].number.as_deref(), Some(second.number().as_str()));
         assert_eq!(hidden.waiver_allocations.map(|shares| shares.len()), None);
         assert_eq!(hidden.waived_quantity, 9_000_000);
+        assert_eq!(hidden.uncovered_quantity, 0);
+    }
+
+    #[tokio::test]
+    async fn the_grain_to_buy_is_answered_apart_from_the_charged_one() {
+        let kit = Kit::new();
+        let mut withdrawal = kit.withdrawal(500, "2026-11-10T15:00:00Z");
+        withdrawal.cover(Some(24_000_000));
+        withdrawal.charge_fee(200).unwrap();
+
+        let answer = serde_json::to_value(WithdrawalData::new(
+            &withdrawal,
+            &Labels::default(),
+            &kit.member(&["withdrawal:read"]),
+        ))
+        .unwrap();
+
+        assert_eq!(answer["quantity"], 30_000_000);
+        assert_eq!(answer["charged_quantity"], 24_000_000);
+        assert_eq!(answer["uncovered_quantity"], 6_000_000);
+        assert_eq!(answer["charge"]["value"], 80_000);
     }
 }

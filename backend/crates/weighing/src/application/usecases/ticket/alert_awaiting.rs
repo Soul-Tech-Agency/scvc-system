@@ -177,7 +177,7 @@ mod tests {
         let removed = awaiting(&unlinked, "3", 30, false).await;
         unlinked
             .store
-            .update_ticket(removed.id(), |ticket| ticket.remove().unwrap());
+            .update_ticket(removed.id(), |ticket| ticket.remove_for_test());
 
         for world in [&world, &unlinked] {
             assert!(

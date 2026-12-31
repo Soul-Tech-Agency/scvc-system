@@ -11,6 +11,8 @@ use crate::application::usecases::fixtures::{Kit, assert_text_is_absent, date, m
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
+use crate::application::usecases::title::InstallmentInput;
+use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
 use crate::enterprise::entities::category::{Category, CategoryRecord};
 use crate::enterprise::entities::person_card_label::PersonCardLabel;
 use crate::enterprise::entities::title::Title;
@@ -89,6 +91,38 @@ fn stored(kit: &Kit, title: &Title) -> Title {
 fn refused<T>(result: Result<T, UseCaseError>, code: &str) {
     let error = result.err().expect("the request was accepted");
     assert!(format!("{error:?}").contains(code), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_bill_to_pay_back_to_someone_is_not_a_repeated_bill_of_that_person() {
+    let kit = Kit::new();
+    let title = payable(&kit);
+    assert_ne!(title.partner_id(), Some(kit.buyer));
+    register(&kit, &kit.owner(), to_pay_back(&title, kit.buyer))
+        .await
+        .unwrap();
+
+    RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RegisterTitleRequest {
+                kind: "payable".to_string(),
+                partner_id: Some(kit.buyer),
+                description: "Outra conta".to_string(),
+                category_id: kit.expense().id(),
+                installments: vec![InstallmentInput {
+                    due_on: date("2026-01-10"),
+                    amount: 9_000,
+                }],
+                planting_id: None,
+                retry: None,
+                purchase_request_id: None,
+                purchase_request_version: None,
+                confirm_duplicate: false,
+            },
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -353,7 +387,13 @@ async fn the_settlement_is_undone_only_by_the_title() {
     let settlement = kit.store.state().settlements[0].id();
 
     let removed = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(&owner, RemoveSettlementRequest { id: settlement })
+        .handle(
+            &owner,
+            RemoveSettlementRequest {
+                id: settlement,
+                reason: "Lançada em duplicidade.".to_string(),
+            },
+        )
         .await;
 
     refused(removed.map(|_| ()), "settlement_paid_by_other");

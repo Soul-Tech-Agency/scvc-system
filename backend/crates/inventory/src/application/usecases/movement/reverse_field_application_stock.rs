@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::Utc;
 use shared_kernel::events::{
     EventEnvelope, FieldApplicationReversalRejected, FieldApplicationStockReversed, InboxEntry,
 };
@@ -9,7 +8,9 @@ use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{INVALID, MOVEMENT_NOT_FOUND, Outcome, movement_action, movement_registered};
+use super::{
+    INVALID, MOVEMENT_NOT_FOUND, Outcome, PERIOD_CLOSED, movement_action, movement_registered,
+};
 use crate::application::repositories::traits::movement_repository::{
     MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
@@ -75,10 +76,9 @@ impl ReverseFieldApplicationStockUseCase {
                 .await;
         }
 
-        let now = Utc::now();
         let Ok(reversals) = originals
             .iter()
-            .map(|original| Movement::reversal(original, now))
+            .map(|original| Movement::reversal(original, original.occurred_at()))
             .collect::<Result<Vec<_>, _>>()
         else {
             return self.reject(actor, &request, INVALID).await;
@@ -136,6 +136,7 @@ impl ReverseFieldApplicationStockUseCase {
             | Registration::InsufficientStock(_)
             | Registration::NegativeUnconfirmed(_)
             | Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
+            Registration::PeriodClosed(_) => self.reject(actor, &request, PERIOD_CLOSED).await,
             Registration::AlreadyProcessed => Ok(ReverseFieldApplicationStockResponse {
                 data: Outcome::Duplicate,
             }),
@@ -191,6 +192,7 @@ fn reversed(actor: &Actor, request: &ReverseFieldApplicationStockRequest) -> Eve
 
 #[cfg(test)]
 mod tests {
+    use chrono::Utc;
     use shared_kernel::events::MovementRegistered;
 
     use super::*;

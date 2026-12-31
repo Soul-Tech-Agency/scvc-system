@@ -41,7 +41,8 @@ impl Api {
             json!({
                 "kind": "payable", "description": "Peça", "partner_id": self.supplier,
                 "category_id": self.category("Energia").await,
-                "installments": [{ "due_on": "2026-01-10", "amount": 9_000 }]
+                "installments": [{ "due_on": "2026-01-10", "amount": 9_000 }],
+                "confirm_duplicate": true
             }),
         )
         .await
@@ -94,7 +95,7 @@ impl Api {
     }
 
     async fn refusal(&self, granted: Option<&[&str]>, method: Method, uri: &str) -> String {
-        let (_, answer) = self.call(granted, method, uri, None).await;
+        let (_, answer) = self.call(granted, method, uri, reversal()).await;
         answer["error"]["message"].as_str().unwrap().to_string()
     }
 
@@ -163,7 +164,7 @@ async fn ac_28_what_the_company_will_not_pay_back_is_an_expense_with_no_account(
         api.error(
             Method::DELETE,
             &format!("/settlements/{}", id(settlement)),
-            None
+            reversal()
         )
         .await,
         refused("settlement_paid_by_other")
@@ -233,7 +234,7 @@ async fn ac_28b_what_the_company_pays_back_counts_once_when_it_pays(pool: PgPool
     api.owner(
         Method::DELETE,
         &format!("/settlements/{}", id(&payment)),
-        None,
+        reversal(),
     )
     .await;
     assert_eq!(api.undo_other(&title).await, ok_code());
@@ -241,7 +242,7 @@ async fn ac_28b_what_the_company_pays_back_counts_once_when_it_pays(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
-async fn nothing_is_paid_by_others_while_credit_cards_are_not_offered(pool: PgPool) {
+async fn without_credit_cards_only_a_bill_to_pay_back_is_recorded(pool: PgPool) {
     let (api, ..) = with_card(&pool).await;
 
     assert_eq!(
@@ -258,14 +259,14 @@ async fn nothing_is_paid_by_others_while_credit_cards_are_not_offered(pool: PgPo
     let label = api.label("Cartão da Pessoa Exemplo").await;
     let title = api.store_bill().await;
     let closed = format!("{}/paid-by-other", at("titles", &title));
-    for body in [by_label(&label), pay_back(api.buyer)] {
-        assert_eq!(
-            api.error(Method::POST, &closed, Some(body.clone())).await,
-            refused("credit_cards_not_offered")
-        );
-        api.created(&route(&title), body).await;
-        assert_eq!(api.undo_other(&title).await, ok_code());
-    }
+    assert_eq!(
+        api.error(Method::POST, &closed, Some(by_label(&label)))
+            .await,
+        refused("credit_cards_not_offered")
+    );
+    api.created(&closed, pay_back(api.buyer)).await;
+    assert_eq!(api.owed_to(api.buyer).await, 9_000);
+    assert_eq!(api.undo_other(&title).await, ok_code());
 }
 
 #[sqlx::test(migrations = false)]
@@ -430,7 +431,7 @@ async fn a_bill_owed_to_a_person_keeps_its_amount_and_is_not_removed(pool: PgPoo
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_amount(pool: PgPool) {
+async fn a_payment_made_before_the_mark_is_not_reversed_while_it_stands(pool: PgPool) {
     let moments = Moments::new(&pool).await;
     let before = moments.pay_in_part().await;
     moments.mark().await;
@@ -438,9 +439,7 @@ async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_am
     let uri = at("settlements", &before);
     let marked = || refused("installment_marked_for_reimbursement");
 
-    assert_eq!(api.error(Method::DELETE, &uri, None).await, marked());
-    let less = Some(json!({ "amount": 3_000 }));
-    assert_eq!(api.error(Method::PATCH, &uri, less).await, marked());
+    assert_eq!(api.error(Method::DELETE, &uri, reversal()).await, marked());
     assert_eq!(
         api.refusal(None, Method::DELETE, &uri).await,
         format!(
@@ -452,8 +451,6 @@ async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_am
             .await,
         "Esta parcela está marcada para reembolso. Desfaça a marca antes de estornar."
     );
-    let day = Some(json!({ "settled_on": "2026-01-21" }));
-    api.ok(Method::PATCH, &uri, day).await;
     assert_eq!(api.owed_to(api.buyer).await, 5_000);
 
     let to_the_person = api
@@ -466,7 +463,7 @@ async fn a_payment_made_before_the_mark_is_neither_reversed_nor_given_another_am
         )
         .await;
     moments.undo(&to_the_person).await;
-    api.ok(Method::DELETE, &uri, None).await;
+    api.ok(Method::DELETE, &uri, reversal()).await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -561,7 +558,7 @@ impl Moments {
 
     async fn undo(&self, payment: &Value) {
         let uri = at("settlements", payment);
-        self.api.ok(Method::DELETE, &uri, None).await;
+        self.api.ok(Method::DELETE, &uri, reversal()).await;
         assert_eq!(self.api.undo_other(&self.title).await, ok_code());
     }
 }

@@ -11,6 +11,15 @@ pub struct DiscountAliasFilter {
     pub scale_id: Option<Uuid>,
     pub search: Option<NormalizedName>,
     pub moisture: Option<bool>,
+    pub impurity: Option<bool>,
+}
+
+/// The tickets already received that a mark of moisture would change, and how many of them would
+/// then have two moistures, which bills no drying.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReceivedTickets {
+    pub tickets: i64,
+    pub with_two_moistures: i64,
 }
 
 #[async_trait]
@@ -36,9 +45,20 @@ pub trait DiscountAliasRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<DiscountAlias>, RepositoryError>;
 
+    async fn received_tickets(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        moisture: bool,
+    ) -> Result<ReceivedTickets, RepositoryError>;
+
+    /// The moisture mark counts for the tickets received from now on and, with `received`, for the
+    /// ones already received too. `received` is what the person saw of them: when either number
+    /// isn't that any more, nothing is written and the answer is what would change now.
     async fn save(
         &self,
         alias: &DiscountAlias,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
+        received: Option<ReceivedTickets>,
+    ) -> Result<Option<ReceivedTickets>, RepositoryError>;
 }

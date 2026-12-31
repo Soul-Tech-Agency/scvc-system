@@ -18,6 +18,8 @@
 **Builds on:** ADR 0003 (barter offset: `SettlementKind::Offset`, `finance.offsets`), ADR 0025 (#78 inter-company payments: titles, lock order, purge, Delta 11), ADR 0039 (#123 sócio withdrawals fee-free), ADR 0013/0031 (negative partner balances). ADR 0038's Amendment 2026-12-11 (`agent/adr0038-1211`) already withdrew the Magno Filho settlement title (#128 E-7); nothing here depends on it.
 **Not here:** #121 and #130 (another Architect, ADR 0041); #127's own design beyond the grain-debt contract of D6 (its own ADR).
 
+**Amendment 2026-12-30 (EST-10, SOC-07):** the company's own grain may go below zero, so charging or not charging a grain debt is never refused for lack of it. It replaces fact 4 of the Context, D6's "Own stock short" and the recommendation of Q-B. The company's other products, a residue included, are still refused. See Negative balances in [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md).
+
 ## Context
 
 Facts from `main` (`13ec207d`) and the module docs:
@@ -90,7 +92,7 @@ A `reversal` is written only by `finance` use cases (`Title::reverse`), never th
    | `remainder_repriced` | Preço da sobra alterado |
    | `fixation_released` | Fixação liberada |
    | `commission_reversed` | Comissão estornada (only with ADR 0037 amendment §13 option 2, on a brokerage payable) |
-   | `grain_debt_charge_reversed` | Cobrança da dívida de grão estornada (R3, ADR 0046 R5.6; added by G3b's own migration, D9.R) |
+   | `grain_debt_charge_reversed` | Cobrança da dívida de grão estornada (R3, ADR 0046 R5.6; added by G3b's own migration, D9.R). Not built: the undo of a charge writes `sale_canceled` |
 
    `created_by` is the member who caused it, or `NULL` for an event. **R3 (ADR 0046 R5.4, R5.6):** for `grain_debt_charge_reversed`, `created_by` = the event's `actor_user_id` (`MovementRegistered`, the member who reversed the charge), `NULL` when absent; every other event code keeps `NULL`. Neither field is personal.
 4. **Final (D2.6 exception).**

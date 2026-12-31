@@ -9,23 +9,25 @@ use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, alert_request, system_clock};
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, personal_fields, review_notice, scale_change_json,
-    stock_requested, ticket_json,
+    TicketAliasMap, TicketLabels, TicketSources, personal_fields, review_notice,
+    scale_change_action, scale_change_json, stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     Admission, ScaleEvent, TicketAliases, TicketRepository,
 };
-use crate::application::usecases::{conflict, unique};
+use crate::application::usecases::{conflict, require_scale_sender, unique};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::entities::ticket::{
-    Discount, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft, TicketProduct,
+    Discount, LastVersion, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft,
+    TicketProduct,
 };
 use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::scale_review::ScaleChangeStatus;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::text::EVENT_ID;
 use crate::enterprise::value_objects::ticket_import::{
@@ -37,6 +39,8 @@ const RESENT_AFTER_REMOVAL: &str =
     "Este ticket foi removido do sistema e não pode ser recebido de novo.";
 const EVENT_REUSED: &str = "Este evento da balança já foi recebido com outros dados.";
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
+const HELD_OUT_OF_STOCK: &str =
+    "A alteração feita na balança espera a decisão de uma pessoa em Balança: para revisar.";
 const CHANGED_IN_THE_FUTURE: &str =
     "A data da alteração na balança está adiantada. Acerte a data e a hora do Windows.";
 const CLOCK_TOLERANCE: chrono::Duration = chrono::Duration::minutes(5);
@@ -101,10 +105,15 @@ struct AlertSetup<'a> {
     changed_at_scale_at: Option<DateTime<Utc>>,
 }
 
-fn in_stock() -> DomainError {
+fn held(ticket: &Ticket) -> DomainError {
+    let message = if ticket.stock().status().in_stock() {
+        IN_STOCK_RESEND
+    } else {
+        HELD_OUT_OF_STOCK
+    };
     DomainError::Rule {
         code: "ticket_in_stock",
-        message: IN_STOCK_RESEND.to_string(),
+        message: message.to_string(),
     }
 }
 
@@ -124,13 +133,13 @@ fn hold_change(
     let wrote = next.hold_scale_change(
         fingerprint,
         event_id,
-        resent_changes(ticket, import, aliases)?,
+        resent_changes(ticket, import, aliases, previous)?,
         date_harvest,
         setup.changed_at_scale_at,
         setup.now,
     )?;
     if !wrote {
-        return Err(in_stock());
+        return Err(held(ticket));
     }
     let events = if next.notify_scale_change_review(setup.now) {
         vec![review_notice(
@@ -149,7 +158,11 @@ fn hold_change(
         .map_or(serde_json::Value::Null, scale_change_json);
     let action = ActionPerformed::new(
         actor,
-        "weighing.ticket.scale_change_detected",
+        if next.pending_scale_change().is_some() {
+            "weighing.ticket.scale_change_detected"
+        } else {
+            "weighing.ticket.update"
+        },
         "ticket",
         next.id(),
     )
@@ -349,19 +362,48 @@ fn admit(
     })
 }
 
+/// Which version at hand the scale sent last, whatever driver and carrier it had.
+fn last_version(ticket: &Ticket, import: &TicketImport, previous: &TicketAliasMap) -> LastVersion {
+    let now = current_import(ticket, previous);
+    let transport = |role: PartnerType| {
+        [
+            import.participant(role),
+            now.as_ref().and_then(|now| now.participant(role)),
+            None,
+        ]
+    };
+    let was_sent = |version: &TicketImport| {
+        transport(PartnerType::Driver).into_iter().any(|driver| {
+            transport(PartnerType::Carrier).into_iter().any(|carrier| {
+                ticket.was_last_sent_as(&version.with_transport(driver, carrier).fingerprint())
+            })
+        })
+    };
+    if was_sent(import) {
+        LastVersion::AsSent
+    } else if now.as_ref().is_some_and(was_sent) {
+        LastVersion::AsTheTicket
+    } else {
+        LastVersion::Unknown
+    }
+}
+
+/// A driver or a carrier a person chose or took off stays, whatever comes with it.
 fn resent_changes(
     ticket: &Ticket,
     import: &TicketImport,
     aliases: &TicketAliases,
+    previous: &TicketAliasMap,
 ) -> Result<TicketChanges, DomainError> {
     let (product, participants, discounts) = body(import, aliases)?;
     let mut types: Vec<PartnerType> = Vec::new();
     for participant in ticket.participants().iter().chain(&participants) {
-        if !types.contains(&participant.partner_type()) {
-            types.push(participant.partner_type());
+        let partner_type = participant.partner_type();
+        if !types.contains(&partner_type) && !ticket.transport_set_by_hand(partner_type) {
+            types.push(partner_type);
         }
     }
-    Ok(TicketChanges {
+    let sent = TicketChanges {
         scale_code: Some(import.scale_code().to_string()),
         direction: Some(import.direction()),
         tare_weight_kg: Some(import.tare_weight_kg()),
@@ -383,7 +425,8 @@ fn resent_changes(
             .collect(),
         discounts: Some(discounts),
         third_party: Some(import.third_party()),
-    })
+    };
+    ticket.news_of(sent, last_version(ticket, import, previous))
 }
 
 fn keep(failure: &Mutex<Option<DomainError>>, error: &DomainError) {
@@ -411,17 +454,14 @@ fn domain_error(error: DomainError) -> UseCaseError {
     }
 }
 
-fn provisional(
-    candidates: &TicketAliases,
-    ticket: &Ticket,
-    current: &TicketAliasMap,
-) -> TicketAliases {
+/// The codes as the ticket and its history already know them.
+fn provisional(candidates: &TicketAliases, known: &TicketAliasMap) -> TicketAliases {
     TicketAliases {
         product: candidates.product.as_ref().map(|candidate| {
-            ticket
-                .product()
-                .and_then(|product| current.product(product.alias_id()))
-                .filter(|alias| alias.external_id() == candidate.external_id())
+            known
+                .products
+                .values()
+                .find(|alias| alias.external_id() == candidate.external_id())
                 .unwrap_or(candidate)
                 .clone()
         }),
@@ -429,10 +469,13 @@ fn provisional(
             .participants
             .iter()
             .map(|candidate| {
-                ticket
-                    .participant(candidate.partner_type())
-                    .and_then(|participant| current.participant(participant.alias_id()))
-                    .filter(|alias| alias.external_id() == candidate.external_id())
+                known
+                    .participants
+                    .values()
+                    .find(|alias| {
+                        alias.partner_type() == candidate.partner_type()
+                            && alias.external_id() == candidate.external_id()
+                    })
                     .unwrap_or(candidate)
                     .clone()
             })
@@ -441,10 +484,9 @@ fn provisional(
             .discounts
             .iter()
             .map(|candidate| {
-                ticket
-                    .discounts()
-                    .iter()
-                    .filter_map(|discount| current.discount(discount.alias_id()))
+                known
+                    .discounts
+                    .values()
                     .find(|alias| alias.external_id() == candidate.external_id())
                     .unwrap_or(candidate)
                     .clone()
@@ -477,7 +519,7 @@ fn amend(
     let moves = next
         .resend_at(
             fingerprint,
-            resent_changes(ticket, import, aliases)?,
+            resent_changes(ticket, import, aliases, previous)?,
             setup.now,
         )?
         .ok_or_else(|| DomainError::Rule {
@@ -487,6 +529,7 @@ fn amend(
     let map = TicketAliasMap::from_aliases(aliases);
     let mut events = Vec::new();
     if (moves || next.waits_as_possible_duplicate())
+        && !next.was_ever_posted()
         && let Some(request) = next.restock(&map.links(&next))
     {
         events.push(stock_requested(actor, &next, request));
@@ -613,7 +656,7 @@ impl RegisterTicketUseCase {
         actor: &Actor,
         request: RegisterTicketRequest,
     ) -> Result<RegisterTicketResponse, UseCaseError> {
-        actor.require("ticket:create")?;
+        require_scale_sender(actor)?;
 
         let catch_up_id = request.catch_up_id.clone();
         let now = (self.clock)();
@@ -736,8 +779,10 @@ impl RegisterTicketUseCase {
         Ok(Some(ticket))
     }
 
+    /// Nothing to apply. A change still waiting is outdated: the scale went back on it.
     async fn unchanged(
         &self,
+        actor: &Actor,
         ticket: Ticket,
         import: &TicketImport,
         event_id: Option<&str>,
@@ -746,13 +791,50 @@ impl RegisterTicketUseCase {
             return Ok(ticket);
         };
         let fingerprint = import.fingerprint();
-        let event = scale_event(&ticket, id, &fingerprint);
+        let company_id = ticket.company_id();
         let mut last = ticket.clone();
-        let last = last.mark_last_sent(&fingerprint).then_some(&last);
-        match self.ticket_repository.record_event(&event, last).await {
-            Ok(()) => Ok(ticket),
+        let marked = last.mark_last_sent(&fingerprint);
+        if ticket
+            .pending_scale_change()
+            .is_some_and(|change| change.status() == ScaleChangeStatus::Reverting)
+        {
+            return Err(domain_error(held(&ticket)));
+        }
+        let result = if let Some(superseded) = last.supersede_scale_change() {
+            let aliases =
+                TicketAliasMap::load(&self.sources.aliases, company_id, &[&ticket]).await?;
+            let apply = |_: &TicketAliases| -> Result<Admission, DomainError> {
+                Ok(Admission {
+                    action: scale_change_action(
+                        actor,
+                        "weighing.ticket.scale_change_superseded",
+                        &ticket,
+                        ticket.pending_scale_change(),
+                        &superseded,
+                        &aliases,
+                    ),
+                    scale_event: Some(scale_event(&last, id, &fingerprint)),
+                    ticket: last.clone(),
+                    events: Vec::new(),
+                    alert: None,
+                })
+            };
+            self.ticket_repository
+                .resend(&candidates(company_id, import)?, &apply)
+                .await
+        } else {
+            self.ticket_repository
+                .record_event(
+                    &scale_event(&ticket, id, &fingerprint),
+                    marked.then_some(&last),
+                )
+                .await
+                .map(|()| ticket)
+        };
+        match result {
+            Ok(ticket) => Ok(ticket),
             Err(RepositoryError::Conflict(constraint)) => self
-                .repeated(ticket.company_id(), import, event_id)
+                .repeated(company_id, import, event_id)
                 .await?
                 .ok_or_else(|| RepositoryError::Conflict(constraint).into()),
             Err(error) => Err(error.into()),
@@ -772,28 +854,31 @@ impl RegisterTicketUseCase {
         }
         let fingerprint = import.fingerprint();
         let sent = match event_id {
-            Some(_) => ticket.was_last_sent_as(&fingerprint),
+            Some(_) => {
+                ticket.pending_scale_change().is_none() && ticket.was_last_sent_as(&fingerprint)
+            }
             None => ticket.was_sent_as(&fingerprint),
         };
         if sent {
-            return self.unchanged(ticket, import, event_id).await;
+            return self.unchanged(actor, ticket, import, event_id).await;
         }
         let previous =
             TicketAliasMap::load(&self.sources.aliases, ticket.company_id(), &[&ticket]).await?;
         if current_import(&ticket, &previous)
             .is_some_and(|current| current.fingerprint() == fingerprint)
         {
-            return self.unchanged(ticket, import, event_id).await;
+            return self.unchanged(actor, ticket, import, event_id).await;
         }
         let candidates = candidates(actor.company_id(), import)?;
         let changes = resent_changes(
             &ticket,
             import,
-            &provisional(&candidates, &ticket, &previous),
+            &provisional(&candidates, &previous),
+            &previous,
         )?;
         match ticket.clone().resend_at(&fingerprint, changes, setup.now) {
             Ok(Some(_)) => {}
-            Ok(None) => return self.unchanged(ticket, import, event_id).await,
+            Ok(None) => return self.unchanged(actor, ticket, import, event_id).await,
             Err(DomainError::Rule {
                 code: "ticket_in_stock",
                 ..
@@ -868,7 +953,8 @@ impl RegisterTicketUseCase {
         };
         let result = self.ticket_repository.resend(candidates, &apply).await;
         match (result, failure.into_inner().ok().flatten()) {
-            (Ok(_), _) => Err(domain_error(in_stock())),
+            (Ok(saved), _) if saved.pending_scale_change().is_none() => Ok(saved),
+            (Ok(saved), _) => Err(domain_error(held(&saved))),
             (Err(_), Some(error)) => Err(domain_error(error)),
             (Err(error), None) => Err(error.into()),
         }
@@ -924,10 +1010,17 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, decimal, integration, member, moment, owner,
+        World, decimal, integration, member, moment, nothing_linked, owner,
+    };
+    use crate::application::usecases::ticket::decide_manual::APPROVE_MANUAL_PERMISSION;
+    use crate::application::usecases::ticket::decide_scale_change::{
+        DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
     };
     use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, TicketLinks};
+    use crate::enterprise::entities::ticket_change::FieldValue;
     use crate::enterprise::value_objects::participant_link::ParticipantLink;
+    use crate::enterprise::value_objects::scale_review::{ReviewReason, ScaleChangeStatus};
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> RegisterTicketUseCase {
@@ -1500,7 +1593,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_refused_resend_updates_the_ticket_once_a_user_reverts_it() {
+    async fn the_refused_resend_keeps_waiting_for_a_person_after_a_user_reverts_the_ticket() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Posted).await;
         let mut other = world.request();
@@ -1524,14 +1617,18 @@ mod tests {
         let mut other = world.request();
         other.gross_weight_kg = 33_100;
 
-        let updated = usecase(&world)
-            .handle(&scale_key(&world), other)
-            .await
-            .unwrap()
-            .data;
+        let refused = usecase(&world).handle(&scale_key(&world), other).await;
 
-        assert_eq!(updated.gross_weight_kg(), 33_100);
-        assert_eq!(updated.stock().status(), StockStatus::Reverted);
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Conflict {
+                code: "ticket_in_stock",
+                ..
+            })
+        ));
+        let stored = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(stored.gross_weight_kg(), 33_000);
+        assert!(stored.pending_scale_change().is_some());
         assert!(world.store.events().is_empty());
     }
 
@@ -1642,7 +1739,48 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_scale_wins_over_a_hand_correction_which_stays_in_the_history() {
+    async fn a_scale_change_to_a_ticket_corrected_by_hand_waits_and_the_correction_stays() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                UpdateTicketRequest {
+                    gross_weight_kg: Some(32_000),
+                    ..UpdateTicketRequest::new(ticket.id(), "Peso conferido no papel")
+                },
+            )
+            .await
+            .unwrap();
+        let mut third = world.request();
+        third.gross_weight_kg = 33_100;
+
+        assert_in_stock(usecase(&world).handle(&scale_key(&world), third).await);
+
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(held.gross_weight_kg(), 32_000);
+        assert_eq!(held.corrections().len(), 1);
+        let change = held.pending_scale_change().unwrap();
+        assert_eq!(change.changes()[0].before, FieldValue::Kilograms(32_000));
+        assert_eq!(change.changes()[0].after, FieldValue::Kilograms(33_100));
+
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        let accepted = accept_change(&world, &ticket).await;
+
+        assert_eq!(accepted.gross_weight_kg(), 33_100);
+        let corrections = accepted.corrections();
+        assert_eq!(corrections.len(), 2);
+        assert_eq!(corrections[0].reason(), "Peso conferido no papel");
+        assert!(corrections[0].user_id().is_some());
+        assert_eq!(corrections[1].fields(), ["gross_weight_kg"]);
+    }
+
+    #[tokio::test]
+    async fn a_plate_corrected_by_hand_on_a_ticket_never_posted_waits_and_the_rest_enters() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Rejected).await;
         UpdateTicketUseCase::new(world.store.clone(), world.sources())
@@ -1655,27 +1793,66 @@ mod tests {
             )
             .await
             .unwrap();
-        let mut third = world.request();
-        third.gross_weight_kg = 33_100;
+        let mut request = world.request();
+        request.tractor_plate = Some("DEF4G56".into());
+        request.scale_code = "48299".into();
 
-        let updated = usecase(&world)
-            .handle(&scale_key(&world), third)
+        assert_in_stock(usecase(&world).handle(&scale_key(&world), request).await);
+
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(held.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(held.scale_code(), "48299");
+        let changes = held.pending_scale_change().unwrap().changes();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].field, "tractor_plate");
+
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        let accepted = accept_change(&world, &ticket).await;
+        assert_eq!(accepted.tractor_plate().unwrap().as_str(), "DEF4G56");
+    }
+
+    #[tokio::test]
+    async fn accepting_applies_the_plates_corrected_by_hand_with_the_new_weight() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                UpdateTicketRequest {
+                    tractor_plate: Some(Some("XYZ9A87".to_string())),
+                    trailer_plates: Some(vec!["AAA1A11".to_string()]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Placas digitadas erradas")
+                },
+            )
             .await
-            .unwrap()
-            .data;
+            .unwrap();
+        let mut request = world.request();
+        request.tractor_plate = Some("DEF4G56".into());
+        request.trailer_plates = vec!["BBB2B22".into(), "CCC3C33".into()];
+        request.gross_weight_kg = 33_100;
 
-        assert_eq!(updated.tractor_plate().unwrap().as_str(), "ABC1D23");
-        assert_eq!(updated.gross_weight_kg(), 33_100);
-        let corrections = updated.corrections();
-        assert_eq!(corrections.len(), 2);
-        assert_eq!(corrections[0].reason(), "Placa digitada errada");
-        assert!(corrections[0].user_id().is_some());
-        assert_eq!(corrections[1].reason(), "Corrigido pela balança");
-        assert_eq!(corrections[1].user_id(), None);
+        assert_in_stock(usecase(&world).handle(&scale_key(&world), request).await);
+
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        let accepted = accept_change(&world, &ticket).await;
+        assert_eq!(accepted.tractor_plate().unwrap().as_str(), "DEF4G56");
         assert_eq!(
-            corrections[1].fields(),
-            ["gross_weight_kg", "tractor_plate"]
+            accepted
+                .trailer_plates()
+                .iter()
+                .map(|plate| plate.as_str())
+                .collect::<Vec<_>>(),
+            ["BBB2B22", "CCC3C33"]
         );
+        assert_eq!(accepted.gross_weight_kg(), 33_100);
     }
 
     #[tokio::test]
@@ -1743,8 +1920,37 @@ mod tests {
         assert!(world.store.actions().is_empty());
     }
 
+    async fn accept_change(world: &World, ticket: &Ticket) -> Ticket {
+        DecideScaleChangeUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            nothing_linked(),
+            ScaleChangeDecision::Apply,
+        )
+        .handle(
+            &owner(world.company_id),
+            DecideScaleChangeRequest {
+                id: ticket.id(),
+                reason: "Conferido no papel".to_string(),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+    }
+
+    fn assert_in_stock<T>(result: Result<T, UseCaseError>) {
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Conflict {
+                code: "ticket_in_stock",
+                ..
+            })
+        ));
+    }
+
     #[tokio::test]
-    async fn the_scale_unmarks_a_third_party_ticket_by_resending_it_and_it_goes_to_the_stock() {
+    async fn a_third_party_ticket_the_scale_unmarks_goes_to_the_stock_only_once_a_person_accepts() {
         let world = World::new().linked();
         let mut avulsa = world.request();
         avulsa.third_party = true;
@@ -1752,37 +1958,75 @@ mod tests {
         assert_eq!(ticket.stock().status(), StockStatus::Skipped);
         world.store.forget_writes();
 
-        let updated = usecase(&world)
-            .handle(&scale_key(&world), world.request())
-            .await
-            .unwrap()
-            .data;
+        assert_in_stock(
+            usecase(&world)
+                .handle(&scale_key(&world), world.request())
+                .await,
+        );
 
-        assert!(!updated.third_party());
-        assert_eq!(updated.stock().status(), StockStatus::Requested);
-        assert_eq!(updated.corrections()[0].fields(), ["third_party"]);
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert!(held.third_party());
+        assert_eq!(held.stock().status(), StockStatus::Skipped);
+        let change = held.pending_scale_change().unwrap();
+        assert_eq!(change.status(), ScaleChangeStatus::InReview);
+        assert_eq!(change.reasons(), [ReviewReason::ThirdPartyChange]);
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+
+        let accepted = accept_change(&world, &ticket).await;
+
+        assert!(!accepted.third_party());
+        assert_eq!(accepted.stock().status(), StockStatus::Requested);
         let requested = world.store.published::<TicketStockRequested>();
         assert_eq!(requested.len(), 1);
         assert_eq!(requested[0].quantity_grams, 17_460_000);
     }
 
     #[tokio::test]
-    async fn the_scale_marks_a_rejected_ticket_as_third_party_and_it_is_skipped() {
+    async fn a_ticket_the_scale_marks_as_third_party_is_skipped_only_once_a_person_accepts() {
         let world = World::new().linked();
-        world.ticket_in(StockStatus::Rejected).await;
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
         let mut avulsa = world.request();
         avulsa.third_party = true;
 
+        assert_in_stock(usecase(&world).handle(&scale_key(&world), avulsa).await);
+
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert!(!held.third_party());
+        assert_eq!(held.stock().status(), StockStatus::Rejected);
+
+        let accepted = accept_change(&world, &ticket).await;
+
+        assert!(accepted.third_party());
+        assert_eq!(accepted.stock().status(), StockStatus::Skipped);
+        assert_eq!(accepted.stock().rejection(), None);
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_plate_from_the_scale_never_posts_a_ticket_that_was_posted_before() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        let links = TicketLinks {
+            product_id: Some(world.soybean),
+            producer: ParticipantLink::OwnStock,
+            ..TicketLinks::default()
+        };
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.repost(None, &links).unwrap().unwrap();
+            ticket.record_rejected(POSSIBLE_DUPLICATE);
+        });
+        let mut request = world.request();
+        request.tractor_plate = Some("XYZ9A87".into());
+
         let updated = usecase(&world)
-            .handle(&scale_key(&world), avulsa)
+            .handle(&scale_key(&world), request)
             .await
             .unwrap()
             .data;
 
-        assert!(updated.third_party());
-        assert_eq!(updated.stock().status(), StockStatus::Skipped);
-        assert_eq!(updated.stock().rejection(), None);
-        assert!(world.store.events().is_empty());
+        assert_eq!(updated.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert!(updated.waits_as_possible_duplicate());
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
     }
 
     #[tokio::test]
@@ -1791,7 +2035,7 @@ mod tests {
         let ticket = world.ticket_in(StockStatus::Rejected).await;
         world
             .store
-            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
+            .update_ticket(ticket.id(), |ticket| ticket.remove_for_test());
 
         assert!(matches!(
             usecase(&world)
@@ -1888,6 +2132,66 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("ticket:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_person_sends_a_ticket_as_the_scale_only_with_the_approver_s_permission() {
+        let world = World::new().linked();
+        let clerk = member(world.company_id, &["ticket:create", "manual_ticket:create"]);
+
+        let refused = usecase(&world).handle(&clerk, world.request()).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden(APPROVE_MANUAL_PERMISSION))
+        ));
+        assert!(world.store.tickets().is_empty());
+        assert!(world.store.actions().is_empty());
+        for (sent, who) in [
+            scale_key(&world),
+            owner(world.company_id),
+            member(
+                world.company_id,
+                &["ticket:create", APPROVE_MANUAL_PERMISSION],
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut request = world.request();
+            request.external_id = format!("77{sent}");
+            let response = usecase(&world).handle(who, request).await.unwrap();
+            assert_eq!(response.data.stock().status(), StockStatus::Requested);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_person_does_not_change_a_ticket_of_the_scale_by_sending_it_again() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        let heavier = || {
+            let mut request = world.request();
+            request.gross_weight_kg = 33_100;
+            request
+        };
+
+        let refused = usecase(&world)
+            .handle(&member(world.company_id, &["ticket:create"]), heavier())
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden(APPROVE_MANUAL_PERMISSION))
+        ));
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.actions().is_empty());
+
+        let resent = usecase(&world)
+            .handle(&scale_key(&world), heavier())
+            .await
+            .unwrap();
+        assert!(!resent.created);
+        assert_eq!(resent.data.gross_weight_kg(), 33_100);
     }
 
     #[tokio::test]
@@ -2012,7 +2316,6 @@ mod tests {
                 "discount name",
                 Box::new(|r| r.discounts[0].name = "Umidade 2".into()),
             ),
-            ("third party", Box::new(|r| r.third_party = true)),
         ];
 
         for (label, mutate) in mutations {
@@ -2160,33 +2463,6 @@ mod tests {
         assert!(waiting.store.actions().is_empty() && skipped.store.actions().is_empty());
     }
 
-    #[tokio::test]
-    async fn a_purged_ticket_can_be_sent_again_as_a_new_one() {
-        let world = World::new().linked();
-        let ticket = world.ticket_in(StockStatus::Rejected).await;
-        world
-            .store
-            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
-        crate::application::usecases::ticket::purge::PurgeTicketUseCase::new(
-            world.store.clone(),
-            world.sources(),
-        )
-        .handle(
-            &owner(world.company_id),
-            crate::application::usecases::ticket::purge::PurgeTicketRequest { id: ticket.id() },
-        )
-        .await
-        .unwrap();
-
-        let response = usecase(&world)
-            .handle(&scale_key(&world), world.request())
-            .await
-            .unwrap();
-
-        assert!(response.created);
-        assert_ne!(response.data.id(), ticket.id());
-    }
-
     fn event(world: &World, event_id: &str) -> RegisterTicketRequest {
         RegisterTicketRequest {
             event_id: Some(event_id.to_string()),
@@ -2289,31 +2565,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_event_refused_for_the_stock_is_not_kept_and_applies_after_the_revert() {
+    async fn an_event_refused_for_the_stock_is_kept_only_once_a_person_decides() {
         let world = World::new().linked();
         let ticket = send(&world, event(&world, "e-1")).await.unwrap().data;
         world.store.update_ticket(ticket.id(), |ticket| {
             ticket.record_posted(Uuid::now_v7(), None);
         });
-        let mut other = event(&world, "e-2");
-        other.gross_weight_kg = 33_100;
+        let heavier = || {
+            let mut other = event(&world, "e-2");
+            other.gross_weight_kg = 33_100;
+            other
+        };
 
-        assert!(matches!(
-            send(&world, other).await,
-            Err(UseCaseError::Conflict {
-                code: "ticket_in_stock",
-                ..
-            })
-        ));
-        assert_eq!(event_ids(&world), ["e-1"]);
+        assert_in_stock(send(&world, heavier()).await);
         world.store.update_ticket(ticket.id(), |ticket| {
             ticket.revert().unwrap();
             ticket.record_reversed();
         });
-        let mut other = event(&world, "e-2");
-        other.gross_weight_kg = 33_100;
+        assert_in_stock(send(&world, heavier()).await);
+        assert_eq!(event_ids(&world), ["e-1"]);
 
-        let updated = send(&world, other).await.unwrap().data;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        accept_change(&world, &ticket).await;
+        let updated = send(&world, heavier()).await.unwrap().data;
 
         assert_eq!(updated.gross_weight_kg(), 33_100);
         assert_eq!(event_ids(&world), ["e-1", "e-2"]);
@@ -2386,19 +2664,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_event_with_other_data_wins_over_a_hand_correction() {
+    async fn a_new_event_that_moves_the_stock_waits_after_a_hand_correction() {
         let world = World::new().linked();
         let ticket = rejected_with_event(&world, "e-1").await;
         correct_plate_by_hand(&world, ticket.id()).await;
         let mut other = event(&world, "e-4");
         other.gross_weight_kg = 33_100;
 
-        let updated = send(&world, other).await.unwrap().data;
+        assert_in_stock(send(&world, other).await);
 
-        assert_eq!(updated.gross_weight_kg(), 33_100);
-        assert_eq!(updated.tractor_plate().unwrap().as_str(), "ABC1D23");
-        assert_eq!(updated.corrections().len(), 2);
-        assert_eq!(updated.corrections()[1].reason(), "Corrigido pela balança");
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(held.gross_weight_kg(), 33_000);
+        assert_eq!(held.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(held.corrections().len(), 1);
+        let waiting: Vec<&str> = held
+            .pending_scale_change()
+            .unwrap()
+            .changes()
+            .iter()
+            .map(|change| change.field.as_str())
+            .collect();
+        assert_eq!(waiting, ["gross_weight_kg"]);
+        assert_eq!(event_ids(&world), ["e-1"]);
     }
 
     #[tokio::test]
@@ -2456,12 +2743,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn any_event_of_a_removed_ticket_is_a_conflict_and_the_purge_frees_its_ids() {
+    async fn any_event_of_a_removed_ticket_is_a_conflict() {
         let world = World::new().linked();
         let ticket = rejected_with_event(&world, "e-1").await;
         world
             .store
-            .update_ticket(ticket.id(), |ticket| ticket.remove().unwrap());
+            .update_ticket(ticket.id(), |ticket| ticket.remove_for_test());
 
         for event_id in ["e-1", "e-9"] {
             assert!(matches!(
@@ -2472,22 +2759,6 @@ mod tests {
                 })
             ));
         }
-        crate::application::usecases::ticket::purge::PurgeTicketUseCase::new(
-            world.store.clone(),
-            world.sources(),
-        )
-        .handle(
-            &owner(world.company_id),
-            crate::application::usecases::ticket::purge::PurgeTicketRequest { id: ticket.id() },
-        )
-        .await
-        .unwrap();
-        assert!(world.store.scale_events().is_empty());
-
-        let response = send(&world, event(&world, "e-1")).await.unwrap();
-
-        assert!(response.created);
-        assert_ne!(response.data.id(), ticket.id());
     }
 
     #[tokio::test]
@@ -2518,7 +2789,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_event_matching_a_hand_correction_becomes_the_last_version_sent() {
+    async fn a_new_event_matching_a_hand_correction_never_waits_and_going_back_on_it_does() {
         let world = World::new().linked();
         let ticket = rejected_with_event(&world, "e-1").await;
         correct_plate_by_hand(&world, ticket.id()).await;
@@ -2532,10 +2803,36 @@ mod tests {
         .await
         .unwrap();
 
+        let matched = world.store.ticket(ticket.id()).unwrap();
+        assert!(matched.pending_scale_change().is_none());
+        assert_eq!(event_ids(&world), ["e-1", "e-2"]);
+
+        for _ in 0..2 {
+            assert_in_stock(send(&world, event(&world, "e-3")).await);
+        }
+
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(held.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(held.corrections().len(), 1);
+        assert_eq!(held.scale_changes().len(), 1);
+        assert_eq!(
+            held.pending_scale_change().unwrap().changes()[0].field,
+            "tractor_plate"
+        );
+        let mut behind = event(&world, "e-4");
+        behind.external_id = "9002".to_string();
+        assert!(send(&world, behind).await.unwrap().created);
+
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        accept_change(&world, &ticket).await;
         let back = send(&world, event(&world, "e-3")).await.unwrap().data;
 
         assert_eq!(back.tractor_plate().unwrap().as_str(), "ABC1D23");
         assert_eq!(back.corrections().len(), 2);
-        assert_eq!(back.corrections()[1].reason(), "Corrigido pela balança");
+        assert_eq!(event_ids(&world), ["e-1", "e-2", "e-4", "e-3"]);
     }
 }

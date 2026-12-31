@@ -159,6 +159,23 @@ async fn an_oversized_answer_body_is_not_read() {
     assert_eq!((a.status, a.code, a.message), (422, None, None));
 }
 
+#[tokio::test]
+async fn puts_the_open_list_with_the_key() {
+    let server = MockServer::start().await;
+    let id = Uuid::new_v4();
+    let body = json!({"tickets": []});
+    Mock::given(method("PUT"))
+        .and(path(format!("/api/scales/{id}/open-tickets")))
+        .and(header("authorization", "Bearer k1.s3cret"))
+        .and(body_json(&body))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let base = format!("http://localhost:{}/api", server.address().port());
+    let api = HttpTicketApi::new(&base, Secret::new("k1.s3cret")).unwrap();
+    assert_eq!(api.put_open_tickets(id, &body).await.unwrap().status, 204);
+}
+
 mod presence {
     use scale_core::answer::{ApiAnswer, PresenceOutcome, classify_presence};
     use scale_core::api::{

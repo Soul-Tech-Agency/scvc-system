@@ -119,6 +119,7 @@ describe("Form", () => {
     const pending = await screen.findByRole("button", { name: "Salvando…" });
     expect(pending).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Nome" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
     await userEvent.click(pending);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith({ name: "João", nickname: "" });

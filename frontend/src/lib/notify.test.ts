@@ -20,3 +20,14 @@ describe("notify.success", () => {
     expect(toast.success).toHaveBeenLastCalledWith("Salvo.", { duration: SUCCESS_TOAST_DURATION });
   });
 });
+
+describe("notify.error", () => {
+  it("stays until dismissed, with the action when there is one", () => {
+    const stays = { duration: Number.POSITIVE_INFINITY, closeButton: true };
+    const action = { label: "Lançar despesa", onClick: vi.fn() };
+    notify.error("A conta não foi criada.", { action });
+    expect(toast.error).toHaveBeenLastCalledWith("A conta não foi criada.", { ...stays, action });
+    notify.error("Erro interno.");
+    expect(toast.error).toHaveBeenLastCalledWith("Erro interno.", stays);
+  });
+});

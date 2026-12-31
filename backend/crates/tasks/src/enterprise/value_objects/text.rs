@@ -1,12 +1,15 @@
 use shared_kernel::DomainError;
 
 const SHORT_LIMIT: usize = 200;
-const FREE_LIMIT: usize = 2_000;
+const FREE_LIMIT: usize = 10_000;
+const COMMENT_LIMIT: usize = 2_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextKind {
     Short,
     Free,
+    /// Free text the database still holds to 2,000 characters.
+    Comment,
 }
 
 pub struct TextRules {
@@ -38,7 +41,7 @@ pub const WHAT_TO_LOOK_AT: TextRules = TextRules {
     kind: TextKind::Free,
     missing: "Informe o que olhar.",
     invalid: "O que olhar tem caracteres inválidos.",
-    too_long: "O que olhar deve ter no máximo 2.000 caracteres.",
+    too_long: "O que olhar deve ter no máximo 10.000 caracteres.",
 };
 
 pub const TASK_TITLE: TextRules = TextRules {
@@ -54,7 +57,7 @@ pub const DESCRIPTION: TextRules = TextRules {
     kind: TextKind::Free,
     missing: "Informe a descrição.",
     invalid: "A descrição tem caracteres inválidos.",
-    too_long: "A descrição deve ter no máximo 2.000 caracteres.",
+    too_long: "A descrição deve ter no máximo 10.000 caracteres.",
 };
 
 pub const NOTES: TextRules = TextRules {
@@ -62,7 +65,7 @@ pub const NOTES: TextRules = TextRules {
     kind: TextKind::Free,
     missing: "Informe as observações.",
     invalid: "As observações têm caracteres inválidos.",
-    too_long: "As observações devem ter no máximo 2.000 caracteres.",
+    too_long: "As observações devem ter no máximo 10.000 caracteres.",
 };
 
 pub const CANCEL_REASON: TextRules = TextRules {
@@ -70,7 +73,7 @@ pub const CANCEL_REASON: TextRules = TextRules {
     kind: TextKind::Free,
     missing: "Informe o motivo do cancelamento.",
     invalid: "O motivo do cancelamento tem caracteres inválidos.",
-    too_long: "O motivo do cancelamento deve ter no máximo 2.000 caracteres.",
+    too_long: "O motivo do cancelamento deve ter no máximo 10.000 caracteres.",
 };
 
 pub const POINT: TextRules = TextRules {
@@ -86,7 +89,7 @@ pub const OBSERVATION_TEXT: TextRules = TextRules {
     kind: TextKind::Free,
     missing: "Descreva o que foi visto.",
     invalid: "O que foi visto tem caracteres inválidos.",
-    too_long: "O que foi visto deve ter no máximo 2.000 caracteres.",
+    too_long: "O que foi visto deve ter no máximo 10.000 caracteres.",
 };
 
 pub const ACTION_TITLE: TextRules = TextRules {
@@ -107,7 +110,7 @@ pub const STEP_TEXT: TextRules = TextRules {
 
 pub const COMMENT_TEXT: TextRules = TextRules {
     field: "text",
-    kind: TextKind::Free,
+    kind: TextKind::Comment,
     missing: "Escreva o comentário.",
     invalid: "O comentário tem caracteres inválidos.",
     too_long: "O comentário deve ter no máximo 2.000 caracteres.",
@@ -132,7 +135,9 @@ impl TextRules {
     fn allowed(&self, character: char) -> bool {
         match self.kind {
             TextKind::Short => !character.is_control(),
-            TextKind::Free => !character.is_control() || matches!(character, '\n' | '\r'),
+            TextKind::Free | TextKind::Comment => {
+                !character.is_control() || matches!(character, '\n' | '\r')
+            }
         }
     }
 
@@ -140,6 +145,7 @@ impl TextRules {
         match self.kind {
             TextKind::Short => SHORT_LIMIT,
             TextKind::Free => FREE_LIMIT,
+            TextKind::Comment => COMMENT_LIMIT,
         }
     }
 
@@ -232,10 +238,10 @@ mod tests {
             message_of(TASK_TITLE.required(&"á".repeat(201)), "title"),
             "A tarefa deve ter no máximo 200 caracteres."
         );
-        assert!(DESCRIPTION.required(&"a".repeat(2_000)).is_ok());
+        assert!(DESCRIPTION.required(&"a".repeat(10_000)).is_ok());
         assert_eq!(
-            message_of(DESCRIPTION.required(&"a".repeat(2_001)), "description"),
-            "A descrição deve ter no máximo 2.000 caracteres."
+            message_of(DESCRIPTION.required(&"a".repeat(10_001)), "description"),
+            "A descrição deve ter no máximo 10.000 caracteres."
         );
     }
 }

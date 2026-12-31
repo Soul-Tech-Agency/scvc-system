@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NO_SALARY_CHANGE, salaryChangeOf } from "../api/salary-change";
 import {
   changedMonthsToast,
+  changesAdmissionMonth,
   paidListAsText,
   paymentsOfMonthHref,
   startsHelperText,
@@ -35,6 +36,8 @@ describe("texts", () => {
   });
 
   it("counts the months of the toast once there are more than three", () => {
+    expect(changesAdmissionMonth(["2026-11", "2026-12"], "2026-11-20")).toBe(true);
+    expect(changesAdmissionMonth(["2026-11"], "2026-11-01")).toBe(false);
     expect(changedMonthsToast([], 1000)).toBe("Alterações salvas.");
     expect(changedMonthsToast(["10/2026", "11/2026", "12/2026"], 270000)).toBe(nb("Alterações salvas. Salário de 10/2026, 11/2026 e 12/2026 passa para R$ 2.700,00."));
     expect(changedMonthsToast(["1", "2", "3", "4"], 270000)).toBe(nb("Alterações salvas. Salário de 4 meses passa para R$ 2.700,00."));

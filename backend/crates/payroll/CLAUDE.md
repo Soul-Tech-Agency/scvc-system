@@ -38,20 +38,21 @@ The design is ADR 0017 (`docs/adr/0017-payroll-and-employer-charges.md`) with Am
 ## This module's permissions
 
 ```
-payroll:create  payroll:read  payroll:update  payroll_summary:read
+payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summary:read
 ```
 
-`payroll:read` ("Folha") and `payroll_summary:read` are ADR 0016's kernel constants `PAYROLL_READ` and `PAYROLL_SUMMARY_READ`. Every write needs `payroll:read` as well. Linking finance titles to a guide also needs `title:read` (no title oracle). The salary due date (`enterprise/services/calendar.rs`) is the 5th business day from `shared_kernel::calendar`, Monday to Saturday without national holidays, as #74.
+`payroll:read` ("Folha") and `payroll_summary:read` are ADR 0016's kernel constants `PAYROLL_READ` and `PAYROLL_SUMMARY_READ`. Every write needs `payroll:read` as well. Linking finance titles to a guide also needs `title:read` (no title oracle). `payroll_guide:manage` (FOL F13, only an owner grants it) is the accountant's: he records, edits and removes guides, lists and registers revenue codes and reads the month's charges (never `fgts_by_employee`), with no other access; without `title:read` and `payroll:read` together he links only the bills `GET /payroll/guides/payables` offers him, those of a payee with a CNPJ, and any other id answers 404. The salary due date (`enterprise/services/calendar.rs`) is the 5th business day from `shared_kernel::calendar`, Monday to Saturday without national holidays, as #74.
 
 ## Ports
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `CompanyDirectory` | `kind(company_id)` | `party` company kind |
-| `EmployeeDirectory` | `find_many(company_id, ids)`, `all(company_id)` → id, partner id, registered, job title, admission, termination (not removed); `count_with_cost_center` (0 until P8) | `staff` employee query |
-| `PartnerDirectory` | `find_by_documents(company_id, cpfs)` → id, document, name | `party` partners |
+| `EmployeeDirectory` | `find_many(company_id, ids)`, `all(company_id)` → id, partner id, registered, job title, admission, termination (not removed); the sector (`cost_center_id`); `count_with_cost_center` | `staff` employee query |
+| `PartnerDirectory` | `find_by_documents(company_id, cpfs)` → id, document, name; `names(ids)`; `company_names(ids)`, only partners with a CNPJ | `party` partners |
 | `FarmingDirectory` | `find_field(company_id, field_id)` → id, name | `farming` fields |
-| `FinanceDirectory` | `titles_by_ids` (total, `is_payroll` category, payee, due date, removed); `employee_payments(partners, months)` (kind, reference month, amount, paid, canceled, adjustment origin); `unlinked_payroll_titles(partners, window)` | `finance` titles and employee payments (partner ids, never staff ids) |
+| `FinanceDirectory` | `titles_by_ids` (total, `is_payroll` category, payee, due date, removed); `employee_payments(partners, months)` (kind, reference month, amount, paid, canceled, adjustment origin); `unlinked_payroll_titles(partners, window)`; `payroll_payables(window)`, the bills a guide can be, never an employee's pay | `finance` titles and employee payments (partner ids, never staff ids) |
+| `ClosedMonths` | `closed(company_id, months)`, which of these months are closed in the financeiro; asked inside the write's transaction | `finance` month closes, on connections of its own |
 | `FileStorage` | the kernel's storage, keys `payroll/<company_id>/<document_id>` | `app`'s storage |
 | `StagedUploads` | the kernel's staging area: `claim`, `settle`, `release` (passed to `router_with_uploads`) | `app`'s upload sessions (ADR 0029 S1-A) |
 
@@ -60,6 +61,9 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 - **Charges** (`GET /payroll/charges`, E1-2): groups `fgts` (every run), `social_security` (runs other than the 13th, `period = monthly` guides) and, in December, `social_security_thirteenth` (the `thirteenth_second` run, `period = thirteenth` guides; `period` is fixed at creation); estimate from the profile in effect; actual from the guides' lines by revenue-code component (FGTS Digital without lines counts its personnel title; a DCTFWeb without employer lines = Σ such personnel totals − the group's non-itemized employee INSS and IRRF, once per group, "sem discriminação"); divergence > R$ 1,00; the Funrural and other-tax titles never count.
 - **Provisions**: accrual per monthly line = (base + 12-month variable average) × 4/36 and × 1/12, plus the profile's FGTS + INSS (0 with Funrural) + RAT×FAP + terceiros rates, half up; consumption = earnings of `vacation`/`vacation_third` and `thirteenth` rubrics in any run type (so the 13th 1st installment paid with vacation consumes the 13th); openings replace the earlier months of their own kind and are booked at their own `as_of`. The statement (E1-3) adds Consumo / Ajuste do consumo / Estorno do consumo rows from the version history; its rows always sum to the balance of current versions.
 - **Employer cost** (accrual, A1-4): earnings − consumed + the prorated charges on that remainder + the month's provisions with charges; FGTS and previdenciário are the guide's when linked, else the estimate; allocated by the effective split (month → default → staff field → Administrativo pending), the last center taking the remainder.
+- **Cost by sector** (FOL F14, `GET /payroll/reports/cost-centers?competence=`): the month's employer cost of each cost center, removed ones included. Only with `payroll:read` (the safe default while the owner's answer is open: question 5 of 2026-12-30). It names no employee; `single_person` marks a sector whose whole cost is one person's: it gives that person's pay. Hiding it from who has only `payroll_summary:read` doesn't protect it: the company's charges (`GET /payroll/charges`), the other sectors and other months give it by subtraction.
+- **Changing a division** (`PUT /payroll/allocations/{employee_id}`): the list gives `allocation_id` (in effect in the month) and `default_allocation_id` (the default, also in a month with its own division); a `month` save sends the first back in `expected_allocation_id`, a `default` save the second (`null` included), and another one now answers 409 `allocation_changed`. Without the field nothing is checked and the last save wins: it is optional because an integration key can hold `payroll:create`. The bulk never checks: it needs its own check before it gets a screen. The employee's sector is not covered. In the audit the percentages show only with `payroll:read`; the records made before this rule show them to whoever reads the audit.
+- **Sector in use:** a sector isn't removed while a current employee has it, in his record or in a division in effect now or later; who ended or was removed doesn't count. If his termination is undone, a default that still has the removed sector is pending from the month of the removal on. The check and the removal aren't one transaction with `staff`: a sector chosen at that moment can end up removed, and the cost goes to Administrativo, for review.
 - **Allocation snapshot** (A4-3): recording a run of a month up to the current one writes a month allocation per employee without one (`employee_field` or `fallback`), `ON CONFLICT … DO NOTHING RETURNING`, shares only when inserted.
 - **Reconciliation** (A4-2, A5): monthly vs `salary` payments of the month; `thirteenth_first` = the 13th run lines of Jan–Nov plus `thirteenth` lines paid with vacation/advance/monthly runs vs `thirteenth_salary` payments of Jan–Nov (both sources → `warn_only`); `thirteenth_second` vs December. `NetPayQuery` / `payroll::net_pay(pool, actor, partner, line, purpose)` is the read finance's P5 adjustment uses; it requires `payroll:read` from the actor. A monthly line with `thirteenth` lines has two purposes (E1-4): `salary` = net − 13th (key = the line id) and `thirteenth_first` (key = `thirteenth_first_key(line)`, a UUIDv5 in `PAYROLL_ADJUSTMENT_NAMESPACE`).
 
@@ -67,10 +71,11 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 
 | File | What it covers | Read it when |
 |---|---|---|
-| `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
+| `docs/public-queries.md` | what other modules read through `app`: whether a sector exists, the cost of each talhão | changing or using `cost_center_exists` or `find_field_costs` |
+| `docs/import-template.md` | the CSV and Excel template, detection, limits, mapping and problems | changing the import |
 | `docs/run-documents.md` | the accountant's PDF: the single request, the file sent in parts, the same bytes twice | changing `POST /payroll/runs/{id}/documents` or its precheck |
 | `docs/data-export.md` | the `folha/` files of the company export | changing a table or the export |
-| `docs/period-close.md` | what a month closed in the financeiro (#129, decided, not built) locks here | recording or importing a run or a version, a guide, or an allocation of a past competência |
+| `docs/period-close.md` | what a month closed in the financeiro (#129) locks here | recording or importing a run or a version, a guide, or an allocation of a past competência |
 
 ## Pending (do not implement until defined)
 

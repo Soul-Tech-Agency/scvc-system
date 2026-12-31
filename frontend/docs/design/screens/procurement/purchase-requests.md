@@ -161,7 +161,7 @@ The menu button is named "Ações do pedido {número}" ("Ações do pedido 012/2
 |---|---|---|
 | Ver pedido | always | goes to the request |
 | Adicionar cotação | owner or `quote:create`; status Aguardando, Em cotação, or Não aprovado | opens the dialog of `quote-dialog.md`; the quantity and the unit come from the row |
-| Marcar compra sem cotação (the company does not require approval) or Escolher loja sem cotação (it does) | owner or `quote:update`; status Aguardando or Não aprovado, and the request has no quote (`quotes_count` is 0) | opens the dialog of `choose-buy-dialog.md` in its "sem cotação" face: the store and the value are typed; the item and the quantity come from the row |
+| Marcar compra sem cotação (the company does not require approval), Escolher loja sem cotação (it does), or Compra sem cotação (it does from an amount on) | owner or `quote:update`; status Aguardando or Não aprovado, and the request has no quote (`quotes_count` is 0) | opens the dialog of `choose-buy-dialog.md` in its "sem cotação" face: the store and the value are typed, and the bill may be created too; the item and the quantity come from the row |
 | Aprovar; Não aprovar | owner or `purchase_approval:create`; status Aguardando aprovação | opens the dialog of `approval-dialog.md` with what the row carries (`choice`) |
 | Lançar despesa | `pending_expense` and the member may register that expense (`expense-from-request.md`) | goes to the finance form of the suggested kind with the request (an input purchase for a stock product, a payable otherwise; the other kind is a button on the request's page) |
 | Editar | owner or `purchase_request:update`; not Cancelado | goes to the edit page |

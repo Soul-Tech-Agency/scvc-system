@@ -1,15 +1,18 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::paginate;
-use crate::application::repositories::traits::company_repository::CompanyRepository;
+use crate::application::repositories::traits::company_repository::{
+    CompanyRepository, check_created,
+};
 use crate::enterprise::entities::company::{Company, CompanyRecord};
+use crate::enterprise::entities::member::Member;
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
 
 #[derive(Default)]
@@ -108,6 +111,10 @@ impl FakeCompanyRepository {
     }
 }
 
+fn creator(company: &Company) -> Option<Uuid> {
+    company.members().first().map(Member::user_id)
+}
+
 fn has_a_user_twice(company: &Company) -> bool {
     let mut seen = std::collections::HashSet::new();
     company
@@ -187,6 +194,16 @@ impl CompanyRepository for FakeCompanyRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut companies = self.companies.lock().unwrap();
+        let created: Vec<&Company> = companies
+            .iter()
+            .filter(|stored| creator(stored) == creator(company))
+            .collect();
+        let since = company.created_at() - TimeDelta::hours(24);
+        let last_day = created.iter().filter(|stored| stored.created_at() > since);
+        let kept = created
+            .iter()
+            .filter(|stored| stored.deleted_at().is_none());
+        check_created(last_day.count() as i64, kept.count() as i64)?;
         let taken = companies.iter().any(|stored| {
             stored.id() == company.id()
                 || (stored.deleted_at().is_none()

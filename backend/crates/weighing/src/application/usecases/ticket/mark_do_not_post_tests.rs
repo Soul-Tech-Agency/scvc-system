@@ -125,7 +125,7 @@ async fn only_a_person_with_the_permission_in_the_company_lists_marks_and_undoes
     let exit = exit(&world, 30_000, 0);
     let company_id = world.company_id;
     let reader = member(company_id, &["ticket:read"]);
-    let key = integration(company_id, &["ticket:update"]);
+    let key = integration(company_id, &["ticket:read", "ticket:update"]);
     let stranger = owner(Uuid::now_v7());
 
     for actor in [&reader, &key] {
@@ -157,6 +157,10 @@ async fn only_a_person_with_the_permission_in_the_company_lists_marks_and_undoes
     assert!(world.store.actions().is_empty());
 
     let person = member(company_id, &["ticket:update"]);
+    assert!(matches!(
+        exits(&world, &person, ticket.id()).await,
+        Err(UseCaseError::Forbidden("ticket:read"))
+    ));
     let marked = mark(&world, &person, request(&ticket, exit)).await.unwrap();
     assert_eq!(marked.stock().status(), StockStatus::Skipped);
     assert_eq!(
@@ -329,7 +333,7 @@ async fn the_reason_is_required_to_mark_and_to_undo() {
             }))
         )
     };
-    let too_long = "a".repeat(501);
+    let too_long = "a".repeat(10_001);
 
     for reason in ["", " ab ", too_long.as_str()] {
         let request = MarkDoNotPostRequest {

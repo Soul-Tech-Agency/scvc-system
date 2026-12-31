@@ -4,6 +4,7 @@ import { DATE_MESSAGES, MONEY_MESSAGES, dateSchema, isInvalidNumber, type Number
 import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
 
 import { isEmployeePaymentKind, type EmployeePaymentKind } from "../lib/employee-payments";
+import { paymentDateSchema } from "./payment-date";
 import { SETTLEMENT_MESSAGES, cardInstallmentsOf, type CardRules } from "./settlement-schema";
 
 export const EMPLOYEE_PAYMENT_MESSAGES = {
@@ -70,7 +71,7 @@ export function daysIssue(text: string): string | null {
 }
 
 const dueDate = dateSchema({ requiredMessage: EMPLOYEE_PAYMENT_MESSAGES.dueOn });
-const paidDate = dateSchema({ requiredMessage: EMPLOYEE_PAYMENT_MESSAGES.paidOn });
+const paidDate = paymentDateSchema(EMPLOYEE_PAYMENT_MESSAGES.paidOn);
 
 export function employeePaymentSchema({ withCards = false, isCreditCard = () => false }: CardRules = {}) {
   return z

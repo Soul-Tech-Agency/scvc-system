@@ -7,7 +7,7 @@ use shared_kernel::{Actor, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, RateData};
+use super::common::{FinanceState, RateData, offset_only};
 use crate::application::repositories::traits::commission_repository::CommissionTotals;
 use crate::application::usecases::Labels;
 use crate::application::usecases::commission::CommissionView;
@@ -26,6 +26,8 @@ pub struct CommissionData {
     contract_number: Option<String>,
     #[schema(required = true, example = "sale")]
     contract_kind: Option<String>,
+    /// The partner `contract_partner_name` names.
+    contract_partner_id: Option<Uuid>,
     #[schema(required = true, example = "Cerealista Boa Safra")]
     contract_partner_name: Option<String>,
     #[schema(required = true, example = "Soja")]
@@ -45,6 +47,9 @@ pub struct CommissionData {
     rate: RateData,
     #[schema(required = true, example = 5_000)]
     value: Option<i64>,
+    /// What is still to pay of it; `null` when it counts in no payable
+    #[schema(required = true, example = 5_000)]
+    open_amount: Option<i64>,
     #[schema(example = "earned")]
     status: String,
     #[schema(required = true, example = "2026-06-30")]
@@ -53,6 +58,12 @@ pub struct CommissionData {
     title_id: Option<Uuid>,
     #[schema(required = true, example = "open")]
     title_status: Option<String>,
+    /// The payable is closed with no money, only by an encontro de contas
+    #[schema(required = false)]
+    title_offset_only: bool,
+    /// What an encontro de contas settled of the payable, not of this commission alone
+    #[schema(required = false)]
+    title_encontro_amount: i64,
 }
 
 impl CommissionData {
@@ -71,6 +82,9 @@ impl CommissionData {
                 .and_then(|contract| contract.number())
                 .map(|number| number.as_str().to_string()),
             contract_kind: contract.map(|contract| contract.kind().as_str().to_string()),
+            contract_partner_id: contract
+                .map(|contract| contract.partner_id())
+                .filter(|partner| labels.partner(*partner).is_some()),
             contract_partner_name: contract
                 .and_then(|contract| labels.partner(contract.partner_id()))
                 .map(str::to_string),
@@ -91,9 +105,19 @@ impl CommissionData {
             earned_on: commission.earned_on(),
             rate: RateData::of(commission.rate()),
             value: commission.value(),
+            open_amount: view.open,
             status: commission.status().as_str().to_string(),
             due_on: brokerage.due_on(),
             title_id: title.map(|title| title.id()),
+            title_encontro_amount: title.map_or(0, |title| labels.encontro_share(title.id(), None)),
+            title_offset_only: title.is_some_and(|title| {
+                offset_only(
+                    title,
+                    labels.not_charged_share(title.id(), None),
+                    labels.reversed_share(title.id(), None),
+                    labels.encontro_share(title.id(), None),
+                )
+            }),
             title_status: title.map(|title| {
                 crate::enterprise::entities::title::title_status(
                     title,
@@ -121,6 +145,9 @@ pub struct CommissionTotalsData {
     open: i64,
     #[schema(example = 5_000)]
     settled: i64,
+    /// The part of `settled` settled by an encontro de contas
+    #[schema(required = false)]
+    settled_by_encontro: i64,
 }
 
 impl From<CommissionTotals> for CommissionTotalsData {
@@ -130,6 +157,7 @@ impl From<CommissionTotals> for CommissionTotalsData {
             without_due_date: totals.without_due_date,
             open: totals.open,
             settled: totals.settled,
+            settled_by_encontro: totals.settled_by_encontro,
         }
     }
 }

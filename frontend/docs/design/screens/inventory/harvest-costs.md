@@ -65,7 +65,7 @@ The order is the API's. A cost shown as zero is "R$ 0,00" (a product entered wit
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the harvest (for the title and the period) and its costs | `GET /harvests/{id}` (`inventory_harvest_get`) and `GET /harvests/{id}/costs` (`inventory_harvest_costs`) → `{ data: { harvest_id, items: [{ product_id, product_name, category, subcategory, unit, quantity, cost }], total } }`, items ordered by product name; both need `harvest:read`, and a 404 `not_found` on either is the "Not found" state |
-| Registrar uso (`movement:create`) | goes to `/estoque/movimentos/novo?tipo=exit&usada_na_safra={id}`, with the kind "Saída" and the harvest already chosen | none |
+| Registrar uso (`stock_entry_exit:create`) | goes to `/estoque/movimentos/novo?tipo=exit&usada_na_safra={id}`, with the kind "Saída" and the harvest already chosen | none |
 | A product's name | opens the movements that used that product in this harvest | none |
 | Ver o custo por talhão (farm, owner or `field_cost:read`) | goes to `/lavoura/comparacao?safra={id}` | none |
 
@@ -75,7 +75,7 @@ The order is the API's. A cost shown as zero is "R$ 0,00" (a product entered wit
 |---|---|
 | Loading | the breadcrumb and the title, then a skeleton for the total and 4 rows |
 | Loaded | as in the layout |
-| Empty (no supplies used) | `Empty` with icon `Receipt`, title "Nenhum insumo usado nesta safra", text "Quando você registrar uma saída ou uma perda de insumo dizendo que foi usado nesta safra, o custo aparece aqui.", button "Registrar uso" (only with `movement:create`) |
+| Empty (no supplies used) | `Empty` with icon `Receipt`, title "Nenhum insumo usado nesta safra", text "Quando você registrar uma saída ou uma perda de insumo dizendo que foi usado nesta safra, o custo aparece aqui.", button "Registrar uso" (only with `stock_entry_exit:create`). On a farm, where defensivo and fertilizante leave only by an application, the text is "Quando você registrar uma aplicação no talhão, ou uma saída ou perda de outro insumo dizendo que foi usado nesta safra, o custo aparece aqui." and, with `field_application:create`, `field:read` and `product:read` (what its form needs), the button is "Registrar aplicação" (`outline`, `/lavoura/aplicacoes/nova`); "Registrar uso" stays in the header |
 | Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para safras" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { aMovement, errorBody } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -16,6 +17,7 @@ import {
   TITLE_ID,
   aBoardPrice,
   aPurchase,
+  aPurchaseAboveContract,
   sacks,
 } from "../test/factories";
 import { renderPage, serveBoardPrices, serveNoInvoices, servePurchase } from "../test/helpers";
@@ -131,6 +133,43 @@ describe("PurchasePage", () => {
     ]);
   });
 
+  it("shows the contract's part, the part above it, and the total of a purchase with two prices", async () => {
+    serveNoInvoices();
+    servePurchase(() => aPurchaseAboveContract());
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    const values = await screen.findByRole("table", { name: "Valores da compra" });
+    const rows = within(values).getAllByRole("row").map(plain);
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toMatch(/^300,00 sc.*R\$ 110,00 \/ scPreço do contratoR\$ 33\.000,00$/);
+    expect(rows[2]).toBe("100,00 scR$ 120,00 / scAcima do contratoR$ 12.000,00");
+    expect(rows[3]).toBe("Valor da compraR$ 45.000,00");
+    expect(plain(values)).not.toContain("112,50");
+  });
+
+  it("keeps the two parts and the total readable on a phone", async () => {
+    setViewportWidth(320);
+    serveNoInvoices();
+    servePurchase(() => aPurchaseAboveContract());
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    const values = plain(await screen.findByRole("group", { name: "Valores da compra" }));
+    expect(values).toContain("Preço do contratoValorR$ 33.000,00");
+    expect(values).toContain("R$ 120,00 / scAcima do contratoValorR$ 12.000,00Valor da compraR$ 45.000,00");
+  });
+
+  it("calls the price an average, without what passed the contract, for who can't see contracts", async () => {
+    serveNoInvoices();
+    servePurchase(() =>
+      aPurchaseAboveContract({
+        over_contract: { contract_price_per_sack: 11_000, price_per_sack: 12_000, quantity: null, value: null },
+      }),
+    );
+    renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("purchase:read") });
+    const values = await screen.findByRole("table", { name: "Valores da compra" });
+    const rows = within(values).getAllByRole("row").map(plain);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatch(/^400,00 sc.*R\$ 112,50 \/ scPreço médioR\$ 45\.000,00$/);
+  });
+
   it("waits for the stock and defines the price of a purchase without one", async () => {
     serveNoInvoices();
     const success = vi.spyOn(notify, "success");
@@ -161,13 +200,12 @@ describe("PurchasePage", () => {
     expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Magno · 100,00\ssc · 08\/03\/2026/));
     expect(await within(dialog).findByText(/^Lousa usada: R\$/)).toBeInTheDocument();
     await waitFor(() => expect(plain(within(dialog).getByText(/^Preço:.*00$/))).toBe("Preço: R$ 120,00 / sc · Valor: R$ 12.000,00"));
-    expect(
-      within(dialog).getByText("A conta a pagar vence em 08/03/2026. Para dividi-la em parcelas, edite a conta depois."),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText("A conta a pagar vence em 08/03/2026.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Para dividir a conta a pagar em parcelas, edite a conta depois.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Preço definido."));
-    expect(bodies).toEqual([{ spot_price: { board_price_id: BOARD_PRICE_ID, premium: 0 } }]);
+    expect(bodies).toEqual([{ spot_price: { board_price_id: BOARD_PRICE_ID, premium: 0 }, due_on: "2026-03-08" }]);
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Precificada" })).toHaveFocus();
   });
 
@@ -200,38 +238,14 @@ describe("PurchasePage", () => {
     const dialog = await openPriceDialog();
     expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Magno · 100,00\ssc · 08\/03\/2026 às 11:00/));
     expect(plain(await within(dialog).findByText(/^Lousa usada: R\$/))).toBe(
-      "Lousa usada: R$ 120,00 · em vigor às 11:00 de 08/03/2026",
+      "Lousa usada: R$ 121,50 · desde 14:00 de 08/03/2026",
     );
     expect(within(dialog).queryByRole("combobox", { name: "Lousa usada" })).not.toBeInTheDocument();
+    await within(dialog).findByText("A conta a pagar vence em 08/03/2026.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
-    await waitFor(() => expect(bodies).toEqual([{ spot_price: { board_price_id: "bp2", premium: 0 } }]));
-  });
-
-  it("asks only to post a lousa when none was in effect at the purchase's moment (AC-17)", async () => {
-    serveNoInvoices();
-    servePurchase(() => aPurchase({ ...pending, purchased_at: "2026-03-08T10:00:00Z" }));
-    serveBoardPrices(() => dayPrices);
-    renderPage(<PurchasePage id={PURCHASE_ID} />);
-    const dialog = await openPriceDialog();
-    expect(await within(dialog).findByText("Não há lousa de Soja em vigor nesse momento.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Lançar lousa" })).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
-    expect(await within(dialog).findByText("Lance a lousa.")).toBeInTheDocument();
-    expect(within(dialog).queryByText("Lance a lousa ou mude a data ou a hora.")).not.toBeInTheDocument();
-  });
-
-  it("keeps the choice among the entries of the day for a purchase without a time (AC-16, AC-17)", async () => {
-    serveNoInvoices();
-    servePurchase(() => pending);
-    serveBoardPrices(() => dayPrices);
-    renderPage(<PurchasePage id={PURCHASE_ID} />);
-    expect(await screen.findByText("Magno · 08/03/2026")).toBeInTheDocument();
-    expect(screen.queryByText(/08\/03\/2026 às/)).not.toBeInTheDocument();
-    const dialog = await openPriceDialog();
-    expect(await within(dialog).findByRole("combobox", { name: "Lousa usada" })).toHaveTextContent(/R\$\s121,50/);
-    expect(
-      within(dialog).getByText("Se o preço foi combinado em outro horário do dia, escolha a lousa daquele horário."),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(bodies).toEqual([{ spot_price: { board_price_id: "bp3", premium: 0 }, due_on: "2026-03-08" }]),
+    );
   });
 
   it("keeps the dialog open with the reason when the purchase was priced meanwhile", async () => {
@@ -252,6 +266,32 @@ describe("PurchasePage", () => {
     expect(await within(dialog).findByText("Esta compra já tem preço ou foi cancelada.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("asks before pricing above the contract and sends the confirmation", async () => {
+    serveNoInvoices();
+    servePurchase(() => pending);
+    serveBoardPrices(() => [aBoardPrice({ effective_at: "2026-03-08T11:00:00Z" })]);
+    const bodies: unknown[] = [];
+    const question = "Esta compra passa a quantidade do contrato 004/2026 em 60 kg (1,00 sc). Confirme para lançar assim.";
+    server.use(
+      http.patch("/purchases/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return bodies.length === 1
+          ? response(422).json(errorBody("allocation_over_contract", question))
+          : response(200).json({ data: aPurchase({ ...pending, status: "priced" }) });
+      }),
+    );
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    const dialog = await openPriceDialog();
+    await within(dialog).findByText(/^Lousa usada: R\$/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
+
+    const confirm = await screen.findByRole("alertdialog", { name: "Lançar acima do contrato?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Lançar assim mesmo" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ confirm_over_contract: true });
   });
 
   it("keeps contracts out of the price of a purchase without safra", async () => {
@@ -280,7 +320,7 @@ describe("PurchasePage", () => {
       "href",
       expect.stringContaining(`/comercial/compras/nova?produtor=${PRODUCER_ID}`),
     );
-    expect(screen.getByText("Removida.")).toBeInTheDocument();
+    expect(screen.getByText("Nada a pagar: a compra foi cancelada.")).toBeInTheDocument();
     first.unmount();
 
     current = aPurchase({ ...pending, status: "canceled", rejection_code: "stock_closed" });
@@ -289,14 +329,20 @@ describe("PurchasePage", () => {
     expect(screen.getByText("Código: stock_closed")).toBeInTheDocument();
     second.unmount();
 
-    current = aPurchase({ ...fixation, status: "canceled" });
+    current = aPurchase({ ...fixation, status: "canceled", title_status: "reversed", title_next_due_on: null });
     const third = renderPage(<PurchasePage id={PURCHASE_ID} />);
     expect(
       await screen.findByText(
-        "O estoque desfez o movimento desta compra. A conta a pagar foi removida e o grão voltou ao saldo do produtor.",
+        "O estoque desfez o movimento desta compra. A conta a pagar foi estornada e o grão voltou ao saldo do produtor.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir: esta compra não vale. Registre outra, se for o caso.")).toBeInTheDocument();
+    const money = screen.getByRole("region", { name: "No financeiro e no estoque" });
+    expect(within(money).getByRole("link", { name: "Compra de Soja em 10/03/2026" })).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-pagar/${TITLE_ID}`,
+    );
+    expect(within(money).getByText("Estornada")).toBeInTheDocument();
     third.unmount();
 
     current = aPurchase({ ...fixation, status: "reverted", title_has_settlements: true });
@@ -304,6 +350,33 @@ describe("PurchasePage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Desfeita" })).toBeInTheDocument();
     expect(screen.getByText("Estorne as baixas da conta a pagar.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Estornar compra" })).not.toBeInTheDocument();
+  });
+
+  it("sends who can't reverse a baixa, set the price or undo the purchase to who can", async () => {
+    let current = aPurchase({ ...fixation, title_has_settlements: true });
+    servePurchase(() => current);
+    const membership = restrictedTo("purchase:read");
+    const priced = renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "A conta a pagar desta compra tem baixa. Peça a quem pode estornar a baixa antes: com baixa, a compra não é desfeita.",
+      ),
+    ).toBeInTheDocument();
+    priced.unmount();
+
+    current = aPurchase({ ...fixation, status: "reverted", title_has_settlements: true });
+    const undone = renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(await screen.findByText(/Peça a quem pode estornar as baixas da conta para fechá-la\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Peça a quem pode estornar as baixas da conta a pagar.")).toBeInTheDocument();
+    undone.unmount();
+
+    current = pending;
+    renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "Peça a quem pode definir o preço para gerar a conta a pagar. Se a compra foi registrada por engano, peça a quem pode estornar.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("warns about a baixa before the estorno and reverses the movement", async () => {
@@ -323,7 +396,7 @@ describe("PurchasePage", () => {
     renderPage(<PurchasePage id={PURCHASE_ID} />);
     expect(
       await screen.findByText(
-        "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+        "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));
@@ -354,6 +427,17 @@ describe("PurchasePage", () => {
 
     renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("sale:read") });
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+
+  it("sends who can't register the purchase again to who can", async () => {
+    serveNoInvoices();
+    servePurchase(() => fixation);
+    renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("purchase:read", "movement:create") });
+    expect(
+      await screen.findByText(
+        /Para mudar o preço ou a quantidade, peça a quem pode estornar e registrar a compra de novo\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows names as text to a member who may not open them", async () => {

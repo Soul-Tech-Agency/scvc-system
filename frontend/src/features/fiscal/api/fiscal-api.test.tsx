@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { formatMoney } from "@/lib/formatters";
+import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 import { fiscalProfileKeys } from "@/lib/records/fiscal-profile";
 import { invoiceKeys } from "@/lib/records/invoices";
 import { aCompany, anInvoice, errorBody, pageOf } from "@/test/factories";
@@ -86,7 +87,7 @@ describe("fiscal profile hooks", () => {
     expect(parts).toEqual(["file", "password"]);
   });
 
-  it("moves the environment to production", async () => {
+  it("moves the environment to production and back", async () => {
     let body: unknown = null;
     server.use(
       http.post("/fiscal-profile/environment", async ({ request, response }) => {
@@ -101,6 +102,10 @@ describe("fiscal profile hooks", () => {
     await act(() => mutation.result.current.mutateAsync("production"));
 
     expect(body).toEqual({ environment: "production" });
+
+    await act(() => mutation.result.current.mutateAsync("homologation"));
+
+    expect(body).toEqual({ environment: "homologation" });
   });
 });
 
@@ -124,7 +129,7 @@ describe("invoice hooks", () => {
     expect(queries.some((query) => query.get("status") === "rejected" && query.get("per_page") === "1")).toBe(true);
   });
 
-  it("retries, cancels, updates, and removes, invalidating the lists", async () => {
+  it("retries, cancels, updates, and removes, reading the notes and the finance screens again each time", async () => {
     const note = anInvoice({ id: "n1" });
     server.use(
       http.post("/invoices/{id}/retry", ({ response }) => response(200).json({ data: note })),
@@ -139,17 +144,25 @@ describe("invoice hooks", () => {
     const update = renderHook(() => useUpdateInvoice("n1"), { wrapper });
     const remove = renderHook(() => useRemoveInvoice(), { wrapper });
 
+    const expectReadAgain = () => {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: invoiceKeys.lists() });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: [FINANCE_SCOPE] });
+      invalidate.mockClear();
+    };
+
     await act(() => retry.result.current.mutateAsync("n1"));
     expect(queryClient.getQueryData(invoiceKeys.detail("n1"))).toEqual(note);
+    expectReadAgain();
     await act(() => cancel.result.current.mutateAsync("Venda desfeita a pedido do comprador"));
+    expectReadAgain();
     await act(() => update.result.current.mutateAsync({ operation: null, operation_id: null }));
+    expectReadAgain();
     await act(() => remove.result.current.mutateAsync("n1"));
-
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: invoiceKeys.lists() });
+    expectReadAgain();
     expect(queryClient.getQueryData(invoiceKeys.detail("n1"))).toBeUndefined();
   });
 
-  it("attaches with the files and leaves empty parts out", async () => {
+  it("attaches with the files, leaves empty parts out, and reads the finance screens again", async () => {
     const parts: Record<string, string> = {};
     server.use(
       http.post("/invoices", async ({ request, response }) => {
@@ -160,7 +173,8 @@ describe("invoice hooks", () => {
         return response(201).json({ data: anInvoice({ direction: "received", issue: null }), ignored: [], restored: false });
       }),
     );
-    const { wrapper } = setup();
+    const { wrapper, queryClient } = setup();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const attach = renderHook(() => useAttachInvoice(), { wrapper });
 
     await act(() =>
@@ -172,6 +186,8 @@ describe("invoice hooks", () => {
     );
 
     expect(parts).toEqual({ pdf: "file", kind: "other", number: "1", total: "100" });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: invoiceKeys.lists() });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [FINANCE_SCOPE] });
     expect([...attachFormData({ xml: null, pdf: null, fields: { series: "" } }).keys()]).toEqual([]);
   });
 });
@@ -325,6 +341,27 @@ describe("operation reads", () => {
     ]);
     expect(asked?.get("per_page")).toBe("50");
     expect((await fetchRecentOperations("sale"))[0].label).toBe("Venda de Milho · Empresa B");
+  });
+
+  it("offers no canceled or undone operation, and marks the one a note is already linked to", async () => {
+    server.use(
+      http.get("/purchases", ({ response }) =>
+        response(200).json(
+          pageOf([aPurchase({ id: "p1", status: "canceled" }), aPurchase({ id: "p2", status: "reverted" }), aPurchase()]),
+        ),
+      ),
+      http.get("/sales", ({ response }) => response(200).json(pageOf([aSale({ status: "canceled" })]))),
+      http.get("/purchases/{id}", ({ response }) => response(200).json({ data: aPurchase({ status: "canceled" }) })),
+      http.get("/sales/{id}", ({ response }) => response(200).json({ data: aSale({ status: "reverted" }) })),
+    );
+
+    expect((await fetchRecentOperations("purchase")).map((option) => option.id)).toEqual([aPurchase().id]);
+    expect(await fetchRecentOperations("sale")).toEqual([]);
+    expect(await fetchOperation("purchase", "p1")).toMatchObject({
+      label: "Compra de Soja · Ana · Cancelada",
+      summary: "Compra de Soja · Ana · Cancelada · 12/10/2026",
+    });
+    expect((await fetchOperation("sale", "s1")).label).toBe("Venda de Milho · Empresa B · Desfeita");
   });
 
   it("reads one operation and the buyer of a sale", async () => {

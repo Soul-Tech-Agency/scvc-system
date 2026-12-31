@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Permission};
 use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
@@ -9,7 +9,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt, stored_permission};
-use crate::application::repositories::traits::company_repository::CompanyRepository;
+use crate::application::repositories::traits::company_repository::{
+    CompanyRepository, check_created,
+};
 use crate::enterprise::entities::company::{Company, CompanyRecord};
 use crate::enterprise::entities::company_purge_request::{
     CompanyPurgeRequest, CompanyPurgeRequestRecord,
@@ -395,6 +397,30 @@ async fn write_members(
     Ok(())
 }
 
+/// The person's creations wait for one another until the end of the transaction, so two at once
+/// don't both take the last place. The companies he created are the ones his membership was born with.
+async fn check_creator(conn: &mut PgConnection, company: &Company) -> Result<(), RepositoryError> {
+    let Some(creator) = company.members().first().map(Member::user_id) else {
+        return Ok(());
+    };
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("party.companies.creator:{creator}"))
+        .execute(&mut *conn)
+        .await?;
+    let (last_day, kept): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE c.created_at > $2),
+                count(*) FILTER (WHERE c.deleted_at IS NULL)
+         FROM party.members m
+         JOIN party.companies c ON c.id = m.company_id
+         WHERE m.user_id = $1 AND m.created_at <= c.created_at",
+    )
+    .bind(creator)
+    .bind(company.created_at() - TimeDelta::hours(24))
+    .fetch_one(conn)
+    .await?;
+    check_created(last_day, kept)
+}
+
 #[async_trait]
 impl CompanyRepository for PgCompanyRepository {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Company>, RepositoryError> {
@@ -469,6 +495,7 @@ impl CompanyRepository for PgCompanyRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        check_creator(&mut tx, company).await?;
         sqlx::query(
             "INSERT INTO party.companies (id, name, document, kind, version, created_at, deleted_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -688,10 +715,12 @@ impl CompanyRepository for PgCompanyRepository {
 mod tests {
     use std::collections::BTreeSet;
 
-    use chrono::TimeDelta;
     use shared_kernel::events::CompanyRemoved;
 
     use super::*;
+    use crate::application::repositories::traits::company_repository::{
+        COMPANIES_A_DAY_CONFLICT, COMPANIES_IN_ALL_CONFLICT,
+    };
     use crate::application::repositories::traits::user_repository::UserRepository;
     use crate::application::usecases::fixtures::{
         ana, anonymous, bruno, company_owned_by, permissions,
@@ -713,6 +742,40 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stored_permission_this_version_does_not_know_is_still_read(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut company = company_owned_by(owner.id());
+        let member = company
+            .add_member(ana.id(), Role::Restricted, permissions(&["ticket:read"]))
+            .unwrap()
+            .id();
+        repository
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO party.member_permissions (member_id, permission) VALUES ($1, $2)")
+            .bind(member)
+            .bind("linked_ticket:manage")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
+
+        let read: Vec<&str> = loaded
+            .active_member_of(ana.id())
+            .unwrap()
+            .permissions()
+            .iter()
+            .map(|permission| permission.as_str())
+            .collect();
+        assert_eq!(read, ["linked_ticket:manage", "ticket:read"]);
     }
 
     #[sqlx::test(migrations = false)]
@@ -946,6 +1009,116 @@ mod tests {
             .unwrap();
         assert!(!repository.document_taken(company.document()).await.unwrap());
         assert!(repository.register(&twin, &action(twin.id())).await.is_ok());
+    }
+
+    fn farm(creator: &User, document: &str) -> Company {
+        Company::new(
+            "Fazenda",
+            Document::new(document).unwrap(),
+            CompanyKind::Farm,
+            creator.id(),
+        )
+        .unwrap()
+    }
+
+    async fn created_two_days_ago(pool: &PgPool, creator: &User, how_many: i32) {
+        sqlx::query(
+            "WITH created AS (
+               INSERT INTO party.companies (id, name, document, kind, version, created_at)
+               SELECT gen_random_uuid(), 'Fazenda', lpad(n::text, 14, '0'), 'farm', 1,
+                      now() - INTERVAL '2 days'
+               FROM generate_series(1, $1) n
+               RETURNING id, created_at)
+             INSERT INTO party.members (id, company_id, user_id, role, created_at)
+             SELECT gen_random_uuid(), id, $2, 'owner', created_at FROM created",
+        )
+        .bind(how_many)
+        .bind(creator.id())
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_person_creates_five_companies_in_24_hours_even_with_two_at_once(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        created_two_days_ago(&pool, &owner, 3).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut removed = farm(&owner, "11444777000161");
+        for company in [
+            &removed,
+            &farm(&owner, "52998224725"),
+            &farm(&owner, "11144477735"),
+            &farm(&owner, "12345678909"),
+        ] {
+            repository
+                .register(company, &action(company.id()))
+                .await
+                .unwrap();
+        }
+        removed.remove();
+        repository
+            .save(&removed, &action(removed.id()), &[])
+            .await
+            .unwrap();
+        let (one, other) = (farm(&owner, "39053344705"), farm(&owner, "11222333000181"));
+        let (of_one, of_other) = (action(one.id()), action(other.id()));
+
+        let (first, second) = tokio::join!(
+            repository.register(&one, &of_one),
+            repository.register(&other, &of_other)
+        );
+
+        assert_ne!(first.is_ok(), second.is_ok());
+        assert!(matches!(
+            first.and(second),
+            Err(RepositoryError::Conflict(limit)) if limit == COMPANIES_A_DAY_CONFLICT
+        ));
+        let of_ana = farm(&ana, "11444777000161");
+        repository
+            .register(&of_ana, &action(of_ana.id()))
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_person_creates_thirty_companies_and_a_removed_one_leaves_its_place(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana) = (bruno(), ana());
+        users(&pool, &[&owner, &ana]).await;
+        created_two_days_ago(&pool, &owner, 30).await;
+        sqlx::query(
+            "INSERT INTO party.members (id, company_id, user_id, role, created_at)
+             SELECT gen_random_uuid(), id, $1, 'owner', now() FROM party.companies",
+        )
+        .bind(ana.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let repository = PgCompanyRepository::new(pool.clone());
+        let company = farm(&owner, "11444777000161");
+        let of_ana = farm(&ana, "52998224725");
+
+        let refused = repository.register(&company, &action(company.id())).await;
+        repository
+            .register(&of_ana, &action(of_ana.id()))
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE party.companies SET deleted_at = now() WHERE document = lpad('1', 14, '0')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let allowed = repository.register(&company, &action(company.id())).await;
+
+        assert!(matches!(
+            refused,
+            Err(RepositoryError::Conflict(limit)) if limit == COMPANIES_IN_ALL_CONFLICT
+        ));
+        assert!(allowed.is_ok());
     }
 
     fn inbox_entry() -> InboxEntry {

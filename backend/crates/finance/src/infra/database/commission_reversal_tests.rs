@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::PageRequest;
+use shared_kernel::events::ActionPerformed;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
@@ -11,16 +12,34 @@ use super::testing::{migrate, reapply_after, revert_after};
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage,
 };
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::broker_load_back_tests::{DAYS, Scene};
+use crate::application::usecases::commission::views;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
-use crate::application::usecases::fixtures::{Kit, inbox};
+use crate::application::usecases::fixtures::{Kit, inbox, moment};
+use crate::application::usecases::settlement::register::{
+    RegisterSettlementRequest, RegisterSettlementUseCase,
+};
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::period::DatePeriod;
+use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE: &str = "20270108140100";
+const BEFORE_KEY_DROP: &str = "20270109120100";
+const BEFORE_INACTIVE_INDEX: &str = "20270109130100";
+const INACTIVE_INDEX: &str = "20270110110000";
+const KEY_DROP_UP: &str =
+    include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.up.sql");
+const KEY_DROP_DOWN: &str =
+    include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.down.sql");
 const UP: &str = include_str!("../../../migrations/20270109120000_add_commission_reversals.up.sql");
 const DOWN: &str =
     include_str!("../../../migrations/20270109120000_add_commission_reversals.down.sql");
@@ -38,7 +57,7 @@ pub(super) async fn refused(pool: &PgPool, sql: String, with: &str) {
     assert!(error.contains(with), "{sql}: {error}");
 }
 
-/// One brokerage with an earned commission of 5,000 cents, as SQL: no code writes a reversal yet.
+/// One brokerage with an earned commission of 5,000 cents, as SQL.
 struct Broker {
     company: Uuid,
     broker: Uuid,
@@ -205,6 +224,114 @@ async fn up_down_up_keeps_every_commission_and_its_checks(pool: PgPool) {
     assert_eq!(rows(&pool, "commissions").await, stored);
 }
 
+async fn origin_keys(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT indexname::text FROM pg_indexes
+         WHERE schemaname = 'finance' AND tablename = 'commissions'
+           AND indexname LIKE 'commissions_origin%' ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_the_key_of_the_active_commissions_stays_and_the_down_brings_the_old_one_back(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    Broker::new(&pool, Uuid::now_v7()).await;
+    let stored = rows(&pool, "commissions").await;
+    assert_eq!(origin_keys(&pool).await, ["commissions_origin_active_key"]);
+
+    revert_after(&pool, BEFORE_KEY_DROP).await;
+
+    assert_eq!(
+        origin_keys(&pool).await,
+        ["commissions_origin_active_key", "commissions_origin_key"]
+    );
+    assert_eq!(rows(&pool, "commissions").await, stored);
+
+    reapply_after(&pool, BEFORE_KEY_DROP).await;
+
+    assert_eq!(origin_keys(&pool).await, ["commissions_origin_active_key"]);
+    assert_eq!(rows(&pool, "commissions").await, stored);
+}
+
+async fn inactive_index(pool: &PgPool) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes
+         WHERE schemaname = 'finance' AND indexname = 'commissions_inactive_origin_idx'",
+    )
+    .fetch_optional(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_inactive_commissions_index_goes_down_and_up_and_the_key_is_not_dropped_without_it(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    Broker::new(&pool, Uuid::now_v7()).await;
+    let stored = rows(&pool, "commissions").await;
+    let created = inactive_index(&pool).await;
+    assert!(
+        created
+            .as_ref()
+            .is_some_and(|index| index.contains("(origin, origin_id)")),
+        "{created:?}"
+    );
+
+    revert_after(&pool, BEFORE_INACTIVE_INDEX).await;
+    assert_eq!(inactive_index(&pool).await, None);
+    reapply_after(&pool, BEFORE_INACTIVE_INDEX).await;
+    assert_eq!(inactive_index(&pool).await, created);
+    assert_eq!(rows(&pool, "commissions").await, stored);
+
+    revert_after(&pool, INACTIVE_INDEX).await;
+    run(
+        &pool,
+        "DROP INDEX finance.commissions_inactive_origin_idx".to_string(),
+    )
+    .await
+    .unwrap();
+
+    refused(
+        &pool,
+        KEY_DROP_UP.to_string(),
+        "commissions_inactive_origin_idx is missing",
+    )
+    .await;
+
+    assert_eq!(
+        origin_keys(&pool).await,
+        ["commissions_origin_active_key", "commissions_origin_key"]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_delivery_earns_again_after_a_reversal_and_only_once_and_then_the_down_refuses(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let twice = broker.earn(Uuid::now_v7());
+    refused(&pool, twice, "commissions_origin_active_key").await;
+    broker.reverse(&pool).await;
+
+    run(&pool, broker.earn(Uuid::now_v7())).await.unwrap();
+
+    let thrice = broker.earn(Uuid::now_v7());
+    refused(&pool, thrice, "commissions_origin_active_key").await;
+    refused(
+        &pool,
+        KEY_DROP_DOWN.to_string(),
+        "more than one commission not canceled",
+    )
+    .await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_up_refuses_a_status_check_it_does_not_know_and_changes_nothing(pool: PgPool) {
     migrate(&pool).await;
@@ -288,6 +415,98 @@ async fn the_reads_know_a_reversed_commission_and_a_broker_debit(pool: PgPool) {
     assert_eq!(titles.len(), 1);
     assert_eq!(titles[0].origin(), origin);
     assert_eq!(titles[0].open_amount(), 3_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_load_was_last_undone_with_its_debit_or_with_the_reversal_that_proposed_none(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let repositories = pg_repositories(&pool);
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    Broker::new(&pool, broker.company)
+        .await
+        .reverse(&pool)
+        .await;
+    let last = async |company_id| {
+        repositories
+            .commissions
+            .last_undone_at(company_id, broker.brokerage)
+            .await
+            .unwrap()
+    };
+    assert_eq!(last(broker.company).await, None);
+    let (reversed, proposed) = ("2026-04-02T12:00:00Z", "2026-04-02T11:00:00Z");
+    let at = |sql: String, when: &str| sql.replace("now()", &format!("'{when}'"));
+    let reversal = Uuid::now_v7();
+
+    let sql = [
+        at(broker.reversal(reversal, broker.company), reversed),
+        broker.mark(),
+    ]
+    .concat();
+    run(&pool, sql).await.unwrap();
+    assert_eq!(last(broker.company).await, Some(moment(reversed)));
+
+    let proposal = broker.proposal(Uuid::now_v7(), reversal, broker.broker);
+    run(&pool, at(proposal, proposed)).await.unwrap();
+    assert_eq!(last(broker.company).await, Some(moment(proposed)));
+    assert_eq!(last(Uuid::now_v7()).await, None);
+}
+
+/// Of the 5,000 settled, an encontro paid 3,000, proposed as a debit; the broker forgave the rest.
+#[sqlx::test(migrations = false)]
+async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repositories = pg_repositories(&pool);
+    let broker = Broker::new(&pool, kit.company_id).await;
+    broker.reverse(&pool).await;
+    let (category, title, encontro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let payable = format!(
+        "UPDATE finance.brokerages SET due_on = '2026-06-30' WHERE id = '{1}';
+         INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+         VALUES ('{category}', '{0}', 'Comissão Exemplo', 'expense', now());
+         INSERT INTO finance.titles
+           (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+            created_at)
+         VALUES ('{title}', '{0}', 'payable', '{2}', 'Corretagem', '{category}', 'brokerage',
+                 '{1}', now());
+         INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         VALUES ('{title}', '{0}', 1, '2026-06-30', 10000, 5000);
+         INSERT INTO finance.offsets
+           (id, company_id, amount, settled_on, created_at, purpose, reason, created_by)
+         VALUES ('{encontro}', '{0}', 3000, '2026-04-01', now(), 'encontro',
+                 'Encontro de contas', gen_random_uuid());
+         INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, amount, interest, discount,
+            settled_on, created_at, kind, offset_id)
+         VALUES (gen_random_uuid(), '{0}', '{title}', 1, 3000, 0, 0, '2026-04-01', now(),
+                 'offset', '{encontro}');",
+        broker.company, broker.brokerage, broker.broker
+    );
+    let later = Uuid::now_v7();
+    run(&pool, [broker.earn(later), payable].concat())
+        .await
+        .unwrap();
+
+    let page = list(&repositories, kit.company_id, None).await;
+
+    let totals = page.totals;
+    assert_eq!(
+        (totals.earned, totals.settled, totals.open),
+        (5_000, 0, 5_000)
+    );
+    assert_eq!(totals.settled_by_encontro, 0);
+    let (listed, _) = views(&repositories, &kit.ports, kit.company_id, page.items)
+        .await
+        .unwrap();
+    let open: Vec<(Uuid, Option<i64>)> = listed
+        .iter()
+        .filter(|view| view.commission.status().counts())
+        .map(|view| (view.commission.id(), view.open))
+        .collect();
+    assert_eq!(open, [(later, Some(5_000))]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -420,4 +639,273 @@ async fn the_export_carries_the_reversal_and_the_proposal(pool: PgPool) {
             .unwrap_or_else(|| panic!("{file}: {text}"));
         assert!(line.contains(&expected), "{file}: {line}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_payments_marking_one_commission_at_once_pay_it_once_and_the_list_counts_the_mark(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repositories = pg_repositories(&pool);
+    let broker = Broker::new(&pool, kit.company_id).await;
+    let (newest, category, title) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let second = broker
+        .earn(newest)
+        .replace(&broker.sale.to_string(), &Uuid::now_v7().to_string())
+        .replace("2026-03-11", "2026-04-11");
+    run(
+        &pool,
+        format!(
+            "{second}
+             UPDATE finance.brokerages SET due_on = '2026-05-10';
+             INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ('{category}', '{0}', 'Categoria Exemplo', 'expense', now());
+             INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                created_at)
+             VALUES ('{title}', '{0}', 'payable', '{1}', 'Comissão', '{category}', 'brokerage',
+                     '{2}', now());
+             INSERT INTO finance.installments
+               (title_id, company_id, number, due_on, amount, settled)
+             VALUES ('{title}', '{0}', 1, '2026-05-10', 10000, 0);",
+            broker.company, broker.broker, broker.brokerage
+        ),
+    )
+    .await
+    .unwrap();
+    let account = kit.account("Caixa", 0);
+    let mut seed = Changes::audited(ActionPerformed::new(
+        &kit.owner(),
+        "test.seed",
+        "account",
+        account.id(),
+    ));
+    seed.accounts.push(Stored::New(account.clone()));
+    assert!(repositories.unit_of_work.commit(seed).await.unwrap());
+    let owner = kit.owner();
+    let pay = || async {
+        RegisterSettlementUseCase::new(repositories.clone(), kit.ports.clone())
+            .with_commissions(vec![(newest, 5_000)])
+            .handle(
+                &owner,
+                RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
+                    title_id: title,
+                    version: None,
+                    installment_number: 1,
+                    account_id: account.id(),
+                    amount: 5_000,
+                    interest: 0,
+                    discount: 0,
+                    settled_on: today(),
+                },
+            )
+            .await
+    };
+
+    let (first, other) = tokio::join!(pay(), pay());
+
+    assert_eq!(usize::from(first.is_ok()) + usize::from(other.is_ok()), 1);
+    let marks = repositories
+        .commissions
+        .paid_marks(kit.company_id, &[broker.brokerage])
+        .await
+        .unwrap();
+    assert_eq!(marks.len(), 1);
+    assert_eq!((marks[0].commission_id, marks[0].amount), (newest, 5_000));
+    let april = CommissionFilter {
+        period: DatePeriod::new("2026-04-01".parse().ok(), None).unwrap(),
+        ..CommissionFilter::default()
+    };
+    let totals = repositories
+        .commissions
+        .list(
+            kit.company_id,
+            &april,
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap()
+        .totals;
+    assert_eq!((totals.settled, totals.open), (5_000, 0));
+}
+
+const BEFORE_NOT_CHARGED: &str = "20270120100000";
+const NOT_CHARGED_DOWN: &str =
+    include_str!("../../../migrations/20270130100000_add_commission_reversals_offset.down.sql");
+
+fn not_charged_offset(id: Uuid, company: Uuid) -> String {
+    format!(
+        "INSERT INTO finance.offsets
+           (id, company_id, amount, settled_on, created_at, purpose, reason, created_by)
+         VALUES ('{id}', '{company}', 9000, '2026-04-02', now(), 'not_charged',
+                 'Combinado com o dono.', gen_random_uuid());"
+    )
+}
+
+impl Broker {
+    fn reversal_with(&self, reason_code: &str, offset: Option<Uuid>) -> String {
+        let offset = offset.map_or("NULL".to_string(), |id| format!("'{id}'"));
+        format!(
+            "INSERT INTO finance.commission_reversals
+               (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_at,
+                offset_id)
+             VALUES (gen_random_uuid(), '{}', '{}', 5000, '{reason_code}', 'Não cobrado',
+                     '2026-04-02', now(), {offset});",
+            self.company, self.commission
+        )
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_of_a_not_charged_bill_names_its_offset_of_the_same_company(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let (own, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let company = Uuid::now_v7();
+
+    for (sql, with) in [
+        (
+            broker.reversal_with("not_charged", None),
+            "commission_reversals_offset_check",
+        ),
+        (
+            broker.reversal_with("sale_canceled", Some(own)),
+            "commission_reversals_offset_check",
+        ),
+        (
+            broker.reversal_with("anything", None),
+            "commission_reversals_reason_check",
+        ),
+        (
+            [
+                not_charged_offset(other, company),
+                broker.reversal_with("not_charged", Some(other)),
+                broker.mark(),
+            ]
+            .concat(),
+            "commission_reversals_offset_fkey",
+        ),
+    ] {
+        refused(&pool, sql, with).await;
+    }
+    assert!(rows(&pool, "commission_reversals").await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_not_charged_reason_keeps_the_reversals_there_were_and_holds_the_down(pool: PgPool) {
+    migrate(&pool).await;
+    revert_after(&pool, BEFORE_NOT_CHARGED).await;
+    let old = Broker::new(&pool, Uuid::now_v7()).await;
+    old.reverse(&pool).await;
+
+    reapply_after(&pool, BEFORE_NOT_CHARGED).await;
+
+    let kept: Vec<(String, Option<Uuid>)> =
+        sqlx::query_as("SELECT reason_code, offset_id FROM finance.commission_reversals")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, [("ticket_reversed".to_string(), None)]);
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let offset = Uuid::now_v7();
+    let written = [
+        broker.reversal_with("not_charged", Some(offset)),
+        broker.mark(),
+        not_charged_offset(offset, broker.company),
+    ]
+    .concat();
+    run(&pool, written).await.unwrap();
+
+    refused(
+        &pool,
+        NOT_CHARGED_DOWN.to_string(),
+        "would lose their reason",
+    )
+    .await;
+
+    assert_eq!(rows(&pool, "commission_reversals").await.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_not_charged_reason_goes_back_and_comes_again_while_unused(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    broker.reverse(&pool).await;
+
+    revert_after(&pool, BEFORE_NOT_CHARGED).await;
+    let refused_code = broker
+        .reversal(Uuid::now_v7(), broker.company)
+        .replace("ticket_reversed", "not_charged");
+    refused(&pool, refused_code, "commission_reversals_reason_check").await;
+    reapply_after(&pool, BEFORE_NOT_CHARGED).await;
+
+    assert_eq!(rows(&pool, "commission_reversals").await.len(), 1);
+}
+
+const BEFORE_FIXATION_RELEASED: &str = "20270306100000";
+const FIXATION_RELEASED_DOWN: &str = include_str!(
+    "../../../migrations/20270307100000_add_commission_reversals_fixation_released.down.sql"
+);
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_fixation_takes_back_the_percentage_commissions_of_its_loads(pool: PgPool) {
+    migrate(&pool).await;
+    let (kind, rate) = (ContractKind::Sale, CommissionRate::Percentage(10));
+    let repositories = Some(pg_repositories(&pool));
+    let scene = Scene::empty(repositories, kind, Pricing::ToBeFixed, rate).await;
+    scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+    let fixation = scene.fix().await;
+    assert_eq!(scene.owed().await, (5_000, 0));
+
+    scene.unfix(fixation).await;
+
+    assert_eq!(scene.owed().await, (0, 0));
+    let reversals: Vec<(String, i64)> =
+        sqlx::query_as("SELECT reason_code, amount FROM finance.commission_reversals")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(reversals, [("fixation_released".to_string(), 5_000)]);
+    refused(
+        &pool,
+        FIXATION_RELEASED_DOWN.to_string(),
+        "would lose their reason",
+    )
+    .await;
+
+    scene.fix().await;
+    assert_eq!(scene.owed().await, (5_000, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_reason_of_a_removed_fixation_goes_back_and_comes_again_while_unused(pool: PgPool) {
+    migrate(&pool).await;
+    let old = Broker::new(&pool, Uuid::now_v7()).await;
+    old.reverse(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+
+    revert_after(&pool, BEFORE_FIXATION_RELEASED).await;
+    refused(
+        &pool,
+        broker.reversal_with("fixation_released", None),
+        "commission_reversals_reason_check",
+    )
+    .await;
+    reapply_after(&pool, BEFORE_FIXATION_RELEASED).await;
+
+    run(
+        &pool,
+        [
+            broker.reversal_with("fixation_released", None),
+            broker.mark(),
+        ]
+        .concat(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows(&pool, "commission_reversals").await.len(), 2);
 }

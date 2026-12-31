@@ -15,6 +15,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/fields-and-plantings.md` | `Property`, `Field`, `Planting`, the area and its units, their usecases, routes, errors, and tables | working on propriedades, talhões, or plantios, or on area units |
+| `docs/machines.md` | `Machine`, its usecases, routes, errors, and table | working on the machine register |
 | `docs/applications.md` | `Application` and `ApplicationItem`, doses and bombas, the stock flow (asked, posted, rejected, resent, canceled), their usecases, routes, errors, and tables | working on applications or on what they take from the stock |
 | `docs/harvest-records.md` | `HarvestRecord` (a colheita), its usecases, routes, errors, and table | working on the colheita of a plantio |
 | `docs/costs-and-yield.md` | a plantio's costs (applications and `finance` expenses), productivity, cost per saca, the safra's comparison, and how each figure is computed | working on costs, productivity, or the comparison |
@@ -38,6 +39,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Plantio (o talhão numa safra) | `Planting` |
 | Área plantada | `planted_area_m2` |
 | Cultivar | `cultivar` |
+| Máquina (trator, colheitadeira...) | `Machine` |
 | Aplicação | `Application` |
 | Operação (plantio, adubação, pulverização, abastecimento) | `FieldOperation` |
 | Dose por hectare / por alqueire | `dose_per_area` with `dose_area_unit` |
@@ -56,7 +58,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 ## Quantities, areas, and money
 
 - Areas are whole square meters (`i64`, `BIGINT`): the business keeps them in hectares, and 1 ha = 10.000 m², 1 alqueire paulista = 24.200 m², 1 alqueire mineiro = 48.400 m², so every unit converts exactly. The API receives and returns square meters; converting from and to ha and alqueires is the frontend's job (`lib/units.ts`), shown with 2 decimals, rounded half up. Area inputs open in alqueire paulista (see Area in `docs/fields-and-plantings.md`).
-- Product quantities are in the product's smallest unit, as in `inventory` (grams, milliliters, units); grain weights in grams; money in cents. Sacas are 60 kg. A colheita's peso líquido is at most 100 t, and from 60 t it will need a confirmation (decided 2026-12-03, not built, #117; see `docs/harvest-records.md`).
+- Product quantities are in the product's smallest unit, as in `inventory` (grams, milliliters, units); grain weights in grams; money in cents. Sacas are 60 kg. A colheita's peso líquido is at most 100 t, and from 60 t the person saving it confirms it (see `docs/harvest-records.md`).
 - Every ratio is computed in `i128` and rounded half up (see `docs/costs-and-yield.md`).
 
 ## This module's permissions
@@ -70,21 +72,21 @@ field_harvest:create  field_harvest:read  field_harvest:update  field_harvest:de
 field_cost:read
 ```
 
-- `field:*` covers propriedades, talhões, and plantios.
+- `field:*` covers propriedades, talhões, plantios, and machines.
 - `field_application:create` covers `register` and `resend`; `field_application:delete` covers `cancel`.
 - `field_cost:read` covers a plantio's costs and the safra's comparison, which also show `finance`'s expenses.
 
 ## Routes
 
-The standard routes (`/properties`, `/fields`, `/plantings`, `/field-applications`, `/harvest-records`), plus `POST /field-applications/{id}/resend`, `POST /field-applications/{id}/cancel`, `GET /plantings/{id}/costs`, and `GET /farming/reports/harvest?harvest_id=`. Applications have no update, remove, or purge route.
+The standard routes (`/properties`, `/machines`, `/fields`, `/plantings`, `/field-applications`, `/harvest-records`), plus `POST /field-applications/{id}/resend`, `POST /field-applications/{id}/cancel`, `GET /plantings/{id}/costs`, and `GET /farming/reports/harvest?harvest_id=`. Applications have no update, remove, or purge route; machines only register, list, and update.
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; an update that changes nothing writes nothing.
-- Names, the cultivar, the ticket code, and notes are trimmed, and are `invalid` when they hold a control character or exceed 200 characters, the same technical guard as the other modules'.
+- Names, the cultivar, the ticket code, and notes are trimmed, and are `invalid` when they hold a control character, exceed 200 characters, or exceed 10,000 (notes).
 - Responses embed the names the screens show as flat fields: `property_name`, `field_name`, `harvest_name`, `crop`, `season` (`HarvestCatalog`), `product_name`, `product_category`, `product_subcategory`, `product_unit` (`ProductCatalog`), and `destination_name` (`PartnerDirectory`). A safra, product, or partner the other module no longer finds has its name `null`.
 
 ## Errors
 
-Each topic file lists its own codes. A property, field, planting, application, colheita, safra, product, or partner that doesn't exist in the company answers 404 `not_found`. Two requests at the same time can get the kernel's 409 `conflict` (versions and unique indexes).
+Each topic file lists its own codes. A property, machine, field, planting, application, colheita, safra, product, or partner that doesn't exist in the company answers 404 `not_found`. Two requests at the same time can get the kernel's 409 `conflict` (versions and unique indexes).
 
 ## Tables
 
@@ -92,4 +94,4 @@ All tables live in the `farming` schema (see Migrations in `backend/docs/databas
 
 ## Pending (do not implement until defined)
 
-Nothing for now. Later items are in the backlog (`docs/product/backlog.md`, at the repository root): adding one plantio to several talhões at once, the colheita read from the cerealista's tickets, one expense split among several talhões, and a share of the farm's general expenses in the cost per saca.
+Nothing for now. Later items are in the backlog (`docs/product/backlog.md`, at the repository root): adding one plantio to several talhões at once, one expense split among several talhões, and a share of the farm's general expenses in the cost per saca.

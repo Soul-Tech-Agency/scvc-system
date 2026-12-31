@@ -21,25 +21,55 @@ import {
   registerViaApi,
   type Person,
 } from "./support/real-backend";
+import { dayInBrasilia, monthsAgo } from "./support/real-backend-world";
 
 // QA [Integration & E2E], #74 (ADR 0015 + Errata 1-3): PJ employees and the fixed salary launched
 // ahead as payables, against a real backend (staff + finance + app wiring) and a production build.
-// Dates assume the run happens on 2026-11-05 (Brasília): the current due month is 11/2026.
+// Every date is relative to today in Brasília: M is the current month, month(-1) the one before.
 test.skip(
   !BACKEND_LOG,
   "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.",
 );
 
-// The expected dates are those of due month 11/2026 (5th business day 07/11, Finados 02/11 and
-// Sunday 01/11 skipped). Rerun or re-date the spec in another month.
-const BRASILIA_TODAY = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "America/Sao_Paulo",
-}).format(new Date());
-test.skip(
-  !BRASILIA_TODAY.startsWith("2026-11-"),
-  `Dated for 11/2026; Brasília today is ${BRASILIA_TODAY}.`,
-);
-const BEFORE_FIRST_DUE = BRASILIA_TODAY <= "2026-11-07";
+const TODAY = dayInBrasilia();
+const month = (offset: number) => monthsAgo(-offset);
+const M = month(0);
+const br = (date: string) => date.split("-").reverse().join("/");
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const addDays = (date: string, days: number) => iso(new Date(Date.parse(date) + days * 86_400_000));
+const lastDayOf = (offset: number) => addDays(`${month(offset + 1)}-01`, -1);
+
+function goodFriday(year: number): string {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+  return addDays(iso(new Date(Date.UTC(year, Math.floor(n / 31) - 1, (n % 31) + 1))), -2);
+}
+
+// Monday to Saturday without national holidays, as the backend counts the salary's due day.
+function fifthBusinessDay(yearMonth: string): string {
+  const year = Number(yearMonth.slice(0, 4));
+  const holidays = new Set([
+    ...["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"].map((each) => `${year}-${each}`),
+    goodFriday(year),
+  ]);
+  let day = `${yearMonth}-01`;
+  for (let count = 0; ; day = addDays(day, 1)) {
+    if (new Date(day).getUTCDay() !== 0 && !holidays.has(day) && ++count === 5) return day;
+  }
+}
+
+const due = (offset: number) => fifthBusinessDay(month(offset));
+// Past this month's due day, the form asks whether the month before was already paid.
+const LATE = due(0) < TODAY;
+const RANGE = `from_month=${month(-3)}&to_month=${month(4)}`;
+
+async function answerUnpaid(page: Page, asked: boolean): Promise<void> {
+  if (asked) await page.getByRole("radio", { name: /^Ainda não foi pago/ }).check();
+}
 const PSQL = process.env.E2E_PSQL;
 
 const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3190";
@@ -116,7 +146,7 @@ async function ownerWorld(page: Page, label: string): Promise<World> {
     name: "Caixa QA",
     kind: "cash",
     opening_balance: 0,
-    opening_on: "2026-01-01",
+    opening_on: `${month(-6)}-01`,
   });
   expect(account.status, JSON.stringify(account.body)).toBe(201);
   return {
@@ -153,9 +183,10 @@ async function hireViaApi(
     partner_id: partnerId,
     kind: "registered",
     job_title: "Operador",
-    admitted_on: "2026-09-01",
+    admitted_on: `${month(-2)}-01`,
     salary: 300_000,
     salary_category_id: w.categoryId,
+    previous_month_paid: false,
     ...extra,
   });
   expect(hired.status, JSON.stringify(hired.body)).toBe(201);
@@ -219,7 +250,7 @@ async function settle(w: World, titleId: string): Promise<void> {
     amount: title.body.data.installments[0].amount,
     interest: 0,
     discount: 0,
-    settled_on: "2026-11-05",
+    settled_on: TODAY,
   });
   expect(settled.status, JSON.stringify(settled.body)).toBe(201);
 }
@@ -287,13 +318,14 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
   await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByRole("radio", { name: /Registrado/ }).click();
   await page.getByLabel("Função").fill("Operadora de secador");
-  await page.getByLabel("Admissão").fill("01/09/2026");
+  await page.getByLabel("Admissão").fill(br(`${month(-2)}-01`));
   await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByLabel("Salário mensal").fill("3000,00");
   await page.getByRole("combobox", { name: /Categoria do salário/ }).click();
   await page.getByRole("option", { name: "Salários QA" }).click();
+  await answerUnpaid(page, LATE);
   await expect(
-    page.getByText("Vencimentos: 07/11/2026 e 05/12/2026."),
+    page.getByText(`Vencimentos: ${br(due(0))} e ${br(due(1))}.`),
   ).toBeVisible();
   await page.getByRole("button", { name: "Cadastrar funcionário" }).click();
   await page.waitForURL(/\/funcionarios\/[0-9a-f-]{36}$/, { timeout: 20_000 });
@@ -311,18 +343,18 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     salary: 300_000,
     salary_due_rule: "fifth_business_day",
     salary_category_id: w.categoryId,
-    salary_starts_month: "2026-11",
+    salary_starts_month: M,
     pay_day: null,
   });
   const partnerId = employee.body.data.partner_id as string;
 
-  // API: two launches, due on the 5th business day (Mon-Sat, minus Finados 02/11), reference = previous month
+  // API: two launches, due on the 5th business day (Mon-Sat, without national holidays), reference = previous month
   const rows = await settledLaunches(w, employeeId, ["launched", "launched"]);
   expect(
     rows.map((r) => [r.due_month, r.reference_month, r.due_on, r.amount]),
   ).toEqual([
-    ["2026-11", "2026-10", "2026-11-07", 300_000],
-    ["2026-12", "2026-11", "2026-12-05", 300_000],
+    [M, month(-1), due(0), 300_000],
+    [month(1), M, due(1), 300_000],
   ]);
   expect(
     rows.every(
@@ -344,13 +376,13 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
   });
   await expect(table.getByRole("row")).toHaveCount(3);
   await expect(
-    table.getByRole("row", { name: /10\/2026.*07\/11\/2026/ }),
+    table.getByRole("row", { name: new RegExp(`${br(month(-1))}.*${br(due(0))}`) }),
   ).toBeVisible({ timeout: 30_000 });
   await expect(
-    table.getByRole("row", { name: /11\/2026.*05\/12\/2026/ }),
+    table.getByRole("row", { name: new RegExp(`${br(M)}.*${br(due(1))}`) }),
   ).toBeVisible({ timeout: 30_000 });
-  // 07/11 is not yet overdue up to 07/11 (Brasília): both rows open
-  if (BEFORE_FIRST_DUE)
+  // The first month is not overdue up to its due day: both rows open
+  if (!LATE)
     await expect(table.getByText("Em aberto")).toHaveCount(2);
 
   // finance: two payables for the employee, with the payee kept (#73), in the category
@@ -358,13 +390,12 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
   expect(
     payables.map((t) => [t.description, t.category_id, t.partner_id]).sort(),
   ).toEqual([
-    ["Salário 10/2026", w.categoryId, partnerId],
-    ["Salário 11/2026", w.categoryId, partnerId],
+    ...[`Salário ${br(month(-1))}`, `Salário ${br(M)}`].sort().map((name) => [name, w.categoryId, partnerId]),
   ]);
   await page.goto("/financeiro/contas-a-pagar");
   await waitForHydration(page);
-  await expect(page.getByText("Salário 10/2026").first()).toBeVisible();
-  await expect(page.getByText("Salário 11/2026").first()).toBeVisible();
+  await expect(page.getByText(`Salário ${br(month(-1))}`).first()).toBeVisible();
+  await expect(page.getByText(`Salário ${br(M)}`).first()).toBeVisible();
 
   // a manual payment, so the Origem filter has something to leave out
   const manual = await call(
@@ -375,10 +406,10 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     {
       employee_id: partnerId,
       kind: "advance",
-      reference_month: "2026-11",
+      reference_month: M,
       amount: 5_000,
       category_id: w.categoryId,
-      due_on: "2026-11-20",
+      due_on: TODAY,
     },
   );
   expect(manual.status, JSON.stringify(manual.body)).toBe(201);
@@ -386,32 +417,32 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     w.request,
     "get",
     w.companyId,
-    "/employee-payments?origin=scheduled_salary&from_month=2026-01&to_month=2026-12",
+    `/employee-payments?origin=scheduled_salary&${RANGE}`,
   );
   expect(auto.status).toBe(200);
   expect(
     (auto.body.data as any[]).map((p) => [p.reference_month, p.origin]).sort(),
   ).toEqual([
-    ["2026-10", "scheduled_salary"],
-    ["2026-11", "scheduled_salary"],
+    [month(-1), "scheduled_salary"],
+    [M, "scheduled_salary"],
   ]);
   const manualOnly = await call(
     w.request,
     "get",
     w.companyId,
-    "/employee-payments?origin=manual&from_month=2026-01&to_month=2026-12",
+    `/employee-payments?origin=manual&${RANGE}`,
   );
   expect((manualOnly.body.data as any[]).map((p) => p.origin)).toEqual([
     "manual",
   ]);
 
   await page.goto(
-    "/financeiro/pagamentos-a-funcionarios?mes_de=2026-10&mes_ate=2026-11",
+    `/financeiro/pagamentos-a-funcionarios?mes_de=${month(-1)}&mes_ate=${M}`,
   );
   await waitForHydration(page);
   await expect(page.getByText("Lançado automaticamente").first()).toBeVisible();
   await page.goto(
-    "/financeiro/pagamentos-a-funcionarios?mes_de=2026-10&mes_ate=2026-11&origem=scheduled_salary",
+    `/financeiro/pagamentos-a-funcionarios?mes_de=${month(-1)}&mes_ate=${M}&origem=scheduled_salary`,
   );
   await waitForHydration(page);
   await expect(
@@ -426,7 +457,7 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     page.getByRole("table").getByRole("row", { name: /Adiantamento/ }),
   ).toHaveCount(0);
   await page.goto(
-    "/financeiro/pagamentos-a-funcionarios?mes_de=2026-10&mes_ate=2026-11&origem=manual",
+    `/financeiro/pagamentos-a-funcionarios?mes_de=${month(-1)}&mes_ate=${M}&origem=manual`,
   );
   await waitForHydration(page);
   await expect(
@@ -447,7 +478,7 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
       .getByRole("row", { name: /Lançado automaticamente/ }),
   ).toHaveCount(2);
 
-  // J3: settle October's salary (due 07/11) in finance; staff shows it paid
+  // J3: settle last month's salary (due this month) in finance; staff shows it paid
   const october = rows[0];
   await settle(w, october.title_id);
   await expect
@@ -455,19 +486,19 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     .toBe("settled");
   await page.goto(`/funcionarios/${employeeId}`);
   await waitForHydration(page);
-  await expect(table.getByRole("row", { name: /10\/2026.*Paga/ })).toBeVisible({
+  await expect(table.getByRole("row", { name: new RegExp(`${br(month(-1))}.*Paga`) })).toBeVisible({
     timeout: 30_000,
   });
 
   await settledLaunches(w, employeeId, ["launched", "launched", "launched"]);
 
-  // terminate on 31/10: last due month is 11/2026 (pays October, U-2); December's (November's salary) is canceled
+  // terminate at the end of last month: the last due month is this one (U-2); later months are canceled
   const terminated = await call(
     w.request,
     "post",
     w.companyId,
     `/employees/${employeeId}/terminate`,
-    { terminated_on: "2026-10-31" },
+    { terminated_on: lastDayOf(-1) },
   );
   expect(terminated.status, JSON.stringify(terminated.body)).toBe(200);
   const after = await settledLaunches(w, employeeId, [
@@ -480,28 +511,28 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
   expect(after[2].payment_status).toBe("canceled");
   const open = await payablesOf(w, partnerId);
   expect(open.map((t) => t.description).sort()).toEqual([
-    "Adiantamento 11/2026",
-    "Salário 10/2026",
+    `Adiantamento ${br(M)}`,
+    `Salário ${br(month(-1))}`,
   ]);
   const payments = await call(
     w.request,
     "get",
     w.companyId,
-    `/employee-payments?origin=scheduled_salary&status=canceled&from_month=2026-01&to_month=2026-12`,
+    `/employee-payments?origin=scheduled_salary&status=canceled&${RANGE}`,
   );
   expect(
     (payments.body.data as any[]).map((p) => p.reference_month).sort(),
-  ).toEqual(["2026-11", "2026-12"]);
+  ).toEqual([M, month(1)]);
   await page.reload();
   await waitForHydration(page);
   await expect(
-    table.getByRole("row", { name: /11\/2026.*Cancelada/ }),
+    table.getByRole("row", { name: new RegExp(`${br(M)}.*Cancelada`) }),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(table.getByRole("row", { name: /10\/2026.*Paga/ })).toBeVisible({
+  await expect(table.getByRole("row", { name: new RegExp(`${br(month(-1))}.*Paga`) })).toBeVisible({
     timeout: 30_000,
   });
   await expect(
-    page.getByText(/Desligado em 31\/10\/2026: nenhum mês novo é lançado/),
+    page.getByText(`Desligado em ${br(lastDayOf(-1))}: nenhum mês novo é lançado`),
   ).toBeVisible();
 });
 
@@ -519,7 +550,7 @@ test("J3b: a settled later month is kept when the termination would cancel it", 
     "post",
     w.companyId,
     `/employees/${employeeId}/terminate`,
-    { terminated_on: "2026-10-31" },
+    { terminated_on: lastDayOf(-1) },
   );
   expect(terminated.status, JSON.stringify(terminated.body)).toBe(200);
   const after = await settledLaunches(w, employeeId, [
@@ -530,7 +561,7 @@ test("J3b: a settled later month is kept when the termination would cancel it", 
   expect(after[1].title_status).toBe("settled");
   expect(
     (await payablesOf(w, partnerId)).map((t) => t.description).sort(),
-  ).toEqual(["Salário 10/2026", "Salário 11/2026"]);
+  ).toEqual([`Salário ${br(month(-1))}`, `Salário ${br(M)}`].sort());
 });
 
 test("J3c: undoing the termination launches the withdrawn month again (new ledger row, new payable)", async ({
@@ -545,7 +576,7 @@ test("J3c: undoing the termination launches the withdrawn month again (new ledge
     "post",
     w.companyId,
     `/employees/${employeeId}/terminate`,
-    { terminated_on: "2026-10-31" },
+    { terminated_on: lastDayOf(-1) },
   );
   expect(terminated.status, JSON.stringify(terminated.body)).toBe(200);
   await settledLaunches(w, employeeId, ["launched", "canceled"]);
@@ -574,14 +605,14 @@ test("J3c: undoing the termination launches the withdrawn month again (new ledge
           .sort(),
       { timeout: 30_000 },
     )
-    .toEqual(["2026-11:launched", "2026-12:canceled", "2026-12:launched"]);
+    .toEqual([`${M}:launched`, `${month(1)}:canceled`, `${month(1)}:launched`]);
   await expect
     .poll(
       async () =>
         (await payablesOf(w, partnerId)).map((t) => t.description).sort(),
       { timeout: 30_000 },
     )
-    .toEqual(["Salário 10/2026", "Salário 11/2026"]);
+    .toEqual([`Salário ${br(month(-1))}`, `Salário ${br(M)}`].sort());
 });
 
 test("J2: PJ with pay day 10 is due on the 10th (UI + API), mobile 360 employee page", async ({
@@ -597,16 +628,17 @@ test("J2: PJ with pay day 10 is due on the 10th (UI + API), mobile 360 employee 
   await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByRole("radio", { name: /PJ/ }).click();
   await page.getByLabel("Função").fill("Manutenção");
-  await page.getByLabel("Admissão").fill("01/08/2026");
+  await page.getByLabel("Admissão").fill(br(`${month(-3)}-01`));
   await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByLabel("Salário mensal").fill("4000,00");
   await page.getByRole("combobox", { name: /Dia do pagamento/ }).click();
   await page.getByRole("option", { name: "10", exact: true }).click();
   await page.getByRole("combobox", { name: /Categoria do salário/ }).click();
   await page.getByRole("option", { name: "Salários QA" }).click();
-  await expect(
-    page.getByText("Vencimentos: 10/11/2026 e 10/12/2026."),
-  ).toBeVisible();
+  const first = `${M}-10`;
+  const second = `${month(1)}-10`;
+  await answerUnpaid(page, first < TODAY);
+  await expect(page.getByText(`Vencimentos: ${br(first)} e ${br(second)}.`)).toBeVisible();
   await page.getByRole("button", { name: "Cadastrar funcionário" }).click();
   await page.waitForURL(/\/funcionarios\/[0-9a-f-]{36}$/, { timeout: 20_000 });
   const employeeId = page.url().split("/").at(-1) ?? "";
@@ -624,13 +656,13 @@ test("J2: PJ with pay day 10 is due on the 10th (UI + API), mobile 360 employee 
   });
   const rows = await settledLaunches(w, employeeId, ["launched", "launched"]);
   expect(rows.map((r) => [r.reference_month, r.due_on])).toEqual([
-    ["2026-10", "2026-11-10"],
-    ["2026-11", "2026-12-10"],
+    [month(-1), first],
+    [M, second],
   ]);
   const titles = await payablesOf(w, employee.body.data.partner_id);
   expect(
     titles.map((t) => t.installments?.[0]?.due_on ?? t.next_due_on).sort(),
-  ).toEqual(["2026-11-10", "2026-12-10"]);
+  ).toEqual([first, second]);
 
   // 360 px: the list version of "Salário lançado", no horizontal scroll
   await page.setViewportSize({ width: 360, height: 800 });
@@ -640,8 +672,8 @@ test("J2: PJ with pay day 10 is due on the 10th (UI + API), mobile 360 employee 
     name: "Salário lançado de Marcos Consultoria",
   });
   await expect(list.getByRole("listitem")).toHaveCount(2);
-  await expect(list.getByText("Vence em 10/11/2026")).toBeVisible();
-  await expect(list.getByText("Vence em 10/12/2026")).toBeVisible();
+  await expect(list.getByText(`Vence em ${br(first)}`)).toBeVisible();
+  await expect(list.getByText(`Vence em ${br(second)}`)).toBeVisible();
   await expect(page.getByText("vence no dia 10 de cada mês")).toBeVisible();
   const overflow = await page.evaluate(
     () =>
@@ -686,11 +718,11 @@ test("J4: purge refused before remove with the exact message; remove cancels unp
     w.request,
     "get",
     w.companyId,
-    `/employee-payments?origin=scheduled_salary&status=canceled&from_month=2026-01&to_month=2026-12`,
+    `/employee-payments?origin=scheduled_salary&status=canceled&${RANGE}`,
   );
   expect(
     (canceled.body.data as any[]).map((p) => p.reference_month).sort(),
-  ).toEqual(["2026-10", "2026-11"]);
+  ).toEqual([month(-1), M]);
 
   let purged: Api = { status: 0, body: null };
   await expect
@@ -712,7 +744,7 @@ test("J4: purge refused before remove with the exact message; remove cancels unp
     w.request,
     "get",
     w.companyId,
-    `/employee-payments?origin=scheduled_salary&status=canceled&from_month=2026-01&to_month=2026-12`,
+    `/employee-payments?origin=scheduled_salary&status=canceled&${RANGE}`,
   );
   expect(history.body.data).toHaveLength(2);
 });
@@ -751,7 +783,7 @@ test("J5: permissions — Diarista only without employee_payment:read; read-only
     partner_id: partnerM1,
     kind: "registered",
     job_title: "x",
-    admitted_on: "2026-09-01",
+    admitted_on: `${month(-2)}-01`,
     salary: 100_000,
     salary_category_id: w.categoryId,
   });
@@ -760,14 +792,14 @@ test("J5: permissions — Diarista only without employee_payment:read; read-only
     partner_id: partnerM1,
     kind: "registered",
     job_title: "x",
-    admitted_on: "2026-09-01",
+    admitted_on: `${month(-2)}-01`,
   });
   expect(noSalary.status, JSON.stringify(noSalary.body)).toBe(403);
   const diarista = await call(m1req, "post", w.companyId, "/employees", {
     partner_id: partnerM1,
     kind: "day_laborer",
     job_title: "Colheita",
-    admitted_on: "2026-09-01",
+    admitted_on: `${month(-2)}-01`,
   });
   expect(diarista.status, JSON.stringify(diarista.body)).toBe(201);
   const hidden = await call(
@@ -865,13 +897,13 @@ test("J5: permissions — Diarista only without employee_payment:read; read-only
     w.companyId,
     `/employees/${employeeId}`,
     {
-      admitted_on: "2026-11-02",
+      admitted_on: `${M}-01`,
       version: current.body.data.version,
     },
   );
   expect(moved.status, JSON.stringify(moved.body)).toBe(422);
   expect(JSON.stringify(moved.body)).toContain(
-    "O salário de 10/2026 já está nos lançamentos deste funcionário. A admissão pode ir até 31/10/2026.",
+    `O salário de ${br(month(-1))} já está nos lançamentos deste funcionário. A admissão pode ir até ${br(lastDayOf(-1))}.`,
   );
   // and M2 (no :create) may not move the admission of a salaried employee at all
   const m2move = await call(
@@ -880,7 +912,7 @@ test("J5: permissions — Diarista only without employee_payment:read; read-only
     w.companyId,
     `/employees/${employeeId}`,
     {
-      admitted_on: "2026-09-15",
+      admitted_on: `${month(-2)}-15`,
       version: current.body.data.version,
     },
   );
@@ -888,11 +920,11 @@ test("J5: permissions — Diarista only without employee_payment:read; read-only
   // the UI shows the 422 message
   await m3.goto(`/funcionarios/${employeeId}/editar`);
   await waitForHydration(m3);
-  await m3.getByLabel("Admissão").fill("02/11/2026");
+  await m3.getByLabel("Admissão").fill(br(`${M}-01`));
   await m3.getByRole("button", { name: "Salvar" }).click();
   await expect(
     m3.getByText(
-      "O salário de 10/2026 já está nos lançamentos deste funcionário. A admissão pode ir até 31/10/2026.",
+      `O salário de ${br(month(-1))} já está nos lançamentos deste funcionário. A admissão pode ir até ${br(lastDayOf(-1))}.`,
     ),
   ).toBeVisible();
   for (const p of [m1, m2, m3]) await p.context().close();
@@ -923,7 +955,7 @@ async function manualSalary(
       reference_month: referenceMonth,
       amount: 300_000,
       category_id: w.categoryId,
-      due_on: "2026-11-05",
+      due_on: TODAY,
     },
   );
   expect(paid.status, JSON.stringify(paid.body)).toBe(201);
@@ -940,7 +972,7 @@ async function preFeatureRegistrado(
     partner_id: partnerId,
     kind: "day_laborer",
     job_title: "Operador",
-    admitted_on: "2026-08-03",
+    admitted_on: `${month(-3)}-03`,
   });
   expect(hired.status, JSON.stringify(hired.body)).toBe(201);
   const employeeId = hired.body.data.id as string;
@@ -955,7 +987,8 @@ async function preFeatureRegistrado(
 async function setSalaryInTheUi(
   page: Page,
   employeeId: string,
-  expectedPreview?: string,
+  expectedPreview: string,
+  asked = false,
 ): Promise<void> {
   await page.goto(`/funcionarios/${employeeId}/editar`);
   await waitForHydration(page);
@@ -963,10 +996,10 @@ async function setSalaryInTheUi(
   await page.getByRole("combobox", { name: /Categoria do salário/ }).click();
   await page.getByRole("option", { name: "Salários QA" }).click();
   // delta 5: the edit page previews the first set too, with the month already paid by hand (E4-1)
-  if (expectedPreview)
-    await expect(page.getByText(/^Vencimentos: /)).toHaveText(expectedPreview, {
-      timeout: 20_000,
-    });
+  await answerUnpaid(page, asked);
+  await expect(page.getByText(/^Vencimentos: /)).toHaveText(expectedPreview, {
+    timeout: 20_000,
+  });
   await page.getByRole("button", { name: "Salvar" }).click();
   await page.waitForURL(new RegExp(`/funcionarios/${employeeId}$`), {
     timeout: 20_000,
@@ -978,7 +1011,7 @@ async function autoPayments(w: World, partnerId: string): Promise<string[]> {
     w.request,
     "get",
     w.companyId,
-    `/employee-payments?employee_id=${partnerId}&origin=scheduled_salary&from_month=2026-01&to_month=2026-12`,
+    `/employee-payments?employee_id=${partnerId}&origin=scheduled_salary&${RANGE}`,
   );
   expect(list.status).toBe(200);
   return (list.body.data as any[])
@@ -992,7 +1025,7 @@ test.describe("1a: first salary on an employee already working", () => {
     "Needs E2E_PSQL (the backend database URL) to make a pre-feature Registrado.",
   );
 
-  test("existing employee whose October salary was paid by hand: no 07/11 payable, launches start with 05/12 (and 07/01)", async ({
+  test("existing employee whose last month was paid by hand: nothing due this month, launches start with the next one", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -1001,49 +1034,49 @@ test.describe("1a: first salary on an employee already working", () => {
       w,
       "Igor Pago à Mão",
     );
-    await manualSalary(w, partnerId, "2026-10");
+    await manualSalary(w, partnerId, month(-1));
     const preview = await call(
       w.request,
       "get",
       w.companyId,
-      `/employees/salary-preview?kind=registered&admitted_on=2026-08-03&employee_id=${employeeId}`,
+      `/employees/salary-preview?kind=registered&admitted_on=${month(-3)}-03&employee_id=${employeeId}&previous_month_paid=false`,
     );
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    expect(preview.body.data.paid_reference_month).toBe("2026-10");
-    // starts next month and still keeps two open launches (Q1): 05/12/2026 and 07/01/2027 (01/01 holiday)
+    expect(preview.body.data.paid_reference_month).toBe(month(-1));
+    // starts next month and still keeps two open launches (Q1)
     expect((preview.body.data.months as any[]).map((m) => m.due_on)).toEqual([
-      "2026-12-05",
-      "2027-01-07",
+      due(1),
+      due(2),
     ]);
 
     await setSalaryInTheUi(
       page,
       employeeId,
-      "Vencimentos: 05/12/2026 e 07/01/2027. O salário de 10/2026 já foi pago manualmente. Os lançamentos começam pelo de 11/2026.",
+      `Vencimentos: ${br(due(1))} e ${br(due(2))}. O salário de ${br(month(-1))} já foi pago manualmente. Os lançamentos começam pelo de ${br(M)}.`,
     );
     const rows = await settledLaunches(w, employeeId, ["launched", "launched"]);
     expect(rows.map((r) => [r.due_month, r.reference_month, r.due_on])).toEqual(
       [
-        ["2026-12", "2026-11", "2026-12-05"],
-        ["2027-01", "2026-12", "2027-01-07"],
+        [month(1), M, due(1)],
+        [month(2), month(1), due(2)],
       ],
     );
     expect(
       (await call(w.request, "get", w.companyId, `/employees/${employeeId}`))
         .body.data.salary_starts_month,
-    ).toBe("2026-12");
+    ).toBe(month(1));
     expect(await autoPayments(w, partnerId)).toEqual([
-      "2026-11@2026-12-05",
-      "2026-12@2027-01-07",
+      `${M}@${due(1)}`,
+      `${month(1)}@${due(2)}`,
     ]);
     const dues = (await payablesOf(w, partnerId)).map(
       (t) => t.installments?.[0]?.due_on ?? t.next_due_on,
     );
-    expect(dues).not.toContain("2026-11-07");
-    // the daily job (restart) does not backfill 11/2026 either: checked in the report (J6 rerun)
+    expect(dues).not.toContain(due(0));
+    // the daily job (restart) does not backfill this month either: checked in the report (J6 rerun)
   });
 
-  test("existing employee without that payment: the 07/11 payable (October) is launched with 05/12", async ({
+  test("existing employee without that payment: this month's payable is launched with the next one", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -1061,14 +1094,14 @@ test.describe("1a: first salary on an employee already working", () => {
       {
         employee_id: partnerId,
         kind: "advance",
-        reference_month: "2026-10",
+        reference_month: month(-1),
         amount: 5_000,
         category_id: w.categoryId,
-        due_on: "2026-10-20",
+        due_on: `${month(-1)}-20`,
       },
     );
     expect(advance.status, JSON.stringify(advance.body)).toBe(201);
-    const canceledId = await manualSalary(w, partnerId, "2026-10");
+    const canceledId = await manualSalary(w, partnerId, month(-1));
     const canceled = await call(
       w.request,
       "post",
@@ -1080,38 +1113,39 @@ test.describe("1a: first salary on an employee already working", () => {
       w.request,
       "get",
       w.companyId,
-      `/employees/salary-preview?kind=registered&admitted_on=2026-08-03&employee_id=${employeeId}`,
+      `/employees/salary-preview?kind=registered&admitted_on=${month(-3)}-03&employee_id=${employeeId}&previous_month_paid=false`,
     );
     expect(preview.body.data.paid_reference_month).toBeNull();
     expect((preview.body.data.months as any[]).map((m) => m.due_on)).toEqual([
-      "2026-11-07",
-      "2026-12-05",
+      due(0),
+      due(1),
     ]);
 
     await setSalaryInTheUi(
       page,
       employeeId,
-      "Vencimentos: 07/11/2026 e 05/12/2026.",
+      `Vencimentos: ${br(due(0))} e ${br(due(1))}.`,
+      LATE,
     );
     const rows = await settledLaunches(w, employeeId, ["launched", "launched"]);
     expect(rows.map((r) => [r.reference_month, r.due_on])).toEqual([
-      ["2026-10", "2026-11-07"],
-      ["2026-11", "2026-12-05"],
+      [month(-1), due(0)],
+      [M, due(1)],
     ]);
     expect(await autoPayments(w, partnerId)).toEqual([
-      "2026-10@2026-11-07",
-      "2026-11@2026-12-05",
+      `${month(-1)}@${due(0)}`,
+      `${M}@${due(1)}`,
     ]);
   });
 
-  test("register form for a person whose October salary was paid by hand: launches start with 05/12 (and 07/01) and the form says so", async ({
+  test("register form for a person whose last month was paid by hand: launches start next month and the form says so", async ({
     page,
   }) => {
     test.setTimeout(120_000);
     const w = await ownerWorld(page, "salary-1a-form");
     const cpf = randomCpf();
     const partnerId = await employeePartner(w, "Kátia Já Paga", cpf);
-    await manualSalary(w, partnerId, "2026-10");
+    await manualSalary(w, partnerId, month(-1));
     await page.goto("/funcionarios/novo");
     await waitForHydration(page);
     await page.getByLabel("CPF ou CNPJ").fill(cpf);
@@ -1119,14 +1153,14 @@ test.describe("1a: first salary on an employee already working", () => {
     await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("radio", { name: /Registrado/ }).click();
     await page.getByLabel("Função").fill("Operadora");
-    await page.getByLabel("Admissão").fill("01/09/2026");
+    await page.getByLabel("Admissão").fill(br(`${month(-2)}-01`));
     await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByLabel("Salário mensal").fill("3000,00");
     await page.getByRole("combobox", { name: /Categoria do salário/ }).click();
     await page.getByRole("option", { name: "Salários QA" }).click();
     // ADR 0015 E4-1 (delta 5): the register form passes partner_id and says the month was paid by hand
     await expect(page.getByText(/^Vencimentos: /)).toHaveText(
-      "Vencimentos: 05/12/2026 e 07/01/2027. O salário de 10/2026 já foi pago manualmente. Os lançamentos começam pelo de 11/2026.",
+      `Vencimentos: ${br(due(1))} e ${br(due(2))}. O salário de ${br(month(-1))} já foi pago manualmente. Os lançamentos começam pelo de ${br(M)}.`,
       { timeout: 20_000 },
     );
     await page.getByRole("button", { name: "Cadastrar funcionário" }).click();
@@ -1136,8 +1170,8 @@ test.describe("1a: first salary on an employee already working", () => {
     const employeeId = page.url().split("/").at(-1) ?? "";
     await settledLaunches(w, employeeId, ["launched", "launched"]);
     expect(await autoPayments(w, partnerId)).toEqual([
-      "2026-11@2026-12-05",
-      "2026-12@2027-01-07",
+      `${M}@${due(1)}`,
+      `${month(1)}@${due(2)}`,
     ]);
   });
 });
@@ -1175,7 +1209,7 @@ test("salary_permission: losing employee_payment:read mid-form shows the salary 
       partner_id: partner,
       kind: "registered",
       job_title: "x",
-      admitted_on: "2026-09-01",
+      admitted_on: `${month(-2)}-01`,
       salary: 100_000,
       salary_category_id: w.categoryId,
     },
@@ -1200,7 +1234,7 @@ test("salary_permission: losing employee_payment:read mid-form shows the salary 
       partner_id: partner,
       kind: "day_laborer",
       job_title: "x",
-      admitted_on: "2026-09-01",
+      admitted_on: `${month(-2)}-01`,
     },
   );
   expect(plain.status).toBe(403);
@@ -1218,11 +1252,12 @@ test("salary_permission: losing employee_payment:read mid-form shows the salary 
     await m.getByRole("button", { name: "Continuar" }).click();
     await m.getByRole("radio", { name: /Registrado/ }).click();
     await m.getByLabel("Função").fill("Operador");
-    await m.getByLabel("Admissão").fill("01/09/2026");
+    await m.getByLabel("Admissão").fill(br(`${month(-2)}-01`));
     await m.getByRole("button", { name: "Continuar" }).click();
     await m.getByLabel("Salário mensal").fill("2000,00");
     await m.getByRole("combobox", { name: /Categoria do salário/ }).click();
     await m.getByRole("option", { name: "Salários QA" }).click();
+    await expect(m.getByText(/^Vencimentos: /)).toBeVisible({ timeout: 20_000 });
   };
   await fillRegistrado("Mauro Perdeu Acesso");
   const revoked = await call(

@@ -40,6 +40,11 @@ export function useCanAny(permissions: string | readonly string[]): boolean {
   return anyOf.some((permission) => hasPermission(membership, permission));
 }
 
+export function useCanAll(permissions: readonly string[]): boolean {
+  const membership = useActiveCompany()?.membership;
+  return permissions.every((permission) => hasPermission(membership, permission));
+}
+
 export function useIsOwner(): boolean {
   return useActiveCompany()?.membership.role === "owner";
 }

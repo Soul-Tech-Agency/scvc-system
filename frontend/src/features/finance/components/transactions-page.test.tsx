@@ -14,6 +14,7 @@ import {
   ACCOUNT_ID,
   CARD_ID,
   CASH_ID,
+  CONTRACT_ID,
   CREDIT_CARD_ID,
   PLANTING_ID,
   aCard,
@@ -26,6 +27,7 @@ import {
 } from "../test/factories";
 import {
   farmCompany,
+  giveReason,
   lastQuery,
   renderPage,
   serveAccounts,
@@ -208,7 +210,7 @@ describe("TransactionsPage", () => {
       membership: restrictedTo("transaction:read", "category:read"),
     });
     await screen.findByRole("table");
-    expect(screen.getByText("Você não tem permissão para ver as contas.")).toBeInTheDocument();
+    expect(screen.getByText("Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Categoria: Todas" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Novo lançamento" })).not.toBeInTheDocument();
   });
@@ -269,16 +271,24 @@ describe("TransactionsPage", () => {
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver a conta",
-      "EditarVem de uma baixa: edite a baixa na conta.",
+      "EditarVem de uma baixa: peça a quem pode corrigir a baixa.",
     ]);
     expect(within(menu).getByRole("menuitem", { name: /Editar/ })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("offers Editar a baixa only with settlement:update (finance-entry-correction S2, AC-22)", async () => {
+  it("says which lançamento is money kept as the customer's credit", async () => {
+    setup([{ ...settlement, direction: "in", customer_credit: true }]);
+    renderPage(<TransactionsPage />);
+    const [link] = await screen.findAllByRole("link", { name: "Baixa de conta a receber" });
+    expect(link?.parentElement).toHaveTextContent("Baixa de conta a receber · ficou como crédito do cliente");
+  });
+
+  it.each([
+    ["pays", restrictedTo("transaction:read", "title:read", "account:read", "settlement:update", "settlement:delete")],
+    ["sees the accounts", restrictedTo("transaction:read", "title:read", "settlement:create", "settlement:delete")],
+  ])("offers Corrigir a baixa only to who also %s", async (_, membership) => {
     setup([settlement]);
-    renderPage(<TransactionsPage />, {
-      membership: restrictedTo("transaction:read", "title:read", "account:read", "settlement:create", "settlement:delete"),
-    });
+    renderPage(<TransactionsPage />, { membership });
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver a conta"]);
   });
@@ -293,9 +303,29 @@ describe("TransactionsPage", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "Ações do lançamento Tarifa bancária" })[0]);
     const menu = await screen.findByRole("menu");
     expect(within(menu).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
-    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
+    const remove = within(menu).getByRole("menuitem", { name: /^Estornar/ });
     expect(remove).toHaveAttribute("aria-disabled", "true");
     expect(remove).toHaveTextContent("É de uma fatura de cartão. Estorne pela fatura.");
+  });
+
+  it("names a customer's credit given back and leaves it to the credit", async () => {
+    setup([aTransaction({ origin: "credit_return", origin_id: "x1", category_id: null, category_name: null })]);
+    renderPage(<TransactionsPage />);
+    expect((await screen.findAllByText("Devolução a cliente"))[0]).toBeInTheDocument();
+    const menu = await openMenu("Tarifa bancária");
+    expect(within(menu).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
+    const remove = within(menu).getByRole("menuitem", { name: /^Estornar/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveTextContent("Desfaça a devolução na conta a receber.");
+  });
+
+  it("sends who can't undo a customer's credit given back to who can", async () => {
+    setup([aTransaction({ origin: "credit_return", origin_id: "x1", category_id: null, category_name: null })]);
+    renderPage(<TransactionsPage />, { membership: restrictedTo("transaction:read", "transaction:delete", "title:read") });
+    const menu = await openMenu("Tarifa bancária");
+    expect(within(menu).getByRole("menuitem", { name: /^Estornar/ })).toHaveTextContent(
+      "Peça a quem pode desfazer a devolução na conta a receber.",
+    );
   });
 
   describe("on a credit card", () => {
@@ -305,7 +335,7 @@ describe("TransactionsPage", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent);
 
-    it("leads a charge to the card's bills instead of editing or removing it", async () => {
+    it("leads a charge to the card's bills instead of editing or reversing it", async () => {
       offered.value = true;
       setup([charge]);
       serveCards([aCreditCard()]);
@@ -326,27 +356,93 @@ describe("TransactionsPage", () => {
       setup([charge]);
       const cards = serveCards([aCreditCard()]);
       renderPage(<TransactionsPage />);
-      expect(await itemsOf("Anuidade")).toEqual(["Editar", "Ver histórico", "Remover"]);
+      expect(await itemsOf("Anuidade")).toEqual(["Editar", "Ver histórico", "Estornar"]);
       expect(cards.queries).toEqual([]);
     });
   });
 
-  it("explains why a baixa's lançamento is not removed here", async () => {
+  it("explains why a baixa's lançamento is not reversed here", async () => {
     setup([settlement]);
     renderPage(<TransactionsPage />);
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver a conta",
-      "Editar a baixa",
+      "Corrigir a baixa",
       "Ver histórico",
-      "RemoverVem de uma baixa: estorne a baixa na conta.",
+      "EstornarVem de uma baixa: estorne a baixa na conta.",
     ]);
-    expect(within(menu).getByRole("menuitem", { name: "Editar a baixa" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitem", { name: "Corrigir a baixa" })).toHaveAttribute(
       "href",
       "/financeiro/contas-a-pagar/t1?baixa=s1",
     );
-    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
+    const remove = within(menu).getByRole("menuitem", { name: /^Estornar/ });
     expect(remove).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it.each([
+    ["reverse a baixa", restrictedTo("transaction:read", "transaction:delete", "title:read")],
+    ["open the conta", restrictedTo("transaction:read", "transaction:delete", "settlement:delete")],
+  ])("sends who can't %s to who can, on a baixa's lançamento", async (_, membership) => {
+    setup([settlement]);
+    renderPage(<TransactionsPage />, { membership });
+    const menu = await openMenu("Pagamento Compra de Soja");
+    expect(within(menu).getByRole("menuitem", { name: /^Estornar/ })).toHaveTextContent(
+      "EstornarVem de uma baixa: peça a quem pode estornar a baixa.",
+    );
+  });
+
+  describe("a lançamento of a contract's advance", () => {
+    const entryOf = (linked: boolean) => ({
+      ...aTransaction({ description: "Adiantamento ao produtor" }),
+      contract_advance: { contract_id: CONTRACT_ID, linked },
+    });
+
+    it.each([
+      [false, "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."],
+      [true, "Este lançamento é de um adiantamento. Desligue o lançamento do contrato antes."],
+    ])("is not removed here, and leads to its contract (already existing: %s)", async (linked, hint) => {
+      setup([entryOf(linked)]);
+      renderPage(<TransactionsPage />);
+      const menu = await openMenu("Adiantamento ao produtor");
+      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+        "Editar",
+        "Ver o contrato",
+        "Ver histórico",
+        `Estornar${hint}`,
+      ]);
+      expect(within(menu).getByRole("menuitem", { name: "Ver o contrato" })).toHaveAttribute(
+        "href",
+        `/comercial/contratos/${CONTRACT_ID}`,
+      );
+      expect(within(menu).getByRole("menuitem", { name: /^Estornar/ })).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("leaves the link out for who can't read contracts", async () => {
+      setup([entryOf(false)]);
+      renderPage(<TransactionsPage />, {
+        membership: restrictedTo("transaction:read", "transaction:delete", "account:read"),
+      });
+      const menu = await openMenu("Adiantamento ao produtor");
+      expect(within(menu).queryByRole("menuitem", { name: "Ver o contrato" })).not.toBeInTheDocument();
+      expect(within(menu).getByRole("menuitem", { name: /^Estornar/ })).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("shows the API's refusal while the list doesn't know it", async () => {
+      const message = "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato.";
+      setup([fee]);
+      server.use(
+        http.delete("/transactions/{id}", ({ response }) =>
+          response(422).json(errorBody("transaction_of_contract_advance", message)),
+        ),
+      );
+      renderPage(<TransactionsPage />);
+      const menu = await openMenu("Tarifa bancária");
+      await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
+      const dialog = await screen.findByRole("alertdialog");
+      await giveReason();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    });
   });
 
   it("opens the other account's extrato from a transfer", async () => {
@@ -357,56 +453,122 @@ describe("TransactionsPage", () => {
     await waitFor(() => expect(lastQuery(served).get("account_id")).toBe(CASH_ID));
   });
 
-  it("removes a manual lançamento and returns the focus to the heading", async () => {
-    let removed = false;
-    serveAccounts([anAccount(), aCashBox()]);
+  it("reverses a manual lançamento with its reason, keeps it marked and returns the focus to the heading", async () => {
+    const reason = "Lançada em duplicidade.";
+    const bodies: unknown[] = [];
+    setup([]);
+    serveTransactions(() => [
+      bodies.length > 0 ? { ...fee, deleted_at: "2026-10-12T12:00:00Z", reversal_reason: reason } : fee,
+    ]);
     server.use(
-      http.get("/transactions", ({ response }) =>
-        response(200).json({
-          data: removed ? [] : [fee],
-          meta: { page: 1, per_page: 20, total: removed ? 0 : 1 },
-        }),
-      ),
-      http.delete("/transactions/{id}", ({ response }) => {
-        removed = true;
+      http.delete("/transactions/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
         return response(200).json({ data: fee });
       }),
     );
     const success = vi.spyOn(notify, "success");
     renderPage(<TransactionsPage />);
     const menu = await openMenu("Tarifa bancária");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    expect(screen.queryByText("Estornado")).not.toBeInTheDocument();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Remover o lançamento «Tarifa bancária»?",
+      name: "Estornar o lançamento «Tarifa bancária»?",
     });
     expect(
       within(dialog).getByText(
-        "Ele sai do extrato e o saldo da conta volta ao que era. Esta ação não pode ser desfeita.",
+        "O saldo da conta volta ao que era, e o lançamento continua no extrato, marcado como Estornado. Esta ação não pode ser desfeita.",
       ),
     ).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Lançamento removido."));
+    await giveReason(reason);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Lançamento estornado."));
+    expect(bodies).toEqual([{ reason }]);
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+    expect(await screen.findByText("Estornado")).toBeInTheDocument();
   });
 
-  it("names both sides when removing a transfer", async () => {
+  it("asks for the reason before sending, and shows the API's refusal of a short one under it", async () => {
+    const message = "Escreva o motivo do estorno (pelo menos 10 caracteres).";
+    const bodies: unknown[] = [];
+    setup([fee]);
+    server.use(
+      http.delete("/transactions/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(422).json(errorBody("invalid", message, "reason"));
+      }),
+    );
+    renderPage(<TransactionsPage />);
+    const menu = await openMenu("Tarifa bancária");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const confirm = within(dialog).getByRole("button", { name: "Estornar" });
+    const reason = within(dialog).getByRole("textbox", { name: "Motivo do estorno" });
+    const help = "Obrigatório, pelo menos 10 caracteres.";
+    expect(reason).toHaveAccessibleDescription(help);
+
+    await userEvent.click(confirm);
+    expect(reason).toHaveAccessibleDescription(message);
+    expect(bodies).toEqual([]);
+
+    await giveReason("Errado");
+    expect(reason).toHaveAccessibleDescription(help);
+    await userEvent.click(confirm);
+    await waitFor(() => expect(reason).toHaveAccessibleDescription(message));
+    expect(reason).toHaveFocus();
+    expect(bodies).toEqual([{ reason: "Errado" }]);
+  });
+
+  it("asks for the reversed lançamentos and shows them struck through, with why, and nothing to change", async () => {
+    const served = setup([
+      { ...fee, deleted_at: "2026-10-12T12:00:00Z", reversal_reason: "Lançada em duplicidade." },
+      { ...transferOut, deleted_at: "2026-10-11T12:00:00Z" },
+      deposit,
+    ]);
+    renderPage(<TransactionsPage />);
+
+    const table = await screen.findByRole("table", { name: "Lançamentos das contas" });
+    expect(lastQuery(served).get("include_reversed")).toBe("true");
+    const [, explained, unexplained, live] = within(table).getAllByRole("row");
+    expect(within(explained).getByText("Estornado")).toBeInTheDocument();
+    expect(within(explained).getByText("em 12/10/2026. Motivo: Lançada em duplicidade.")).toBeInTheDocument();
+    expect(within(explained).getByText("R$ 38,00")).toHaveClass("line-through");
+    expect(within(unexplained).getByText("em 11/10/2026")).toBeInTheDocument();
+    expect(within(live).queryByText("Estornado")).not.toBeInTheDocument();
+    expect(within(live).getByText("R$ 2.300,00")).not.toHaveClass("line-through");
+
+    const menu = await openMenu("Transferência para o caixa");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Ver o extrato de Caixa da balança",
+      "Ver histórico",
+    ]);
+  });
+
+  it("names both sides when reversing a transfer", async () => {
     setup([transferOut]);
     server.use(http.delete("/transactions/{id}", ({ response }) => response(200).json({ data: transferOut })));
     const success = vi.spyOn(notify, "success");
     renderPage(<TransactionsPage />);
     const menu = await openMenu("Transferência para o caixa");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Remover a transferência?" });
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar a transferência?" });
     expect(
       within(dialog).getByText(
-        "Os dois lados saem: a saída de Sicredi Principal e a entrada em Caixa da balança. Os dois saldos voltam ao que eram. Esta ação não pode ser desfeita.",
+        "Os dois lados são estornados: a saída de Sicredi Principal e a entrada em Caixa da balança. Os dois saldos voltam ao que eram, e os dois lançamentos continuam no extrato, marcados como Estornado. Esta ação não pode ser desfeita.",
       ),
     ).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Transferência removida."));
+    await giveReason();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Transferência estornada."));
   });
 
-  it("shows the refusal of a baixa's lançamento inside the dialog", async () => {
+  it.each([
+    ["who can reverse the baixa", undefined, "estorne a baixa na página da conta."],
+    [
+      "who can't",
+      restrictedTo("transaction:read", "transaction:delete", "account:read"),
+      "peça a quem pode estornar a baixa na página da conta.",
+    ],
+  ])("shows the refusal of a baixa's lançamento inside the dialog, to %s", async (_, membership, step) => {
     setup([fee]);
     server.use(
       http.delete("/transactions/{id}", ({ response }) =>
@@ -415,14 +577,33 @@ describe("TransactionsPage", () => {
         ),
       ),
     );
-    renderPage(<TransactionsPage />);
+    renderPage(<TransactionsPage />, { membership });
     const menu = await openMenu("Tarifa bancária");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await giveReason();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("Este lançamento é de uma baixa: estorne a baixa para removê-lo.");
-    expect(alert).toHaveTextContent("Para desfazer este lançamento, estorne a baixa na página da conta.");
+    expect(alert).toHaveTextContent(`Para desfazer este lançamento, ${step}`);
+  });
+
+  it("shows the refusal of a closed month inside the dialog, with the reason kept", async () => {
+    const message = "O mês de março de 2026 está fechado.";
+    setup([fee]);
+    server.use(
+      http.delete("/transactions/{id}", ({ response }) => response(422).json(errorBody("period_closed", message))),
+    );
+    const error = vi.spyOn(notify, "error");
+    renderPage(<TransactionsPage />);
+    const menu = await openMenu("Tarifa bancária");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await giveReason("Digitada duas vezes.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("textbox", { name: "Motivo do estorno" })).toHaveValue("Digitada duas vezes.");
+    expect(error).not.toHaveBeenCalled();
   });
 
   it("closes the page without transaction:read", () => {
@@ -432,13 +613,15 @@ describe("TransactionsPage", () => {
 
   it("writes the sign of each amount on a phone and moves the filters to the sheet", async () => {
     setViewportWidth(360);
-    setup([fee, deposit]);
+    setup([fee, deposit, { ...fee, id: "reversed", deleted_at: "2026-10-12T12:00:00Z" }]);
     renderPage(<TransactionsPage />, { searchParams: `?conta=${ACCOUNT_ID}` });
     const list = await screen.findByRole("list", { name: "Lançamentos das contas" });
     const items = within(list).getAllByRole("listitem");
     expect(within(items[0]).getByText("−R$ 38,00")).toBeInTheDocument();
     expect(within(items[1]).getByText("+R$ 2.300,00")).toBeInTheDocument();
     expect(within(items[0]).getByText(/^Saldo/)).toHaveTextContent("Saldo R$ 119.962,00");
+    expect(within(items[2]).getByText("−R$ 38,00")).toHaveClass("line-through");
+    expect(within(items[2]).getByText("Estornado")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /^Conta:/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Filtros (1)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Conta: .* \(remover filtro\)$/ })).toBeInTheDocument();

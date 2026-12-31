@@ -116,7 +116,7 @@ describe("TitlePage: a month's withheld tax (AC-19, AC-24)", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     expect(
       await screen.findByText(
-        "Esta conta soma o imposto retido nas compras do mês. Ela cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
+        "Esta é a guia do mês: ela soma o imposto retido nas compras do mês. Cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver os impostos retidos" })).toHaveAttribute(
@@ -130,16 +130,51 @@ describe("TitlePage: a month's withheld tax (AC-19, AC-24)", () => {
     expect(within(about).getByText("Do sistema")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    expect(
-      await screen.findByText("Vem dos impostos retidos: sai quando as compras do mês forem desfeitas."),
-    ).toBeInTheDocument();
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: /Remover/ })).not.toBeInTheDocument();
   });
 
   it("leaves the link out for a member who cannot read purchases", async () => {
     serveTitle(() => monthly);
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
-    expect(await screen.findByText(/^Esta conta soma o imposto retido/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Esta é a guia do mês: ela soma o imposto retido/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver os impostos retidos" })).not.toBeInTheDocument();
+  });
+
+  it("says how many purchases of the guide wait for a note, and leads to them (missing notes AC-5)", async () => {
+    serveTitle(() => ({ ...monthly, waiting_for_note: { purchases_count: 3, amount: 58_680 } }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(
+      await screen.findByText("3 compras desta guia estão à espera de nota (R$ 586,80). Confira antes de pagar."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver as compras" })).toHaveAttribute(
+      "href",
+      `/financeiro/impostos-retidos?nota_guia=${TITLE_ID}#compras-a-espera-de-nota`,
+    );
+    expect(screen.getByRole("button", { name: "Dar baixa" })).toBeEnabled();
+  });
+
+  it("says it of a paid guide without asking to check before paying", async () => {
+    serveTitle(() => ({ ...monthly, status: "settled", waiting_for_note: { purchases_count: 1, amount: 32_600 } }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByText("1 compra desta guia está à espera de nota (R$ 326,00).")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver as compras" })).toHaveAttribute(
+      "href",
+      `/financeiro/impostos-retidos?nota_guias=pagas&nota_guia=${TITLE_ID}#compras-a-espera-de-nota`,
+    );
+  });
+
+  it("says it without the way to the purchases to a member who cannot read them, and nothing when none waits", async () => {
+    serveTitle(() => ({ ...monthly, waiting_for_note: { purchases_count: 3, amount: 58_680 } }));
+    const waiting = renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
+    expect(await screen.findByText(/à espera de nota/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver as compras" })).not.toBeInTheDocument();
+    waiting.unmount();
+
+    serveTitle(() => monthly);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByText(/^Esta é a guia do mês: ela soma o imposto retido/)).toBeInTheDocument();
+    expect(screen.queryByText(/à espera de nota/)).not.toBeInTheDocument();
   });
 });
 
@@ -151,7 +186,7 @@ describe("TitleEditPage: a month's withheld tax", () => {
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
     expect(
       await screen.findByText(
-        "Esta conta soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda. Você pode mudar a descrição, a categoria e a divisão em parcelas.",
+        "Esta é a guia do mês: ela soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda. Você pode mudar a descrição, a categoria e a divisão em parcelas.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/O valor total é o da operação/)).not.toBeInTheDocument();

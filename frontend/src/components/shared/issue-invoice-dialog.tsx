@@ -10,6 +10,13 @@ import { z } from "zod";
 
 import { FieldLabelText } from "@/components/shared/form-field";
 import { RefusalMessage, useInvoiceRefusalFix } from "@/components/shared/invoice-refusal-fix";
+import {
+  IssueVehicles,
+  VEHICLE_TEXTS,
+  missingUfsText,
+  vehicleFieldId,
+  vehicleRows,
+} from "@/components/shared/issue-vehicles";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,8 +29,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useIsOwner } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
@@ -32,15 +40,27 @@ import {
   fetchFiscalProfile,
   fiscalProfileKeys,
 } from "@/lib/records/fiscal-profile";
-import { invoiceKeys, issueInvoice, issueStatusOf, type Invoice } from "@/lib/records/invoices";
+import {
+  SALE_CHANGED_CODE,
+  invoiceKeys,
+  isUnsentAfterSaleChange,
+  issueInvoice,
+  issuePreviewKey,
+  issueStatusOf,
+  previewIssue,
+  unsentNoteText,
+  type Invoice,
+  type IssueInvoiceBody,
+} from "@/lib/records/invoices";
+import { TICKETS_PATH } from "@/lib/routes";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 export const ISSUE_TEXTS = {
   title: "Emitir nota fiscal",
   field: "Informações adicionais",
   helper: "Saem no corpo da nota, junto com o texto legal da regra fiscal.",
-  plates: "A placa do caminhão ainda não vai na nota.",
   rule: "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.",
+  bases: "As bases de cálculo do PIS, da COFINS, do IBS e da CBS ainda precisam ser confirmadas pelo contador.",
   homologation: "Ambiente de homologação: a nota é de teste e não tem valor fiscal.",
   submit: "Emitir nota",
   pending: "Enviando para a SEFAZ…",
@@ -51,6 +71,7 @@ export const ISSUE_TEXTS = {
   unknown: "Não sabemos se a nota foi enviada. Confira as notas desta venda antes de tentar de novo.",
   checkNotes: "Conferir as notas",
   retry: "Tente de novo.",
+  saleChanged: "Confira a venda e emita de novo. O que você digitou foi mantido.",
   close: "Fechar",
   seeNote: "Ver nota",
 } as const;
@@ -95,20 +116,27 @@ function ResultView({
   onClose: () => void;
 }) {
   const { invoice, status } = result;
-  const answer = latestAnswer(invoice);
+  const unsent = isUnsentAfterSaleChange(invoice);
+  const answer = unsent ? null : latestAnswer(invoice);
   return (
     <>
       <DialogHeader>
         <DialogTitle tabIndex={-1} data-result-title="" className="outline-none">
-          {status === "denied" ? "A SEFAZ denegou a nota" : "A SEFAZ rejeitou a nota"}
+          {unsent
+            ? "A nota não foi enviada"
+            : status === "denied"
+              ? "A SEFAZ denegou a nota"
+              : "A SEFAZ rejeitou a nota"}
         </DialogTitle>
-        <DialogDescription>{`A nota ${invoice.number} foi criada, mas não foi autorizada.`}</DialogDescription>
+        <DialogDescription>{`A nota ${invoice.number} foi criada, mas não foi ${unsent ? "enviada" : "autorizada"}.`}</DialogDescription>
       </DialogHeader>
       {answer ? <p className="font-medium">{answer}</p> : null}
       <p>
-        {status === "denied"
-          ? `Esta nota não pode ser enviada de novo, e o número ${invoice.number} não volta. Fale com o seu contador.`
-          : `O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}
+        {unsent
+          ? unsentNoteText(invoice.number)
+          : status === "denied"
+            ? `Esta nota não pode ser enviada de novo, e o número ${invoice.number} não volta. Fale com o seu contador.`
+            : `O número ${invoice.number} continua reservado para esta nota. Corrija o que a SEFAZ apontou e reenvie.`}
       </p>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
@@ -143,12 +171,14 @@ export function IssueInvoiceDialog({
 }: IssueInvoiceDialogProps) {
   const queryClient = useQueryClient();
   const isOwner = useIsOwner();
+  const canCorrectTicket = useCan("ticket:update");
   const refusalFix = useInvoiceRefusalFix({ id: sale.buyerId, name: sale.buyerName, ticketId: sale.ticketId });
   const fieldId = useId();
   const helperId = `${fieldId}-helper`;
-  const platesId = `${fieldId}-plates`;
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [ufs, setUfs] = useState<Readonly<Record<string, string>>>({});
+  const [showUfErrors, setShowUfErrors] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const form = useForm<IssueInvoiceValues>({
@@ -165,9 +195,18 @@ export function IssueInvoiceDialog({
     enabled: open && isOwner,
   });
 
+  const preview = useQuery({
+    queryKey: issuePreviewKey(sale.id),
+    queryFn: ({ signal }) => previewIssue(sale.id, signal),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+    enabled: open && sale.fromTicket,
+  });
+
   const issue = useMutation({
-    mutationFn: (additional: string) =>
-      issueInvoice({ sale_id: sale.id, additional_info: additional.trim() === "" ? null : additional }),
+    mutationFn: (body: IssueInvoiceBody) => issueInvoice(body),
     onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.all }),
   });
 
@@ -176,11 +215,17 @@ export function IssueInvoiceDialog({
     if (open) {
       setRefusal(null);
       setResult(null);
+      setUfs({});
+      setShowUfErrors(false);
       form.reset({ additional_info: "" });
     }
   }
 
   const sending = issue.isPending;
+  const platesLoading = sale.fromTicket && preview.isFetching;
+  const platesReady = !sale.fromTicket || (preview.isSuccess && !preview.isFetching);
+  const rows = sale.fromTicket && platesReady ? vehicleRows(preview.data?.vehicles ?? [], ufs) : [];
+  const missingUfs = rows.filter((row) => row.chosen === "").length;
 
   const changeOpen = (next: boolean) => {
     if (sending) return;
@@ -224,16 +269,38 @@ export function IssueInvoiceDialog({
             </Button>
           ),
         };
+      case "vehicle_plate_invalid":
+        return {
+          message,
+          extra:
+            canCorrectTicket && sale.ticketId ? (
+              <Link href={`${TICKETS_PATH}/${sale.ticketId}/corrigir`} className="font-medium">
+                {VEHICLE_TEXTS.fixTicket}
+              </Link>
+            ) : (
+              <p>{VEHICLE_TEXTS.askTicket}</p>
+            ),
+        };
       default:
         return { message, code, extra: refusalFix(code, message) };
     }
   };
 
   const submit = form.handleSubmit(async ({ additional_info }) => {
-    if (sending) return;
+    if (sending || !platesReady) return;
     setRefusal(null);
+    if (missingUfs > 0) {
+      setShowUfErrors(true);
+      const first = rows.findIndex((row) => row.chosen === "");
+      document.getElementById(vehicleFieldId(fieldId, first))?.focus();
+      return;
+    }
     try {
-      const invoice = await issue.mutateAsync(additional_info);
+      const invoice = await issue.mutateAsync({
+        sale_id: sale.id,
+        additional_info: additional_info.trim() === "" ? null : additional_info,
+        ...(rows.length > 0 ? { vehicles: rows.map((row) => ({ plate: row.plate, uf: row.chosen })) } : {}),
+      });
       const status = issueStatusOf(invoice);
       if (status === "rejected" || status === "denied") {
         setResult({ invoice, status });
@@ -296,8 +363,17 @@ export function IssueInvoiceDialog({
         setRefusal({ message: error.message, extra: <p>{ISSUE_TEXTS.retry}</p> });
         return;
       }
+      if (error.status === 409 && error.code === SALE_CHANGED_CODE) {
+        onSaleOutdated();
+        setRefusal({ message: error.message, extra: <p>{ISSUE_TEXTS.saleChanged}</p> });
+        return;
+      }
       if (error.status === 422) {
         setRefusal(refusalFor(error.code, error.message));
+        if (error.code === "vehicle_uf_missing") {
+          setShowUfErrors(true);
+          void preview.refetch();
+        }
         if (error.code === "nfe_not_buildable" && error.message.includes("informações adicionais")) {
           form.setFocus("additional_info");
         }
@@ -308,7 +384,11 @@ export function IssueInvoiceDialog({
   });
 
   const homologation = isOwner && profile.data?.environment === "homologation";
-  const describedBy = [helperId, sale.fromTicket ? platesId : null].filter(Boolean).join(" ");
+  const previewCode = isApiError(preview.error) ? preview.error.code : "";
+  const previewRefusal =
+    sale.fromTicket && preview.isError && !preview.isFetching
+      ? refusalFor(previewCode, errorMessage(preview.error))
+      : null;
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
@@ -366,19 +446,50 @@ export function IssueInvoiceDialog({
                   rows={3}
                   autoComplete="off"
                   maxLength={ADDITIONAL_INFO_MAX_LENGTH}
-                  aria-describedby={describedBy}
+                  aria-describedby={helperId}
                 />
                 <FieldDescription id={helperId}>{ISSUE_TEXTS.helper}</FieldDescription>
-                {sale.fromTicket ? (
-                  <p id={platesId} className="text-sm text-muted-foreground">
-                    {ISSUE_TEXTS.plates}
-                  </p>
-                ) : null}
               </Field>
+              {platesLoading ? (
+                <div role="status">
+                  <span className="sr-only">{VEHICLE_TEXTS.loading}</span>
+                  <Skeleton className="h-10 w-full" />
+                </div>
+              ) : null}
+              {previewRefusal ? (
+                <Alert variant="destructive" role="alert">
+                  <CircleAlert aria-hidden="true" />
+                  <AlertDescription className="flex flex-col items-start gap-2">
+                    <RefusalMessage code={previewCode} message={previewRefusal.message} />
+                    {previewRefusal.extra}
+                    {previewCode === "vehicle_plate_invalid" ? null : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="text-foreground max-sm:h-11"
+                        onClick={() => void preview.refetch()}
+                      >
+                        {VEHICLE_TEXTS.retry}
+                      </Button>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {rows.length > 0 ? (
+                <IssueVehicles
+                  idPrefix={fieldId}
+                  rows={rows}
+                  choices={ufs}
+                  showErrors={showUfErrors}
+                  onChoose={(plate, uf) => setUfs((current) => ({ ...current, [plate]: uf }))}
+                />
+              ) : null}
               <p className="text-sm text-muted-foreground">{ISSUE_TEXTS.rule}</p>
+              <p className="text-sm text-muted-foreground">{ISSUE_TEXTS.bases}</p>
             </fieldset>
             <p aria-live="polite" className="sr-only">
-              {sending ? ISSUE_TEXTS.sending : ""}
+              {sending ? ISSUE_TEXTS.sending : showUfErrors && missingUfs > 0 ? missingUfsText(missingUfs) : ""}
             </p>
             <DialogFooter>
               <Button
@@ -392,6 +503,7 @@ export function IssueInvoiceDialog({
               <PendingButton
                 type="submit"
                 pending={sending}
+                disabled={!platesReady}
                 pendingLabel={ISSUE_TEXTS.pending}
               >
                 {ISSUE_TEXTS.submit}

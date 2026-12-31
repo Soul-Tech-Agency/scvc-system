@@ -21,6 +21,7 @@ pub struct Transaction {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    reversal_reason: Option<String>,
 }
 
 pub struct TransactionDraft<'a> {
@@ -46,6 +47,7 @@ pub struct TransactionRecord {
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub reversal_reason: Option<String>,
 }
 
 pub struct TransactionCorrection<'a> {
@@ -84,12 +86,19 @@ impl Transaction {
             direction: draft.direction,
             amount: draft.amount,
             occurred_on: draft.occurred_on,
-            description: DESCRIPTION.required(draft.description)?,
+            // Only these two are typed; the others copy a saved title or expense.
+            description: match draft.origin {
+                TransactionOrigin::Manual(_) | TransactionOrigin::Transfer(_) => {
+                    DESCRIPTION.required(draft.description)?
+                }
+                _ => DESCRIPTION.stored_required(draft.description)?,
+            },
             origin: draft.origin,
             planting_id: None,
             version: 0,
             created_at: Utc::now(),
             deleted_at: None,
+            reversal_reason: None,
         })
     }
 
@@ -111,12 +120,13 @@ impl Transaction {
             direction: record.direction,
             amount: record.amount,
             occurred_on: record.occurred_on,
-            description: DESCRIPTION.required(&record.description)?,
+            description: DESCRIPTION.stored_required(&record.description)?,
             origin: record.origin,
             planting_id: record.planting_id,
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            reversal_reason: record.reversal_reason,
         })
     }
 
@@ -151,6 +161,12 @@ impl Transaction {
 
     pub fn description(&self) -> &str {
         &self.description
+    }
+
+    /// Only for what is answered: `correct` changes what is saved.
+    pub fn describe(&mut self, description: &str) -> Result<(), DomainError> {
+        self.description = DESCRIPTION.required(description)?;
+        Ok(())
     }
 
     pub fn origin(&self) -> TransactionOrigin {
@@ -199,6 +215,18 @@ impl Transaction {
         }
     }
 
+    /// Why a person reversed it: `None` when nobody said.
+    pub fn reversal_reason(&self) -> Option<&str> {
+        self.reversal_reason.as_deref()
+    }
+
+    pub fn reverse(&mut self, reason: Option<String>) {
+        if self.deleted_at.is_none() {
+            self.remove();
+            self.reversal_reason = reason;
+        }
+    }
+
     pub fn correct(&mut self, correction: TransactionCorrection<'_>) -> Result<bool, DomainError> {
         if !matches!(self.origin, TransactionOrigin::Manual(_)) {
             return Err(other_shape("origin"));
@@ -238,28 +266,6 @@ impl Transaction {
         };
         let changed = corrected != *self;
         *self = corrected;
-        Ok(changed)
-    }
-
-    pub fn follow_settlement(
-        &mut self,
-        account_id: Uuid,
-        amount: i64,
-        occurred_on: NaiveDate,
-    ) -> Result<bool, DomainError> {
-        if !matches!(self.origin, TransactionOrigin::Settlement(_)) {
-            return Err(DomainError::Invalid {
-                field: "origin",
-                message: "Este lançamento não é de uma baixa.".to_string(),
-            });
-        }
-        check_amount(amount)?;
-        let changed = self.account_id != account_id
-            || self.amount != amount
-            || self.occurred_on != occurred_on;
-        self.account_id = account_id;
-        self.amount = amount;
-        self.occurred_on = occurred_on;
         Ok(changed)
     }
 }
@@ -314,33 +320,14 @@ mod tests {
     }
 
     #[test]
-    fn a_settlement_transaction_follows_its_settlement_and_keeps_the_rest() {
-        let mut transaction = Transaction::new(TransactionDraft {
-            direction: CashDirection::In,
-            origin: TransactionOrigin::Settlement(Uuid::now_v7()),
-            ..draft(4_800_000, "Venda soja TX")
-        })
-        .unwrap();
-        let before = transaction.clone();
-        let account_id = Uuid::now_v7();
+    fn a_reversal_keeps_its_first_reason() {
+        let mut transaction = Transaction::new(draft(1, "Luz")).unwrap();
 
-        assert!(
-            transaction
-                .follow_settlement(account_id, 5_000_000, "2026-10-03".parse().unwrap())
-                .unwrap()
-        );
-        assert_eq!(transaction.id(), before.id());
-        assert_eq!(transaction.account_id(), account_id);
-        assert_eq!(transaction.amount(), 5_000_000);
-        assert_eq!(transaction.occurred_on(), "2026-10-03".parse().unwrap());
-        assert_eq!(transaction.direction(), CashDirection::In);
-        assert_eq!(transaction.description(), "Venda soja TX");
-        assert_eq!(transaction.origin(), before.origin());
-        assert!(
-            !transaction
-                .follow_settlement(account_id, 5_000_000, "2026-10-03".parse().unwrap())
-                .unwrap()
-        );
+        transaction.reverse(Some("Digitado duas vezes.".to_string()));
+        transaction.reverse(Some("Outro motivo.".to_string()));
+
+        assert!(transaction.is_removed());
+        assert_eq!(transaction.reversal_reason(), Some("Digitado duas vezes."));
     }
 
     fn correction(amount: i64, description: &str) -> TransactionCorrection<'_> {
@@ -453,18 +440,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_settlement_transaction_follows_a_settlement() {
-        let mut manual = Transaction::new(draft(1, "Luz")).unwrap();
-
-        assert!(
-            manual
-                .follow_settlement(Uuid::now_v7(), 2, "2026-03-10".parse().unwrap())
-                .is_err()
-        );
-        assert_eq!(manual.amount(), 1);
-    }
-
-    #[test]
     fn only_a_manual_out_takes_a_planting() {
         let planting = Some(Uuid::now_v7());
         let mut out = Transaction::new(draft(1, "Pulverização")).unwrap();
@@ -496,5 +471,37 @@ mod tests {
             ));
             transaction.plant(None).unwrap();
         }
+    }
+
+    #[test]
+    fn a_saved_long_description_is_read_and_copied_but_not_typed() {
+        let saved = Transaction::new(draft(1, "Luz")).unwrap();
+        let long = "é".repeat(10_000);
+
+        let restored = Transaction::restore(TransactionRecord {
+            id: saved.id,
+            company_id: saved.company_id,
+            account_id: saved.account_id,
+            direction: saved.direction,
+            amount: saved.amount,
+            occurred_on: saved.occurred_on,
+            description: long.clone(),
+            origin: saved.origin,
+            planting_id: saved.planting_id,
+            version: saved.version,
+            created_at: saved.created_at,
+            deleted_at: saved.deleted_at,
+            reversal_reason: None,
+        })
+        .unwrap();
+        let copied = Transaction::new(TransactionDraft {
+            origin: TransactionOrigin::Settlement(Uuid::now_v7()),
+            ..draft(1, &long)
+        })
+        .unwrap();
+
+        assert_eq!(restored.description(), long);
+        assert_eq!(copied.description(), long);
+        assert!(Transaction::new(draft(1, &"a".repeat(201))).is_err());
     }
 }

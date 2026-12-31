@@ -7,6 +7,7 @@ use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::Attempt;
 use uuid::Uuid;
 
+use crate::application::repositories::traits::open_ticket_repository::OpenTicketEntry;
 use crate::application::repositories::traits::ticket_repository::{
     CoveringExit, ScaleEvent, TicketAliases,
 };
@@ -52,6 +53,8 @@ pub struct FakeStore {
     pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
     pub(super) covered: Mutex<std::collections::HashMap<Uuid, (Uuid, String)>>,
     pub(super) exits: Mutex<Vec<CoveringExit>>,
+    pub(super) open_tickets: Mutex<Vec<OpenTicketEntry>>,
+    pub(super) open_tickets_reports: Mutex<std::collections::HashMap<Uuid, DateTime<Utc>>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 

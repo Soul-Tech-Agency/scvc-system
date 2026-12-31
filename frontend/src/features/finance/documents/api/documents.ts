@@ -121,6 +121,7 @@ export function createFormParts(input: Omit<CreateDocumentInput, "idempotencyKey
   if (input.confirmUnverifiedSignature) parts.push(["confirm_unverified_signature", "true"]);
   if (input.linkExisting) parts.push(["link_existing", "true"]);
   if (input.upgradeExisting) parts.push(["upgrade_existing", "true"]);
+  if (input.refund) parts.push(["refund", "true"]);
   return parts;
 }
 
@@ -131,7 +132,7 @@ export async function createDocument(input: CreateDocumentInput, options: SendOp
     fileName: file.name,
     parts: createFormParts(rest),
     headers: { "Idempotency-Key": idempotencyKey },
-    staged: { purpose: "finance_document", target: { links: rest.links, type: rest.type } },
+    staged: { purpose: "finance_document", target: { links: rest.links, type: rest.type, ...(rest.refund ? { refund: true } : {}) } },
   });
   return body.data;
 }

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::usecases::fixtures::{
-    CATALOG, ana, anonymous, bruno, company_owned_by, nothing_open,
+    CATALOG, ana, anonymous, bruno, company_owned_by, no_account_changes, nothing_open,
 };
 use crate::enterprise::entities::company::Company;
 use crate::infra::database::testing::migrate;
@@ -41,10 +41,15 @@ async fn send(
     let extensions = request.extensions_mut();
     extensions.insert(Caller::new(None, CallerKind::User(user)));
     extensions.insert(Actor::user(None, user, company, true, BTreeSet::new()));
-    let response = router(pool.clone(), CATALOG.into(), nothing_open())
-        .oneshot(request)
-        .await
-        .unwrap();
+    let response = router(
+        pool.clone(),
+        CATALOG.into(),
+        nothing_open(),
+        no_account_changes(),
+    )
+    .oneshot(request)
+    .await
+    .unwrap();
     let status = response.status();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (
@@ -273,6 +278,46 @@ async fn patch_clears_fills_or_keeps_the_document(pool: PgPool) {
 
     let (status, body) = e.patch(&partner, json!({"nickname": "x"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_customer_with_several_cnpjs_is_not_incomplete(pool: PgPool) {
+    let e = env(pool).await;
+    let (_, created) = e
+        .post(json!({"name": "Cerealista Exemplo", "document": "11444777000161", "phone": "(14) 98888-7777", "types": ["customer"]}))
+        .await;
+    let customer = id(&created);
+    sqlx::query(
+        "INSERT INTO party.partner_documents (id, company_id, partner_id, document, created_at)
+         VALUES ($1, $2, $3, '11444777000242', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(e.company)
+    .bind(customer.parse::<Uuid>().unwrap())
+    .execute(&e.pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE party.partners SET document = NULL WHERE company_id = $1")
+        .bind(e.company)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+
+    let (status, read) = e
+        .call(Method::GET, &format!("/partners/{customer}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    let (status, renamed) = e
+        .patch(&customer, json!({"name": "Cerealista Exemplo SA"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    for body in [&read, &renamed] {
+        assert_eq!(body["data"]["document"], Value::Null);
+        assert_eq!(body["data"]["incomplete"], false);
+        assert_eq!(body["data"]["missing_fields"], json!([]));
+    }
+    let (_, body) = e.list("?incomplete=true").await;
+    assert_eq!(body["meta"]["total"], 0);
 }
 
 #[sqlx::test(migrations = false)]

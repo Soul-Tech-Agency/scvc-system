@@ -12,15 +12,18 @@ import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, Tabl
 import { formatDate, formatMoney } from "@/lib/formatters";
 import { formatQuantity } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
 
 import type {
+  ShareholderFarmDebtLine,
   ShareholderGrainDebtLine,
   ShareholderNotChargedLine,
   ShareholderPaidBillLine,
   ShareholderPayableLine,
   ShareholderTitleLine,
 } from "../api/shareholder-positions";
-import { SHAREHOLDER_TEXTS, grainLineName } from "../lib/shareholder-texts";
+import { byEncontro } from "../lib/encontro-texts";
+import { SHAREHOLDER_TEXTS, farmDebtText, farmNotLinkedText, grainLineName } from "../lib/shareholder-texts";
 import { NoPriceBadge } from "./shareholder-net";
 
 const t = SHAREHOLDER_TEXTS;
@@ -168,6 +171,9 @@ export function CompanyOwesTable({
               </Pair>
               <Pair label={t.settled}>
                 <Money value={line.settled_amount} />
+                {line.encontro_amount ? (
+                  <span className="block text-muted-foreground">{byEncontro(line.encontro_amount)}</span>
+                ) : null}
               </Pair>
               <Pair label={t.open}>
                 <Money value={line.open_amount} className="font-medium" />
@@ -210,6 +216,7 @@ export function CompanyOwesTable({
               <TitleName description={line.description} sub={line.category_name ?? t.noCategory} href={href(line)} />
               <span className="text-sm text-muted-foreground lg:hidden">
                 {`Valor ${formatMoney(line.amount)} · pago ${formatMoney(line.settled_amount)}`}
+                {line.encontro_amount ? ` · ${byEncontro(line.encontro_amount)}` : null}
               </span>
             </TableCell>
             <TableCell className="text-right align-top">
@@ -220,6 +227,9 @@ export function CompanyOwesTable({
             </TableCell>
             <TableCell className="text-right align-top max-lg:hidden">
               <Money value={line.settled_amount} />
+              {line.encontro_amount ? (
+                <span className="block text-sm text-muted-foreground">{byEncontro(line.encontro_amount)}</span>
+              ) : null}
             </TableCell>
             <TableCell className="text-right align-top">
               <Money value={line.open_amount} className="font-medium" />
@@ -499,6 +509,39 @@ export function GrainDebtList({
         );
       })}
     </ul>
+  );
+}
+
+export function FarmsSection({
+  debts,
+  notLinked,
+}: {
+  debts: readonly ShareholderFarmDebtLine[];
+  notLinked: readonly { farm_name: string; reason: string }[];
+}) {
+  if (debts.length === 0 && notLinked.length === 0) return null;
+  return (
+    <section
+      aria-labelledby="fazendas-do-socio"
+      className={cn("flex flex-col gap-3 break-inside-avoid-page", debts.length === 0 && "print:hidden")}
+    >
+      <h2 id="fazendas-do-socio" className="text-lg font-semibold">
+        {t.farmsHeading}
+      </h2>
+      <ul className="flex flex-col divide-y surface">
+        {debts.map((farm, index) => (
+          <li key={index} className="p-4 wrap-anywhere tabular-nums">
+            {farmDebtText(farm.farm_name, formatMoney(farm.open_amount))}
+          </li>
+        ))}
+        {notLinked.map((farm, index) => (
+          <li key={`not-linked-${index}`} className="p-4 wrap-anywhere text-muted-foreground print:hidden">
+            {farmNotLinkedText(farm)}
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm text-muted-foreground">{t.farmsFootnote}</p>
+    </section>
   );
 }
 

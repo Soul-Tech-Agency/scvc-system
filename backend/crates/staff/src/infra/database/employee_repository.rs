@@ -3,29 +3,34 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::salary_ledger_repository::lock_employee_any;
 use super::termination_repository::access_kept;
+use super::work_schedule_repository::keep_closed_months;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::employee_repository::{
     EmployeeFilter, EmployeeRepository, StatusFilter,
 };
-use crate::enterprise::entities::employee::{Employee, EmployeeRecord};
+use crate::enterprise::entities::employee::{Employee, EmployeeRecord, punched_after};
+use crate::enterprise::value_objects::calendar::{date_of, end_of};
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::salary::{SalaryTerms, SalaryTermsRecord};
 
 macro_rules! select_employees {
     () => {
         "SELECT id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
-                notes, version, created_at, deleted_at, salary_amount, salary_due_rule,
-                salary_pay_day, salary_category_id, salary_starts_month
+                notes, expected_to_punch, cost_center_id, version, created_at, deleted_at, salary_amount,
+                salary_due_rule, salary_pay_day, salary_category_id, salary_starts_month,
+                salary_informed_paid_month
          FROM (SELECT e.id, e.company_id, e.partner_id, e.kind, e.user_id, e.job_title,
-                      e.admitted_on, e.terminated_on, e.notes, e.version, e.created_at,
-                      e.deleted_at, s.amount AS salary_amount, s.due_rule AS salary_due_rule,
-                      s.pay_day AS salary_pay_day, s.category_id AS salary_category_id,
-                      s.starts_month AS salary_starts_month
+                      e.admitted_on, e.terminated_on, e.notes, e.expected_to_punch, e.cost_center_id, e.version,
+                      e.created_at, e.deleted_at, s.amount AS salary_amount,
+                      s.due_rule AS salary_due_rule, s.pay_day AS salary_pay_day,
+                      s.category_id AS salary_category_id, s.starts_month AS salary_starts_month,
+                      s.informed_paid_month AS salary_informed_paid_month
                FROM staff.employees e
                LEFT JOIN staff.employee_salaries s
                  ON s.employee_id = e.id AND s.company_id = e.company_id) employees"
@@ -38,9 +43,10 @@ macro_rules! select_employees {
 /// receives finance's answers (N1).
 pub(super) const LOCK_EMPLOYEE: &str =
     "SELECT e.id, e.company_id, e.partner_id, e.kind, e.user_id, e.job_title, e.admitted_on,
-        e.terminated_on, e.notes, e.version, e.created_at, e.deleted_at,
+        e.terminated_on, e.notes, e.expected_to_punch, e.cost_center_id, e.version, e.created_at, e.deleted_at,
         s.amount AS salary_amount, s.due_rule AS salary_due_rule, s.pay_day AS salary_pay_day,
-        s.category_id AS salary_category_id, s.starts_month AS salary_starts_month
+        s.category_id AS salary_category_id, s.starts_month AS salary_starts_month,
+        s.informed_paid_month AS salary_informed_paid_month
  FROM staff.employees e
  LEFT JOIN staff.employee_salaries s ON s.employee_id = e.id AND s.company_id = e.company_id
  WHERE e.id = $1 AND e.company_id = $2
@@ -68,6 +74,8 @@ pub(super) struct EmployeeRow {
     admitted_on: NaiveDate,
     terminated_on: Option<NaiveDate>,
     notes: Option<String>,
+    expected_to_punch: Option<bool>,
+    cost_center_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -76,6 +84,7 @@ pub(super) struct EmployeeRow {
     salary_pay_day: Option<i16>,
     salary_category_id: Option<Uuid>,
     salary_starts_month: Option<NaiveDate>,
+    salary_informed_paid_month: Option<NaiveDate>,
 }
 
 impl EmployeeRow {
@@ -94,6 +103,7 @@ impl EmployeeRow {
             pay_day: self.salary_pay_day,
             category_id,
             starts_month,
+            informed_paid_month: self.salary_informed_paid_month,
         })
         .map(Some)
         .map_err(corrupt)
@@ -111,6 +121,8 @@ impl EmployeeRow {
             admitted_on: self.admitted_on,
             terminated_on: self.terminated_on,
             notes: self.notes,
+            expected_to_punch: self.expected_to_punch,
+            cost_center_id: self.cost_center_id,
             salary,
             version: self.version,
             created_at: self.created_at,
@@ -357,7 +369,9 @@ impl EmployeeRepository for PgEmployeeRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        update_employee(&mut tx, employee).await?;
+        update_employee(&mut tx, employee)
+            .await
+            .map_err(super::salary_ledger_repository::into_repository)?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -394,9 +408,11 @@ impl EmployeeRepository for PgEmployeeRepository {
         }
         for statement in [
             "DELETE FROM staff.salary_launches WHERE company_id = $1 AND employee_id = $2",
+            "DELETE FROM staff.salary_stops WHERE company_id = $1 AND employee_id = $2",
             "DELETE FROM staff.employee_salary_history WHERE company_id = $1 AND employee_id = $2",
             "DELETE FROM staff.employee_salaries WHERE company_id = $1 AND employee_id = $2",
             "DELETE FROM staff.time_sheet_closings WHERE company_id = $1 AND employee_id = $2",
+            "DELETE FROM staff.time_clock_invitations WHERE company_id = $1 AND employee_id = $2",
         ] {
             sqlx::query(statement)
                 .bind(employee.company_id())
@@ -425,8 +441,9 @@ pub(super) async fn insert_employee(
     sqlx::query(
         "INSERT INTO staff.employees
            (id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
-            notes, version, created_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            notes, version, created_at, deleted_at, expected_to_punch,
+            cost_center_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(employee.id())
     .bind(employee.company_id())
@@ -440,6 +457,8 @@ pub(super) async fn insert_employee(
     .bind(employee.version())
     .bind(employee.created_at())
     .bind(employee.deleted_at())
+    .bind(employee.expected_to_punch())
+    .bind(employee.cost_center_id())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -447,14 +466,20 @@ pub(super) async fn insert_employee(
 
 /// The `UPDATE` with the version read; it also takes the employee row's lock. A changed or undone
 /// `terminated_on` clears `termination_published_at`, so the date in force is published again.
+/// Under the row's lock, a punch that counts after his last day is refused with its date, and so
+/// is what a closed month doesn't allow.
 pub(super) async fn update_employee(
     conn: &mut PgConnection,
     employee: &Employee,
-) -> Result<(), RepositoryError> {
+) -> Result<(), UseCaseError> {
+    let stored = lock_employee_any(conn, employee.company_id(), employee.id())
+        .await?
+        .ok_or_else(|| conflict("staff.employees"))?;
     let updated = sqlx::query(
         "UPDATE staff.employees
          SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
-             deleted_at = $8, version = version + 1,
+             deleted_at = $8, expected_to_punch = $10, cost_center_id = $11,
+             version = version + 1,
              termination_published_at = CASE WHEN terminated_on IS NOT DISTINCT FROM $6
                                              THEN termination_published_at END
          WHERE id = $1 AND company_id = $2 AND version = $9",
@@ -468,11 +493,47 @@ pub(super) async fn update_employee(
     .bind(employee.notes())
     .bind(employee.deleted_at())
     .bind(employee.version())
+    .bind(employee.expected_to_punch())
+    .bind(employee.cost_center_id())
     .execute(&mut *conn)
-    .await?;
+    .await
+    .map_err(RepositoryError::from)?;
     if updated.rows_affected() != 1 {
-        return Err(conflict("staff.employees"));
+        return Err(conflict("staff.employees").into());
     }
+    keep_closed_months(conn, &stored, employee).await?;
+    if let Some(last_day) = employee
+        .terminated_on()
+        .filter(|_| employee.deleted_at().is_none())
+    {
+        let latest: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT max(punched_at) FROM staff.time_punches
+             WHERE company_id = $1 AND employee_id = $2 AND NOT disregarded
+               AND punched_at >= $3",
+        )
+        .bind(employee.company_id())
+        .bind(employee.id())
+        .bind(end_of(last_day))
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(RepositoryError::from)?;
+        if let Some(moment) = latest {
+            return Err(punched_after(last_day, date_of(moment)).into());
+        }
+    }
+    sqlx::query(
+        "DELETE FROM staff.time_clock_invitations i
+         USING staff.employees e
+         WHERE e.id = $1 AND e.company_id = $2
+           AND i.employee_id = e.id AND i.company_id = e.company_id
+           AND (e.user_id IS NOT NULL OR e.deleted_at IS NOT NULL
+                OR e.terminated_on < (now() AT TIME ZONE 'America/Sao_Paulo')::date)",
+    )
+    .bind(employee.id())
+    .bind(employee.company_id())
+    .execute(&mut *conn)
+    .await
+    .map_err(RepositoryError::from)?;
     Ok(())
 }
 
@@ -488,17 +549,21 @@ pub(super) async fn write_salary(
     sqlx::query(
         "INSERT INTO staff.employee_salaries
            (employee_id, company_id, amount, due_rule, pay_day, category_id, starts_month,
-            updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            informed_paid_month, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (employee_id) DO UPDATE
          SET amount = EXCLUDED.amount, due_rule = EXCLUDED.due_rule,
              pay_day = EXCLUDED.pay_day, category_id = EXCLUDED.category_id,
+             starts_month = EXCLUDED.starts_month,
+             informed_paid_month = EXCLUDED.informed_paid_month,
              updated_at = EXCLUDED.updated_at
          WHERE staff.employee_salaries.company_id = EXCLUDED.company_id
            AND (staff.employee_salaries.amount, staff.employee_salaries.due_rule,
-                staff.employee_salaries.pay_day, staff.employee_salaries.category_id)
+                staff.employee_salaries.pay_day, staff.employee_salaries.category_id,
+                staff.employee_salaries.starts_month, staff.employee_salaries.informed_paid_month)
                IS DISTINCT FROM
-               (EXCLUDED.amount, EXCLUDED.due_rule, EXCLUDED.pay_day, EXCLUDED.category_id)",
+               (EXCLUDED.amount, EXCLUDED.due_rule, EXCLUDED.pay_day, EXCLUDED.category_id,
+                EXCLUDED.starts_month, EXCLUDED.informed_paid_month)",
     )
     .bind(employee.id())
     .bind(employee.company_id())
@@ -507,6 +572,7 @@ pub(super) async fn write_salary(
     .bind(terms.pay_day().map(i16::from))
     .bind(terms.category_id())
     .bind(terms.starts_month().first_day())
+    .bind(terms.informed_paid_month().map(|month| month.first_day()))
     .bind(now)
     .execute(&mut *conn)
     .await?;
@@ -518,8 +584,14 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, date};
+    use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+    use crate::application::repositories::traits::work_schedule_repository::{
+        ExpectedHoursRead, WorkScheduleRepository,
+    };
+    use crate::application::usecases::fixtures::{FULL_WEEK, World, date, rule_code};
     use crate::infra::database::testing::{action, migrate};
+    use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+    use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
     async fn stored(pool: &PgPool) -> (PgEmployeeRepository, World) {
         migrate(pool).await;
@@ -568,6 +640,48 @@ mod tests {
         assert_eq!(own.map(|employee| employee.id()), Some(world.jose.id()));
         assert!(before_admission.is_none());
         assert!(elsewhere.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_choice_of_showing_without_punches_is_empty_until_someone_makes_it(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+        let read = || async {
+            repository
+                .find_by_id(world.company_id, world.maria.id())
+                .await
+                .unwrap()
+                .unwrap()
+        };
+
+        let mut maria = read().await;
+        assert_eq!(maria.expected_to_punch(), None);
+        for choice in [Some(false), Some(true), None] {
+            maria.change_expected_to_punch(choice);
+            repository.save(&maria, &action(maria.id())).await.unwrap();
+            maria = read().await;
+            assert_eq!(maria.expected_to_punch(), choice);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_sector_is_empty_until_set_and_is_kept_and_cleared(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+        let read = || async {
+            repository
+                .find_by_id(world.company_id, world.maria.id())
+                .await
+                .unwrap()
+                .unwrap()
+        };
+
+        let mut maria = read().await;
+        assert_eq!(maria.cost_center_id(), None);
+        for sector in [Some(Uuid::now_v7()), None] {
+            maria.change_cost_center(sector);
+            repository.save(&maria, &action(maria.id())).await.unwrap();
+            maria = read().await;
+            assert_eq!(maria.cost_center_id(), sector);
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -644,6 +758,50 @@ mod tests {
         assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
         assert_eq!(stored.version(), 2);
         assert_eq!(stored.job_title(), "Encarregado");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_month_refuses_the_dates_and_the_removal_that_would_change_it(pool: PgPool) {
+        let (_, world) = stored(&pool).await;
+        let jose = &world.jose;
+        let schedule = world.schedule(jose, "2026-09-01", FULL_WEEK);
+        PgWorkScheduleRepository::new(pool.clone())
+            .save(
+                &schedule,
+                world.manager_user,
+                &ExpectedHoursRead {
+                    employee_version: jose.version(),
+                    ..ExpectedHoursRead::default()
+                },
+                &action(jose.id()),
+            )
+            .await
+            .unwrap();
+        world.close_month(jose, "2026-09");
+        let closing = world.store.closings().remove(0);
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = closings
+            .sheet_read(world.company_id, jose.id())
+            .await
+            .unwrap();
+        closings
+            .register(&closing, read, &action(closing.id()))
+            .await
+            .unwrap();
+        let saved = async |change: fn(&mut Employee)| {
+            let mut jose = world.jose.clone();
+            change(&mut jose);
+            let mut tx = pool.begin().await.unwrap();
+            update_employee(&mut tx, &jose).await
+        };
+
+        let before_its_end = saved(|jose| jose.change_termination(Some(date("2026-09-29")))).await;
+        let at_its_end = saved(|jose| jose.change_termination(Some(date("2026-09-30")))).await;
+        let removed = saved(Employee::remove).await;
+
+        assert_eq!(rule_code(before_its_end), "month_closed");
+        assert!(at_its_end.is_ok());
+        assert_eq!(rule_code(removed), "employee_has_records");
     }
 
     #[sqlx::test(migrations = false)]

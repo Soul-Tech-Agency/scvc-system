@@ -8,6 +8,7 @@ use super::each_row;
 use crate::infra::database::corrupt;
 
 const REVERSALS: &str = "financeiro/estornos_das_comissoes.csv";
+const PAYMENTS: &str = "financeiro/comissoes_das_baixas.csv";
 const DEBITS: &str = "financeiro/debitos_dos_corretores.csv";
 
 #[derive(FromRow)]
@@ -20,6 +21,7 @@ struct ReversalRow {
     reversed_on: NaiveDate,
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
+    offset_id: Option<Uuid>,
 }
 
 pub async fn reversals(
@@ -35,10 +37,12 @@ pub async fn reversals(
         "Estornada em",
         "Criado por",
         "Criado em",
+        "Id do Não cobrado",
     ]);
     each_row(
         conn,
-        "SELECT id, commission_id, amount, reason_code, reason, reversed_on, created_by, created_at
+        "SELECT id, commission_id, amount, reason_code, reason, reversed_on, created_by, created_at,
+                offset_id
          FROM finance.commission_reversals
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -56,6 +60,7 @@ pub async fn reversals(
                 CsvField::date(row.reversed_on),
                 row.created_by.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::date_time(row.created_at),
+                row.offset_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -114,4 +119,35 @@ pub async fn broker_debits(
     )
     .await?;
     csv.finish(DEBITS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct PaymentRow {
+    settlement_id: Uuid,
+    commission_id: Uuid,
+    amount: i64,
+}
+
+pub async fn payments(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new(["Id da baixa", "Id da comissão", "Valor"]);
+    let rows: Vec<PaymentRow> = sqlx::query_as(
+        "SELECT settlement_id, commission_id, amount
+         FROM finance.settlement_commissions
+         WHERE company_id = $1
+         ORDER BY settlement_id, commission_id",
+    )
+    .bind(company_id)
+    .fetch_all(conn)
+    .await?;
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.settlement_id),
+            CsvField::uuid(row.commission_id),
+            CsvField::money(row.amount),
+        ]);
+    }
+    csv.finish(PAYMENTS).map_err(corrupt)
 }

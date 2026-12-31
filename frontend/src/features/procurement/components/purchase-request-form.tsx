@@ -227,7 +227,6 @@ function NotesField({ form }: { form: Form_ }) {
           {...controlProps}
           {...field}
           rows={2}
-          maxLength={TEXT_MAX}
           onKeyDown={(event) => {
             if (event.key === "Enter") event.stopPropagation();
           }}

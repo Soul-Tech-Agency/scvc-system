@@ -21,7 +21,7 @@ configure({ asyncUtilTimeout: 8_000 });
 function serveSummary() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { removals: 1, changes: 1, reasons_pending: 0, can_decide: true } }),
+      response(200).json({ data: { removals: 1, changes: 1, reasons_pending: 0, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
     ),
   );
 }
@@ -40,8 +40,8 @@ describe("Scale B3 accessibility", () => {
 
     await screen.findByRole("region", { name: "Ticket 48213" });
     expect(await seriousAxeViolations(container)).toEqual([]);
-    await userEvent.click(screen.getByRole("button", { name: "Aplicar alteração: ticket 48213" }));
-    await screen.findByRole("alertdialog", { name: "Aplicar a alteração da balança no ticket 48213?" });
+    await userEvent.click(screen.getByRole("button", { name: "Aceitar: ticket 48213" }));
+    await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 

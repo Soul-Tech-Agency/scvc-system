@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::value_objects::MovementKind;
@@ -6,7 +7,9 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::scope::{HarvestScope, OwnerScope};
-use crate::enterprise::entities::movement::Movement;
+use crate::application::ports::undo_check::UndoAccounts;
+use crate::enterprise::entities::movement::{BalanceKey, Movement};
+use crate::enterprise::value_objects::movement::entry_reversal_acceptance::EntryReversalAcceptance;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::period::Period;
 
@@ -64,6 +67,18 @@ pub struct Shortfall {
     pub resulting: i64,
 }
 
+/// The movement, by its place in the registration, dated in a month its company closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClosedMonth {
+    pub index: usize,
+    pub company_id: Uuid,
+    pub month: NaiveDate,
+}
+
+/// The `RepositoryError::Conflict` of a movement that `keeps_partner_debt` and would add to a
+/// partner's balance below zero, followed by the movement's index in the write. Nothing is written.
+pub const PARTNER_DEBT: &str = "partner_debt:";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Registration {
     Registered(Vec<Movement>, Vec<NegativeBalance>),
@@ -71,6 +86,7 @@ pub enum Registration {
     NegativeUnconfirmed(Shortfall),
     Overflow(usize, usize),
     Unavailable(&'static str),
+    PeriodClosed(ClosedMonth),
     AlreadyProcessed,
 }
 
@@ -97,6 +113,26 @@ impl Default for BatchLimits {
             lock_timeout: std::time::Duration::from_secs(3),
             deadline: std::time::Duration::from_secs(10),
         }
+    }
+}
+
+/// What `finance` recorded in the transaction that held its month's key and checked the month,
+/// named by the usecase of that event. Every other movement has its month checked here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcceptedByFinance {
+    Purchase,
+    InputPurchase,
+    HarvestClosing,
+}
+
+impl AcceptedByFinance {
+    pub fn covers(self, movement: &Movement) -> bool {
+        movement.origin().kind()
+            == match self {
+                AcceptedByFinance::Purchase => OriginKind::Purchase,
+                AcceptedByFinance::InputPurchase => OriginKind::InputPurchase,
+                AcceptedByFinance::HarvestClosing => OriginKind::HarvestClosing,
+            }
     }
 }
 
@@ -130,6 +166,14 @@ pub enum Checked {
     Refused(Registration),
 }
 
+/// EST-12: what took grain out of a balance since a ticket's entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Taken {
+    pub page: Page<Movement>,
+    /// The grams bought, of every page together.
+    pub purchased: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UsedItem {
     pub product_id: Uuid,
@@ -137,6 +181,8 @@ pub struct UsedItem {
     pub cost: i64,
 }
 
+/// Every write refuses, with nothing written, a movement of a month its company closed
+/// (`Registration::PeriodClosed`), read under the month's shared period key (ADR 0045 D7.7).
 #[async_trait]
 pub trait MovementRepository: Send + Sync {
     async fn find_by_id(
@@ -150,6 +196,38 @@ pub trait MovementRepository: Send + Sync {
         company_id: Uuid,
         origin: MovementOrigin,
     ) -> Result<Vec<Movement>, RepositoryError>;
+
+    /// The corrections in force that moved the grain of this ticket's entry to another harvest or
+    /// to none, the last first.
+    async fn find_moves_of(
+        &self,
+        company_id: Uuid,
+        entry_id: Uuid,
+    ) -> Result<Vec<Movement>, RepositoryError>;
+
+    /// The movements in force, the last first, that took from `balance` since this ticket's entry:
+    /// registered after it, or dated on its day in Brasília or later. The corrections that moved
+    /// the entry itself are not among them.
+    async fn taken_since(
+        &self,
+        entry: &Movement,
+        balance: BalanceKey,
+        page: &PageRequest,
+    ) -> Result<Taken, RepositoryError>;
+
+    /// A person's later acceptance of the same entry replaces the earlier one.
+    async fn accept_entry_reversal(
+        &self,
+        acceptance: &EntryReversalAcceptance,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn find_entry_reversal_acceptance(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+        accepted_by: Uuid,
+    ) -> Result<Option<EntryReversalAcceptance>, RepositoryError>;
 
     async fn list(
         &self,
@@ -171,7 +249,17 @@ pub trait MovementRepository: Send + Sync {
         records: RecordMovements<'_>,
     ) -> Result<Registration, RepositoryError>;
 
-    /// `register` of the reversal of the manual exit `exit_id`, refused while the
+    /// `register` of reversals that undo what the finance has in `accounts`, held at the end of the
+    /// same transaction: `Conflict`, with nothing written, when one changed since it was checked.
+    async fn register_reversal(
+        &self,
+        reversals: &[Movement],
+        inbox: Option<&InboxEntry>,
+        records: RecordMovements<'_>,
+        accounts: &UndoAccounts,
+    ) -> Result<Registration, RepositoryError>;
+
+    /// `register_reversal` of the manual exit `exit_id`, refused while the
     /// exit covers a ticket marked "Não lançar". Under the lock of the exit, so a
     /// mark saved at the same moment is seen.
     async fn register_exit_reversal(
@@ -180,7 +268,18 @@ pub trait MovementRepository: Send + Sync {
         exit_id: Uuid,
         reversals: &[Movement],
         records: RecordMovements<'_>,
+        accounts: &UndoAccounts,
     ) -> Result<ExitReversal, RepositoryError>;
+
+    /// `register` of what the financeiro accepted with the month open: the month of these
+    /// movements is not checked again.
+    async fn register_accepted(
+        &self,
+        accepted: AcceptedByFinance,
+        movements: &[Movement],
+        inbox: &InboxEntry,
+        records: RecordMovements<'_>,
+    ) -> Result<Registration, RepositoryError>;
 
     /// `register` of one movement, claiming the attempt first.
     async fn register_attempt(

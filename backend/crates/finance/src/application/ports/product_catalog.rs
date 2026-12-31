@@ -22,4 +22,11 @@ impl ProductInfo {
 #[async_trait]
 pub trait ProductCatalog: Send + Sync {
     async fn find(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<ProductInfo>, UseCaseError>;
+
+    /// The grains of the company, not removed, whose subcategory is the harvest's crop.
+    async fn grains_of_crop(
+        &self,
+        company_id: Uuid,
+        crop: &str,
+    ) -> Result<Vec<ProductInfo>, UseCaseError>;
 }

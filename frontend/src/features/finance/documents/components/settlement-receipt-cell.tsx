@@ -42,7 +42,8 @@ export function SettlementReceiptCell({
   if (restricted || settlement.offset) return null;
   const count = info.documents_count ?? 0;
   const canAttach = isOwner || canSettle;
-  const full = count >= MAX_DOCUMENTS;
+  const counted = count - (block?.documents.some((document) => document.refund) ? 1 : 0);
+  const full = counted >= MAX_DOCUMENTS;
   const stack = layout === "stack";
 
   const show = () => {
@@ -100,7 +101,7 @@ export function SettlementReceiptCell({
           onOpenChange={(next) => !next && setAttaching(false)}
           target={{ kind: "settlement", id: settlement.id, label: `Baixa de ${date}`, dateLabel: date }}
           description={titleDescription}
-          existingCount={count}
+          existingCount={counted}
           onAttached={(created) => {
             if (created) focusDocumentView(created.id);
           }}

@@ -22,6 +22,7 @@ import {
   sacks,
 } from "../test/factories";
 import {
+  answerNote,
   renderPage,
   serveBoardPrices,
   serveContract,
@@ -110,6 +111,7 @@ async function fill(quantity = "500") {
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
   await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), quantity);
   expect(await screen.findByText(/^Lousa usada: R\$/)).toBeInTheDocument();
+  await answerNote();
 }
 
 function summary() {
@@ -234,6 +236,7 @@ describe("PurchaseFormPage: the money of the taxes", () => {
     await waitFor(() => expect(plain(summary())).toContain("Valor da compraR$ 24.200,00"));
     expect(plain(summary())).toContain("Funrural (1,63%)− R$ 394,46");
     expect(plain(summary())).toContain("A pagar ao produtorR$ 23.805,54");
+    await answerNote();
     await userEvent.click(screen.getByRole("button", { name: "Registrar fixação" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({

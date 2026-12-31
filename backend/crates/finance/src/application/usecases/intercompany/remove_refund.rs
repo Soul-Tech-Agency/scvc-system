@@ -4,7 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    Counterparties, OnTheirCard, may_refund, may_refund_now, refund_side_purged,
+    Counterparties, OnTheirCard, audit_readers, may_refund, may_refund_now, refund_side_purged,
     title_has_settlements,
 };
 use crate::application::repositories::traits::credit_card_repository::RefundChange;
@@ -102,9 +102,7 @@ impl RemoveIntercompanyRefundUseCase {
             card: Some(OnTheirCard::RefundReversal),
             by_account_side: side == PaymentSide::Account,
         };
-        counterparties
-            .check_expense_month(repositories, &changes)
-            .await?;
+        counterparties.check_months(repositories, &changes).await?;
 
         for (company_id, offset_id) in [
             (expense.company_id, expense.reduction_id),
@@ -133,7 +131,7 @@ impl RemoveIntercompanyRefundUseCase {
                 .ok_or(UseCaseError::NotFound("title"))?;
             for mut settlement in settlements {
                 title.unsettle(settlement.installment_number(), settlement.amount())?;
-                settlement.remove();
+                settlement.remove("O reembolso entre as companhias foi desfeito.");
                 changes.settlements.push(Stored::Changed(settlement));
             }
             offset.undo_refund(user_id);
@@ -176,6 +174,8 @@ impl RemoveIntercompanyRefundUseCase {
                 "amount": refund.amount,
                 "refunded_on": refund.refunded_on,
             }))
+            .personal_fields(["/amount"])
+            .read_permission(audit_readers(payment.payroll()))
         };
         changes.actions = match side {
             PaymentSide::Expense => both_companies(

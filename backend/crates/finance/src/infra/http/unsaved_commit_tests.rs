@@ -42,19 +42,19 @@ const TABLES: [&str; 4] = [
 
 const BOUNDARY: &str = "scvc-boundary";
 
-struct Target {
-    uri: String,
-    parts: Vec<(&'static str, String)>,
+pub(super) struct Target {
+    pub(super) uri: String,
+    pub(super) parts: Vec<(&'static str, String)>,
 }
 
-struct Http {
-    docs: Docs,
+pub(super) struct Http {
+    pub(super) docs: Docs,
     router: Router,
     actor: Actor,
 }
 
 impl Http {
-    async fn new(pool: &PgPool) -> Self {
+    pub(super) async fn new(pool: &PgPool) -> Self {
         let docs = Docs::new(pool).await;
         let ports = docs.kit.ports.clone();
         let router = router(
@@ -103,7 +103,7 @@ impl Http {
         }
     }
 
-    async fn send(&self, mut request: Request<Body>) -> (StatusCode, Value) {
+    pub(super) async fn send(&self, mut request: Request<Body>) -> (StatusCode, Value) {
         let extensions = request.extensions_mut();
         extensions.insert(Caller::new(
             None,
@@ -121,7 +121,7 @@ impl Http {
         )
     }
 
-    async fn send_file(&self, target: &Target, bytes: &[u8]) -> (StatusCode, Value) {
+    pub(super) async fn send_file(&self, target: &Target, bytes: &[u8]) -> (StatusCode, Value) {
         let mut form = String::new();
         for (name, value) in &target.parts {
             form.push_str(&format!(
@@ -150,7 +150,7 @@ impl Http {
         .await
     }
 
-    async fn created(&self, uri: &str, body: Value) -> Uuid {
+    pub(super) async fn created(&self, uri: &str, body: Value) -> Uuid {
         let (status, body) = self
             .send(
                 Request::post(uri)
@@ -471,6 +471,14 @@ struct NoNames;
 #[async_trait]
 impl MemberDirectory for NoNames {
     async fn names(&self, _: Uuid, _: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        Err(UseCaseError::NotFound("member"))
+    }
+
+    async fn company_names(
+        &self,
+        _: Uuid,
+        _: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
         Err(UseCaseError::NotFound("member"))
     }
 }

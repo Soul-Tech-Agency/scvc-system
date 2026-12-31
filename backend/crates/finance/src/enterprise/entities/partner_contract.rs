@@ -167,7 +167,7 @@ impl PartnerContract {
             price_per_sack: record.price_per_sack,
             delivery_from: record.delivery_from,
             delivery_until: record.delivery_until,
-            notes: NOTES.optional(record.notes.as_deref())?,
+            notes: NOTES.stored(record.notes.as_deref())?,
             closed: record.closed,
             removed: record.removed,
             version: record.version,
@@ -518,5 +518,34 @@ mod tests {
         assert_eq!(restored.version(), 3);
         assert_eq!(restored.number().as_str(), "001/2026");
         assert!(PartnerContract::restore(record(contract.buyer_id())).is_err());
+    }
+
+    #[test]
+    fn restores_long_notes_it_would_not_write() {
+        let saved = contract();
+        let long = "é".repeat(10_000);
+
+        let mut restored = PartnerContract::restore(PartnerContractRecord {
+            id: saved.id,
+            company_id: saved.company_id,
+            number: "001/2026".to_string(),
+            seller_id: saved.seller_id,
+            buyer_id: saved.buyer_id,
+            product_id: saved.product_id,
+            harvest_id: saved.harvest_id,
+            quantity: saved.quantity,
+            price_per_sack: saved.price_per_sack,
+            delivery_from: saved.delivery_from,
+            delivery_until: saved.delivery_until,
+            notes: Some(long.clone()),
+            closed: saved.closed,
+            removed: saved.removed,
+            version: saved.version,
+            created: saved.created,
+        })
+        .unwrap();
+
+        assert_eq!(restored.notes(), Some(long.as_str()));
+        assert!(restored.set_notes(Some(&"a".repeat(201))).is_err());
     }
 }

@@ -1,4 +1,5 @@
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
+import { valueOf } from "@/lib/grain-value";
 import { addDays } from "@/lib/period";
 import { GRAMS_PER_SACA, formatQuantity } from "@/lib/units";
 
@@ -167,17 +168,17 @@ function purchaseSentence(terms: ContractTerms): string | null {
   if (modality === "on_fixation") {
     return days === null
       ? null
-      : `Cada fixação é uma compra, ao preço da lousa do momento mais ${premium} por saca, paga ${daysText(days)}.`;
+      : `Cada fixação é uma compra, ao preço da última lousa lançada mais ${premium} por saca, paga ${daysText(days)}.`;
   }
   if (modality === "on_delivery") {
-    return `Cada compra é feita ao preço da lousa do momento mais ${premium} por saca e paga no dia dela.`;
+    return `Cada compra é feita ao preço da última lousa lançada mais ${premium} por saca e paga no dia dela.`;
   }
   if (dueOn) {
-    return `Cada compra é feita ao preço da lousa do momento mais ${premium} por saca e paga em ${formatCalendarDate(dueOn)}.`;
+    return `Cada compra é feita ao preço da última lousa lançada mais ${premium} por saca e paga em ${formatCalendarDate(dueOn)}.`;
   }
   return days === null
     ? null
-    : `Cada compra é feita ao preço da lousa do momento mais ${premium} por saca e paga ${daysText(days)}.`;
+    : `Cada compra é feita ao preço da última lousa lançada mais ${premium} por saca e paga ${daysText(days)}.`;
 }
 
 function saleSentence(terms: ContractTerms): string | null {
@@ -258,8 +259,22 @@ export function fixationDueText(due: FixationDue): string {
   return `que vence ${days} depois da fixação (${date})`;
 }
 
+export function deliveryEndOf(harvest: { ends_on: string }, from: string): string {
+  return harvest.ends_on < from ? "" : harvest.ends_on;
+}
+
 export function toDeliverOf(contract: { quantity: number | null; delivered: number }): number | null {
   return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.delivered);
+}
+
+export function shortfallSuggestion(
+  missing: number,
+  contractPrice: number | null | undefined,
+  boardPrice: number | null | undefined,
+): number | null {
+  if (contractPrice == null || boardPrice == null) return null;
+  const amount = valueOf(missing, boardPrice - contractPrice);
+  return amount > 0 ? amount : null;
 }
 
 export function contractCountText(count: number): string {

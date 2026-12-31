@@ -1,9 +1,11 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import {
   movementKeys,
   movementProductName,
@@ -14,7 +16,7 @@ import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import { aMovement, aMovementLine, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { renderInCompany } from "@/test/render";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import {
   ReverseMovementDialog,
@@ -52,7 +54,7 @@ describe("ReverseMovementDialog", () => {
     [
       "purchase",
       "Estornar a compra de Soja?",
-      "O financeiro cancela a compra e remove a conta a pagar dela.",
+      "O financeiro cancela a compra e estorna a conta a pagar dela.",
     ],
     [
       "sale",
@@ -77,7 +79,23 @@ describe("ReverseMovementDialog", () => {
     expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
   });
 
-  it("reverses with no body, toasts, refreshes the stock, and gives the page the reversed movement", async () => {
+  it.each([
+    ["purchase", 1],
+    ["input_purchase", 1],
+    ["sale", 0],
+  ] as const)("says where the note linked to the %s stays", async (record, times) => {
+    renderInCompany(<Harness record={record} />);
+
+    const dialog = await openDialog();
+
+    expect(
+      within(dialog).queryAllByText(
+        "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».",
+      ),
+    ).toHaveLength(times);
+  });
+
+  it("reverses with no body, toasts, refreshes the stock and the closings, and gives the page the reversed movement", async () => {
     const reversed = aMovement({ reversed_by_id: "01960000-0000-7000-8000-000000000102" });
     server.use(
       http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ negative_balances: [], data: reversed })),
@@ -95,6 +113,47 @@ describe("ReverseMovementDialog", () => {
     expect(onReversed).toHaveBeenCalledWith(reversed);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: stockBalanceKeys.all });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: harvestClosingKeys.all });
+  });
+
+  it("asks before the company's grain goes below zero, sends the confirmation, and forgets it when closed", async () => {
+    const sent: string[] = [];
+    server.use(
+      http.post("/movements/{id}/reverse", async ({ request }) => {
+        const body = await request.text();
+        sent.push(body);
+        return body === ""
+          ? HttpResponse.json(
+              errorBody(
+                "negative_balance_unconfirmed",
+                "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo.",
+              ),
+              { status: 422 },
+            )
+          : HttpResponse.json({ negative_balances: [], data: movement });
+      }),
+    );
+    renderInCompany(<Harness />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Se lançar assim, ele fica negativo.");
+    expect(alert).toHaveTextContent(
+      "Estornar assim? Depois, registre a entrada ou a transferência que falta.",
+    );
+    expect(screen.getByRole("button", { name: "Estornar assim" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar assim" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent.slice(0, 2)).toEqual(["", ""]);
+    expect(JSON.parse(sent[2])).toEqual({ confirm_negative_balance: true });
   });
 
   it("shows the pending label while the API works", async () => {
@@ -128,6 +187,40 @@ describe("ReverseMovementDialog", () => {
     expect(alert).toHaveTextContent("Saldo insuficiente.");
     expect(alert).toHaveTextContent(
       "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido.",
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the owner", undefined, { href: "/estoque/safras/h1", saysWho: false }],
+    [
+      "who may read the closings",
+      restrictedTo("harvest:read", "finance_report:read"),
+      { href: "/estoque/safras/h1", saysWho: true },
+    ],
+    ["who may not", restrictedTo("harvest:read"), { href: null, saysWho: true }],
+  ])("keeps a closed harvest inside the dialog, with the way to its closing, for %s", async (_, membership, expected) => {
+    const message = "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de estornar esta compra.";
+    server.use(
+      http.post("/movements/{id}/reverse", () =>
+        HttpResponse.json(
+          { error: { code: "harvest_closing_in_force", message, field: null, harvest_id: "h1" } },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderInCompany(<Harness />, { membership });
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    const link = within(alert).queryByRole("link", { name: "Ver a safra" });
+    if (expected.href === null) expect(link).toBeNull();
+    else expect(link).toHaveAttribute("href", expected.href);
+    expect(within(alert).queryAllByText("Só o dono da companhia pode reabrir o fechamento.")).toHaveLength(
+      expected.saysWho ? 1 : 0,
     );
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
@@ -194,6 +287,33 @@ describe("ReverseMovementDialog", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      [
+        { path: "title_id", message: "t1" },
+        { path: "title_kind", message: "payable" },
+      ],
+      "/financeiro/contas-a-pagar/t1",
+    ],
+    [[], null],
+  ])("refuses what still has a baixa and leads who may read it to the conta", async (details, href) => {
+    const message = "A conta já tem baixas. Estorne as baixas antes.";
+    server.use(
+      http.post("/movements/{id}/reverse", () =>
+        HttpResponse.json({ error: { code: "title_has_settlements", message, field: null, details } }, { status: 422 }),
+      ),
+    );
+    renderInCompany(<Harness />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    const link = screen.queryByRole("link", { name: "Ver a conta a pagar" });
+    if (href === null) expect(link).toBeNull();
+    else expect(link).toHaveAttribute("href", href);
   });
 
   it("shows the host's warning about a baixa", async () => {

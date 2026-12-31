@@ -10,13 +10,18 @@ use crate::infra::database::invoice_repository::PgInvoiceRepository;
 pub const ISSUE: &str = "fiscal_invoice_issue";
 pub const RETRY: &str = "fiscal_invoice_retry";
 pub const CANCEL: &str = "fiscal_invoice_cancel";
+pub const CORRECT: &str = "fiscal_invoice_correct";
+pub const VOID_NUMBERS: &str = "fiscal_number_void";
 
 pub fn sends_to_sefaz(operation_id: &str) -> bool {
-    matches!(operation_id, ISSUE | RETRY | CANCEL)
+    matches!(
+        operation_id,
+        ISSUE | RETRY | CANCEL | CORRECT | VOID_NUMBERS
+    )
 }
 
 /// The environment an assistant's NF-e write would go to: the profile's for an
-/// issue, the note's own for a retry or a cancel. `None` when it can't be told
+/// issue or a voiding of numbers, the note's own for a retry, a cancel or a correction letter. `None` when it can't be told
 /// (no profile, no note, another operation), which the caller treats as not
 /// homologation.
 pub async fn assistant_write_environment(
@@ -26,11 +31,11 @@ pub async fn assistant_write_environment(
     invoice_id: Option<Uuid>,
 ) -> Result<Option<NfeEnvironment>, shared_kernel::RepositoryError> {
     match operation_id {
-        ISSUE => Ok(PgFiscalProfileRepository::new(pool.clone())
+        ISSUE | VOID_NUMBERS => Ok(PgFiscalProfileRepository::new(pool.clone())
             .find(company_id)
             .await?
             .map(|profile| profile.environment())),
-        RETRY | CANCEL => {
+        RETRY | CANCEL | CORRECT => {
             let Some(invoice_id) = invoice_id else {
                 return Ok(None);
             };
@@ -53,13 +58,15 @@ mod tests {
         migrate(&pool).await;
         let company = Uuid::now_v7();
 
-        assert_eq!(
-            assistant_write_environment(&pool, company, ISSUE, None)
-                .await
-                .unwrap(),
-            None
-        );
-        for operation in [RETRY, CANCEL] {
+        for operation in [ISSUE, VOID_NUMBERS] {
+            assert_eq!(
+                assistant_write_environment(&pool, company, operation, None)
+                    .await
+                    .unwrap(),
+                None
+            );
+        }
+        for operation in [RETRY, CANCEL, CORRECT] {
             assert_eq!(
                 assistant_write_environment(&pool, company, operation, Some(Uuid::now_v7()))
                     .await
@@ -80,6 +87,8 @@ mod tests {
             None
         );
         assert!(sends_to_sefaz(ISSUE) && sends_to_sefaz(RETRY) && sends_to_sefaz(CANCEL));
+        assert!(sends_to_sefaz(CORRECT) && !sends_to_sefaz("fiscal_invoice_correct_preview"));
+        assert!(sends_to_sefaz(VOID_NUMBERS) && !sends_to_sefaz("fiscal_number_void_preview"));
         assert!(!sends_to_sefaz("fiscal_invoice_issue_preview"));
     }
 }

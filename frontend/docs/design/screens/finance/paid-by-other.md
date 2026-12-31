@@ -4,7 +4,7 @@
 
 Rules: `backend/crates/finance/docs/paid-by-other.md`, `docs/product/features/credit-and-debit-cards.md` (AC-28, AC-28b), ADR 0053. Contract: `finance_title_paid_by_other_*` and `finance_card_label_*`. Patterns: `design-system.md` 6.4, 6.5, 7.1, 8.
 
-The action and the section are hidden while `CREDIT_CARDS_OFFERED` is `false`. What was already recorded is always shown, and can always be undone.
+While `CREDIT_CARDS_OFFERED` is `false` only the reimbursement is offered, and the section is hidden. What was already recorded is always shown, and can always be undone.
 
 ## Purpose
 
@@ -34,7 +34,7 @@ On a payment to an employee or a tax guide, "Sim, reembolsar" is disabled with "
 
 ## In the conta
 
-- **Marked to be paid back:** under the parcela's situation, "A reembolsar: {pessoa}", "Pago à {loja} em {dd/mm/aaaa}" ("Pago em {dd/mm/aaaa}" without a payee) and the button "Desfazer reembolso a pagar". "A conta" shows the row "A reembolsar" with the person, after "Pagar a". "Como pagar" is hidden when every open parcela is marked, because it shows the store's account. "Dar baixa" shows "A reembolsar: {pessoa}" under the parcela. The list of contas adds "· A reembolsar: {pessoa}" to the second line. "Dívida perdoada pelo credor" isn't offered. Removing the conta, and reversing or giving another amount to what was paid before the mark, show the API's message (`title_marked_for_reimbursement`, `installment_marked_for_reimbursement`).
+- **Marked to be paid back:** under the parcela's situation, "A reembolsar: {pessoa}", "Pago à {loja} em {dd/mm/aaaa}" ("Pago em {dd/mm/aaaa}" without a payee) and the buttons "Anexar comprovante (opcional)" and "Desfazer reembolso a pagar". The first is for `settlement:create` or `title:update`, not on a conta whose documents are restricted; it opens the dialog "Anexar documento" of the conta with the type "Outro" and the description "Comprovante do pagamento", both changeable. It never opens by itself and nothing is asked when it is not used. "A conta" shows the row "A reembolsar" with the person, after "Pagar a". "Como pagar" is hidden when every open parcela is marked, because it shows the store's account. "Dar baixa" shows "A reembolsar: {pessoa}" under the parcela. The list of contas adds "· A reembolsar: {pessoa}" to the second line. "Dívida perdoada pelo credor" isn't offered. Removing the conta, and reversing or giving another amount to what was paid before the mark, show the API's message (`title_marked_for_reimbursement`, `installment_marked_for_reimbursement`).
 - **Paid under a label:** a baixa with "Pago com cartão de outra pessoa: {rótulo}" in the place of the account, "—" as the money that left an account, no "Editar", no "Comprovante", and "Desfazer pagamento" in the place of "Estornar", with the date and, when two are of the same day, the parcela in its accessible name.
 
 ## Undoing

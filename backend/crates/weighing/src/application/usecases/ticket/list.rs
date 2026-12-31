@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
-    OriginFilter, PartnerFilter, PossibleDuplicate, RedoView, TicketFilter, TicketRepository,
-    TicketSearch,
+    ApprovalFilter, HeldTicket, OriginFilter, PartnerFilter, PossibleDuplicate, RedoView,
+    TicketFilter, TicketRepository, TicketSearch,
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
@@ -42,7 +42,12 @@ pub struct ListTicketsRequest {
     pub scale_redo_target: Option<bool>,
     pub origin: Option<String>,
     pub possible_duplicate: Option<bool>,
+    pub manual_approval: Option<String>,
+    pub awaiting_month: Option<bool>,
     pub do_not_post: Option<bool>,
+    pub single_discount_waiting: Option<bool>,
+    pub weight_check_waiting: Option<bool>,
+    pub removed: Option<bool>,
 }
 
 pub struct ListTicketsResponse {
@@ -51,6 +56,7 @@ pub struct ListTicketsResponse {
     pub meta: PageMeta,
     pub redos: Vec<RedoView>,
     pub possible_duplicates: Vec<PossibleDuplicate>,
+    pub held: Vec<HeldTicket>,
 }
 
 pub struct ListTicketsUseCase {
@@ -102,6 +108,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
             .map(|text| TicketSearch::new(&text)),
         negative_balance: request.negative_balance,
         removed_at_scale: request.removed_at_scale,
+        scale_excluded: None,
         scale_review: request
             .scale_review
             .as_deref()
@@ -111,7 +118,17 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         scale_redo_target: request.scale_redo_target,
         origin: request.origin.as_deref().map(origin).transpose()?,
         possible_duplicate: request.possible_duplicate,
+        manual_approval: request
+            .manual_approval
+            .as_deref()
+            .map(manual_approval)
+            .transpose()?,
+        awaiting_month: request.awaiting_month,
         do_not_post: request.do_not_post,
+        single_discount_waiting: request.single_discount_waiting,
+        discounted_product_ids: Vec::new(),
+        weight_check_waiting: request.weight_check_waiting,
+        removed: request.removed.unwrap_or(false),
     })
 }
 
@@ -122,6 +139,18 @@ fn origin(value: &str) -> Result<OriginFilter, DomainError> {
         _ => Err(DomainError::Invalid {
             field: "origin",
             message: "Origem inválida. Use scale (balança) ou manual.".to_string(),
+        }),
+    }
+}
+
+fn manual_approval(value: &str) -> Result<ApprovalFilter, DomainError> {
+    match value {
+        "waiting" => Ok(ApprovalFilter::Waiting),
+        "refused" => Ok(ApprovalFilter::Refused),
+        "none" => Ok(ApprovalFilter::Clear),
+        _ => Err(DomainError::Invalid {
+            field: "manual_approval",
+            message: "Aprovação inválida. Use waiting, refused ou none.".to_string(),
         }),
     }
 }
@@ -146,6 +175,10 @@ impl ListTicketsUseCase {
         let mut filter = filter(request)?;
         self.search_registries(actor.company_id(), &mut filter)
             .await?;
+        if filter.single_discount_waiting.is_some() {
+            filter.discounted_product_ids =
+                self.sources.discounted_products(actor.company_id()).await?;
+        }
 
         let tickets = self
             .ticket_repository
@@ -173,6 +206,10 @@ impl ListTicketsUseCase {
             .ticket_repository
             .possible_duplicates(actor.company_id(), &ids)
             .await?;
+        let held = self
+            .ticket_repository
+            .old_ones_in_review(actor.company_id(), &ids)
+            .await?;
 
         Ok(ListTicketsResponse {
             data: tickets.items,
@@ -180,6 +217,7 @@ impl ListTicketsUseCase {
             meta: PageMeta::new(&page, tickets.total),
             redos,
             possible_duplicates,
+            held,
         })
     }
 
@@ -212,6 +250,7 @@ impl ListTicketsUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{World, member, moment, owner};
+    use crate::application::usecases::ticket::register::RegisterTicketRequest;
     use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
 
     fn usecase(world: &World) -> ListTicketsUseCase {
@@ -510,7 +549,7 @@ mod tests {
         let world = World::new().linked();
         let tickets = three_tickets(&world).await;
         world.store.update_ticket(tickets.avulsa.id(), |ticket| {
-            ticket.remove().unwrap();
+            ticket.remove_for_test();
         });
 
         assert_eq!(
@@ -525,6 +564,31 @@ mod tests {
                 .data
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn the_discount_filter_finds_the_soybean_entries_without_one() {
+        let world = World::new().linked();
+        let request = |external_id: &str, discounts| RegisterTicketRequest {
+            external_id: external_id.to_string(),
+            discounts,
+            ..world.request()
+        };
+        let none = world.import_request(request("7001", Vec::new())).await;
+        let one = world
+            .import_request(request("7002", world.request().discounts))
+            .await;
+        let waiting = |single_discount_waiting| ListTicketsRequest {
+            single_discount_waiting: Some(single_discount_waiting),
+            ..ListTicketsRequest::default()
+        };
+
+        let mut found = ids(&world, waiting(true)).await;
+        found.sort_unstable();
+        let mut both = [none.id(), one.id()];
+        both.sort_unstable();
+        assert_eq!(found, both);
+        assert!(ids(&world, waiting(false)).await.is_empty());
     }
 
     #[tokio::test]

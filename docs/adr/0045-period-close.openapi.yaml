@@ -533,5 +533,5 @@ components:
         differences: { type: integer }
         difference_cents: { type: integer, format: int64 }
       examples:
-        - error: { code: period_closed, scope: month, month: "2026-10", message: "O mês 10/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." }
+        - error: { code: period_closed, scope: month, month: "2026-10", message: "O mês 10/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês." }
         - error: { code: period_closed, scope: month, month: "2026-10", message: "O mês 10/2026 está fechado no financeiro. Escolha uma data de um mês aberto." }

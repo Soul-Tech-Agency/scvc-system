@@ -3,6 +3,7 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient }
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
+import { TASK_NOTICE_KEY } from "@/lib/records/task-notice";
 
 import { taskKeys, tasksKeys, type MyTaskListParams, type TaskListParams, type TaskSummaryParams } from "./keys";
 import { writeApi, type TaskPatchBody, type TaskWriteBody } from "./write-client";
@@ -57,6 +58,10 @@ export async function updateTask(id: string, body: UpdateTaskBody): Promise<Task
 
 export async function changeTaskStatus(id: string, body: ChangeTaskStatusBody): Promise<Task> {
   return toTask(dataOf(await api.POST("/tasks/{id}/status", { params: { path: { id } }, body })).data);
+}
+
+export async function markTaskSeen(id: string): Promise<void> {
+  await api.POST("/tasks/{id}/seen", { params: { path: { id } } });
 }
 
 export function taskListQueryOptions(params: TaskListParams) {
@@ -135,6 +140,20 @@ export function useChangeTaskStatus() {
     onSuccess: (task) => {
       queryClient.setQueryData(taskKeys.detail(task.id), task);
       return queryClient.invalidateQueries({ queryKey: tasksKeys.all });
+    },
+  });
+}
+
+export function useMarkTaskSeen() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: markTaskSeen,
+    onSuccess: (_, id) => {
+      queryClient.setQueryData(taskQueryOptions(id).queryKey, (task) => (task ? { ...task, is_new: false } : task));
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: TASK_NOTICE_KEY }),
+        queryClient.invalidateQueries({ queryKey: taskKeys.mines() }),
+      ]);
     },
   });
 }

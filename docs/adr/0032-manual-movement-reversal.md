@@ -9,6 +9,8 @@
 **Base:** `build/be-negative-manual` @ bb2d6a59, which is #82 S1/S2 (ADR 0031) on `build/first-round`. This work is built **on top of #82**, because it shares `reverse.rs`, `movement.rs`, `stock_policy.rs`, `http/movement.rs`, the MCP and `openapi.json`.
 **Contract fragment:** `docs/adr/0032-manual-movement-reversal.openapi.yaml`.
 
+**Amendment 2026-12-30 (EST-10):** in D4, `Never` for the company's own stock holds only for products that aren't grain. Undoing a manual increase, or a purchase, of its own grain may leave it below zero, with a person's confirmation; an integration key and the assistant still get `insufficient_stock`. See Negative balances in [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md).
+
 ## Context
 
 - The farm took agrochemicals out of stock with manual exits that carry `used_in_harvest_id`, and that put their cost on the harvest.

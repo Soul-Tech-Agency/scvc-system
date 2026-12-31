@@ -133,6 +133,7 @@ test("pays a bill with a debit card: the money leaves its account once, and come
   await page.goto(`/financeiro/contas-a-pagar/${bill.id}`);
   await waitForHydration(page);
   await page.getByRole("button", { name: /^Estornar a baixa/ }).filter({ visible: true }).click();
+  await page.getByRole("alertdialog").getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
   await page.getByRole("alertdialog").getByRole("button", { name: "Estornar baixa" }).click();
   await expect(page.getByText("Baixa estornada.")).toBeVisible();
 

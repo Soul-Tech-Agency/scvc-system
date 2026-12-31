@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { aFiscalProfile, aTaxRule, ruralProducer, taxpayer } from "@/features/fiscal/test/factories";
+import { aFiscalProfile, aPurchase, aTaxRule, ruralProducer, taxpayer } from "@/features/fiscal/test/factories";
 import { draftKey } from "@/lib/drafts";
 import { anInvoice, aUser, pageOf } from "@/test/factories";
 
@@ -217,6 +217,26 @@ test.describe("Anexar nota recebida, step by step", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Arquivos" })).toBeVisible();
     await expect(page.getByText("Recuperamos o que você digitou.", { exact: true })).toHaveCount(0);
   });
+
+  test("warns that the purchase already has notes, accessible at every width", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/fiscal/notas/anexar?operacao=purchase&operacao_id=pu1", {
+      "GET /purchases/*": () => ({ status: 200, body: { data: aPurchase() } }),
+      "GET /invoices": () => ({ status: 200, body: pageOf([withPdf, { ...withPdf, id: "r2", number: "4820" }]) }),
+    });
+    await page.getByLabel("XML da nota (opcional)").setInputFiles({
+      name: "nf-4822.xml",
+      mimeType: "application/xml",
+      buffer: Buffer.from("<nfeProc/>"),
+    });
+    await continueTo(page, "A que se refere (opcional)");
+
+    await expect(
+      page.getByText("Esta compra já tem as notas 4821 e 4820. Se esta é de outra carga, pode ligar também."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Anexar nota" })).toBeEnabled();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
 });
 
 test.describe("Editar nota recebida, on one page with sections", () => {
@@ -243,6 +263,28 @@ test.describe("Editar nota recebida, on one page with sections", () => {
     await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Arquivos", "A que se refere (opcional)"]);
     await expect(page.getByRole("textbox", { name: "Número" })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("opens with the purchase it came from already chosen, links it and goes back there", { tag: "@visual" }, async ({ page }) => {
+    let body: unknown = null;
+    const purchase = aPurchase();
+    await open(page, `/fiscal/notas/r1/editar?operacao=purchase&operacao_id=${purchase.id}&retorno=%2Ffiscal%2Fnotas`, {
+      "GET /invoices/*": () => ({ status: 200, body: { data: withXml } }),
+      "GET /purchases/*": () => ({ status: 200, body: { data: purchase } }),
+      "PATCH /invoices/*": (request) => {
+        body = request.postDataJSON();
+        return { status: 200, body: { data: withXml } };
+      },
+    });
+
+    await expect(page.getByText("Compra de Soja · Ana · 12/10/2026")).toBeVisible();
+    await expect(page.getByText("Salve para ligar esta nota à compra.")).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+    await page.getByRole("button", { name: "Salvar" }).click();
+    await expect(page).toHaveURL(/\/fiscal\/notas(\?|$)/);
+    expect(body).toEqual({ operation: "purchase", operation_id: purchase.id, expected_operation_id: null });
   });
 
   test("saves with Enter and sends only what changed", async ({ page }) => {

@@ -47,11 +47,11 @@ Phone (360 px): the filters in a "Filtros" sheet (six of them, the switch includ
 | Dono | "Dono: Todos" | `PartnerCombobox` with the first options "Todos os donos" and "Estoque da companhia" | `dono` (a partner's id, or `companhia`) | `owner_id`, or `company_stock=true` for "Estoque da companhia" (never both: the API answers 422 `invalid`; Q17) |
 | Safra | "Safra: Todas" | `HarvestSelect` with the first option "Todas as safras" and the last "Sem safra" (all harvests, of any crop) | `safra` (a harvest's id, or `sem-safra`) | `harvest_id`, or `without_harvest=true` for "Sem safra" (never both; Q17) |
 | Mostrar saldos zerados | a `Switch` with the label "Mostrar saldos zerados", off | on shows the balances that reached zero; off hides them. It applies at once, as a filter does (5.1) | `zerados` (`true`) | `include_zero=true` (Q19) |
-| Mostrar safras fechadas | a `Switch`, off, after "Só saldos negativos"; only while that filter is on and no harvest is chosen | on includes the balances of the closed harvests | `fechadas` (`true`) | off sends `exclude_closed_harvests=true`; on sends nothing |
+| Mostrar safras fechadas | a `Switch`, off, after "Só saldos negativos"; only while that filter is on and no harvest is chosen | on includes the partners' balances of the closed harvests | `fechadas` (`true`) | off sends `exclude_closed_harvests=true`; on sends nothing |
 | Categoria | "Categoria: Todas" | the 14 categories (`product-form.md`), with the first option "Todas as categorias"; searchable ("Buscar categoria", texts in 6.12) | `categoria` | `category` |
 | Tipo | "Tipo: Todos" | the sub-items of the chosen category, with the first option "Todos os tipos"; searchable ("Buscar tipo"); disabled until a category is chosen, with the line "Escolha uma categoria." beside it | `tipo` | `subcategory` |
 
-**Negative balances (#72, any product of a partner since 2026-11-15):** the list shows balances below zero with a "Saldo negativo" badge, a warning notice above the filters with the company-wide count and the button "Ver saldos negativos", and the switch "Só saldos negativos" (`negativo=sim`, API `negative=true`) in the main filter row; with it on, "Mostrar saldos zerados" is disabled. After "Ver saldos negativos" the focus goes to that switch (to the "Filtros" button on a phone). The row action "Registrar transferência" is designed and not built. A closed harvest raises no warning (user, 2026-12-27): the notice and "Ver saldos negativos" both send `exclude_closed_harvests=true`, and the switch "Mostrar safras fechadas" includes the closed harvests. See `negative-balance.md`, section 2.
+**Negative balances (#72, any product of a partner since 2026-11-15; the company's own grain since 2026-12-30):** the list shows balances below zero with a "Saldo negativo" badge, a warning notice above the filters with the company-wide count and the button "Ver saldos negativos", and the switch "Só saldos negativos" (`negativo=sim`, API `negative=true`) in the main filter row; with it on, "Mostrar saldos zerados" is disabled. After "Ver saldos negativos" the focus goes to that switch (to the "Filtros" button on a phone). Such a row also offers "Registrar transferência". A partner's balance in a closed harvest raises no warning (user, 2026-12-27), the company's own does (user, 2026-12-30): the notice and "Ver saldos negativos" both send `exclude_closed_harvests=true`, and the switch "Mostrar safras fechadas" includes the partners' ones. See `negative-balance.md`, section 2.
 
 No default filter. Choosing a product clears nothing else. Changing the category clears "Tipo". Every change goes back to page 1. "Dono" and "Safra" each send one parameter or the other, never both (Q17): "Estoque da companhia" sends `company_stock=true` and no `owner_id`; "Sem safra" sends `without_harvest=true` and no `harvest_id`.
 
@@ -76,7 +76,8 @@ The order is the API's: by product name, then owner and harvest. The API hides t
 | Item | Visible when | Call |
 |---|---|---|
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?produto=…&dono=…&safra=…` |
-| Registrar movimento | owner or `movement:create` | goes to `/estoque/movimentos/novo?produto=…&dono=…&safra=…`, with the product, the owner, and the harvest already chosen |
+| Registrar transferência | owner or `movement:create`, only on a balance below zero | goes to `/estoque/movimentos/novo?tipo=transfer&produto=…&destino=…&safra=…&quantidade=…`, the transfer that covers it (`negative-balance.md`, section 6) |
+| Registrar movimento | owner or `stock_entry_exit:create` | goes to `/estoque/movimentos/novo?produto=…&dono=…&safra=…`, with the product, the owner, and the harvest already chosen |
 
 ## Actions
 
@@ -93,7 +94,7 @@ The page has no primary button: registering a movement is in the Movimentos area
 |---|---|
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty, no stock yet | `Empty` with icon `Boxes`, title "Nenhum saldo ainda", text "O estoque aparece aqui depois do primeiro movimento: uma entrada, um ticket ou uma compra.", button "Registrar movimento" (only with `movement:create`) |
+| Empty, no stock yet | `Empty` with icon `Boxes`, title "Nenhum saldo ainda", text "O estoque aparece aqui depois do primeiro movimento: uma entrada, um ticket ou uma compra.", button "Registrar movimento" (only with `stock_entry_exit:create`) |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros". With the switch off, the text adds "Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los." |
 | Error | `Alert` destructive with the API's message and "Tentar de novo". The negative-balance notice is a separate request: it still shows above the filters if its count came, and it shows nothing (no error of its own) if only the count failed (`negative-balance.md`, section 2) |
 | No permission | `ForbiddenState` |
@@ -113,7 +114,7 @@ The page has no primary button: registering a movement is in the Movimentos area
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived: `list` shows each balance with its value and average cost and filters by `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory`; grain is kept per harvest (and "sem safra") and is not valued here; only a partner's balance can be negative, for any product (#72, amendment 2026-11-15, `negative-balance.md`); a negative balance of a product that is not grain has the value R$ 0,00 and no average cost.
+None (no feature spec). Derived: `list` shows each balance with its value and average cost and filters by `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory`; grain is kept per harvest (and "sem safra") and is not valued here; only a partner's balance, of any product, and the company's own grain can be negative (#72; EST-10; `negative-balance.md`); a negative balance of a product that is not grain has the value R$ 0,00 and no average cost.
 
 ## Open points
 

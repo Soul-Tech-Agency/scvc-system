@@ -16,6 +16,7 @@ import {
   installmentValues,
   type InstallmentValue,
 } from "./installments-schema";
+import { paymentDateSchema } from "./payment-date";
 import { SETTLEMENT_MESSAGES, cardInstallmentsOf, type CardRules } from "./settlement-schema";
 
 export const INPUT_PURCHASE_MESSAGES = {
@@ -28,10 +29,17 @@ export const INPUT_PURCHASE_MESSAGES = {
   total: "O total da compra precisa ser maior que zero.",
   account: "Escolha a conta.",
   paidOn: "Informe a data do pagamento.",
+  freightValue: "Informe o valor do frete.",
+  freightPositive: "O valor do frete deve ser maior que zero.",
+  freightCarrier: "Escolha a transportadora.",
+  freightDueOn: "Informe o vencimento do frete.",
 };
 
 export const PAYMENT_MODES = ["installments", "paid"] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
+export const FREIGHT_MODES = ["none", "note", "carrier"] as const;
+export type FreightMode = (typeof FREIGHT_MODES)[number];
 
 export type InputPurchaseItemInput = {
   product: string | null;
@@ -47,6 +55,10 @@ export type InputPurchaseFormInput = {
   invoice: string;
   category: string | null;
   items: InputPurchaseItemInput[];
+  freight: FreightMode;
+  freightValue: NumberFieldValue;
+  freightCarrier: string | null;
+  freightDueOn: string;
   payment: PaymentMode;
   installments: InstallmentInput[];
   paidAccount: string | null;
@@ -62,6 +74,7 @@ export type InputPurchaseFormValues = {
   invoice: string | null;
   category: string;
   items: InputPurchaseItemValue[];
+  freight?: { value: number; carrier_id?: string; due_on?: string };
   payment:
     | { mode: "installments"; installments: InstallmentValue[] }
     | { mode: "paid"; account: string; paidOn: string; cardInstallments?: number };
@@ -74,8 +87,17 @@ export function itemsTotal(items: readonly InputPurchaseItemInput[]): number {
   );
 }
 
+export function supplierTotal({
+  items,
+  freight,
+  freightValue,
+}: Pick<InputPurchaseFormInput, "items" | "freight" | "freightValue">): number {
+  return itemsTotal(items) + (freight === "note" && typeof freightValue === "number" ? freightValue : 0);
+}
+
 const purchaseDate = dateSchema({ requiredMessage: INPUT_PURCHASE_MESSAGES.date });
-const paymentDate = dateSchema({ requiredMessage: INPUT_PURCHASE_MESSAGES.paidOn });
+const freightDate = dateSchema({ requiredMessage: INPUT_PURCHASE_MESSAGES.freightDueOn });
+const paymentDate = paymentDateSchema(INPUT_PURCHASE_MESSAGES.paidOn);
 
 function numberIssue(value: NumberFieldValue, required: string, positive: string | null): string | null {
   if (value === null) return required;
@@ -95,6 +117,10 @@ export function inputPurchaseFormSchema(
       invoice: z.string(),
       category: z.string().nullable(),
       items: z.array(z.custom<InputPurchaseItemInput>()),
+      freight: z.enum(FREIGHT_MODES),
+      freightValue: z.custom<NumberFieldValue>(),
+      freightCarrier: z.string().nullable(),
+      freightDueOn: z.string(),
       payment: z.enum(PAYMENT_MODES),
       installments: z.array(z.custom<InstallmentInput>()),
       paidAccount: z.string().nullable(),
@@ -119,8 +145,21 @@ export function inputPurchaseFormSchema(
         const cost = numberIssue(item.cost, INPUT_PURCHASE_MESSAGES.cost, null);
         if (cost) add(["items", index, "cost"], cost);
       });
-      const total = itemsTotal(values.items);
-      if (total <= 0) add(["items", INSTALLMENTS_ROOT], INPUT_PURCHASE_MESSAGES.total);
+      if (itemsTotal(values.items) <= 0) add(["items", INSTALLMENTS_ROOT], INPUT_PURCHASE_MESSAGES.total);
+      let freight: InputPurchaseFormValues["freight"];
+      if (values.freight !== "none") {
+        const { freightValue, freightPositive } = INPUT_PURCHASE_MESSAGES;
+        const value = numberIssue(values.freightValue, freightValue, freightPositive);
+        if (value) add(["freightValue"], value);
+        freight = { value: typeof values.freightValue === "number" ? values.freightValue : 0 };
+      }
+      if (freight && values.freight === "carrier") {
+        if (values.freightCarrier === null) add(["freightCarrier"], INPUT_PURCHASE_MESSAGES.freightCarrier);
+        const dueOn = freightDate.safeParse(values.freightDueOn);
+        if (!dueOn.success) add(["freightDueOn"], dueOn.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
+        else freight = { ...freight, carrier_id: values.freightCarrier ?? "", due_on: dueOn.data };
+      }
+      const total = supplierTotal(values);
       let payment: InputPurchaseFormValues["payment"] | null = null;
       if (values.payment === "installments") {
         for (const issue of installmentIssues(values.installments, total > 0 ? total : null)) {
@@ -157,6 +196,7 @@ export function inputPurchaseFormSchema(
           quantity: typeof item.quantity === "number" ? item.quantity : 0,
           cost: typeof item.cost === "number" ? item.cost : 0,
         })),
+        ...(freight ? { freight } : {}),
         payment,
       };
     });

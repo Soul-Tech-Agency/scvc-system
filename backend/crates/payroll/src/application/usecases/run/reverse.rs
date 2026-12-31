@@ -75,7 +75,7 @@ impl ReverseRunUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::october::{record_request, seed};
-    use crate::application::usecases::fixtures::{World, conflict_code, folha};
+    use crate::application::usecases::fixtures::{World, closed_month, conflict_code, folha};
     use crate::application::usecases::run::ReportedTotalsInput;
     use crate::application::usecases::run::correct::{CorrectRunRequest, CorrectRunUseCase};
     use crate::application::usecases::run::record::RecordRunUseCase;
@@ -148,5 +148,81 @@ mod tests {
                 "payroll.run.correct"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_run_of_a_closed_month_is_not_recorded_corrected_or_reversed_until_it_reopens() {
+        let mut world = World::farm();
+        let october = seed(&mut world);
+        let actor = folha(world.company_id);
+        let month = "2026-10-01".parse().unwrap();
+        let record = RecordRunUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.directories(),
+        );
+        let reverse = ReverseRunUseCase::new(world.store.clone());
+        let correct = CorrectRunUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.directories(),
+        );
+        let reversal = |run_id| ReverseRunRequest {
+            run_id,
+            base_number: 1,
+            reason: "Folha lançada na empresa errada".to_string(),
+        };
+
+        world.store.closed_months.close(world.company_id, month);
+        let recorded = record
+            .handle(&actor, record_request(&october, REPORTED_NET))
+            .await;
+        assert_eq!(
+            closed_month(recorded.map(|response| response.data)),
+            "2026-10-01"
+        );
+        assert!(world.store.runs.lock().unwrap().is_empty());
+
+        world.store.closed_months.reopen(world.company_id, month);
+        world.store.closed_months.close(Uuid::now_v7(), month);
+        let run_id = record
+            .handle(&actor, record_request(&october, REPORTED_NET))
+            .await
+            .unwrap()
+            .data
+            .run
+            .id();
+
+        world.store.closed_months.close(world.company_id, month);
+        let corrected = correct
+            .handle(
+                &actor,
+                CorrectRunRequest {
+                    run_id,
+                    base_number: 1,
+                    reason: "Valor errado".to_string(),
+                    reported: ReportedTotalsInput {
+                        earnings: REPORTED_EARNINGS,
+                        deductions: REPORTED_DEDUCTIONS,
+                        net: REPORTED_NET,
+                    },
+                    employees: october.inputs.clone(),
+                },
+            )
+            .await;
+        assert_eq!(
+            closed_month(corrected.map(|response| response.data)),
+            "2026-10-01"
+        );
+        let reversed = reverse.handle(&actor, reversal(run_id)).await;
+        assert_eq!(
+            closed_month(reversed.map(|response| response.data)),
+            "2026-10-01"
+        );
+        assert_eq!(world.store.versions.lock().unwrap().len(), 1);
+        assert_eq!(world.store.action_names(), ["payroll.run.record"]);
+
+        world.store.closed_months.reopen(world.company_id, month);
+        reverse.handle(&actor, reversal(run_id)).await.unwrap();
     }
 }

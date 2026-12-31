@@ -28,6 +28,19 @@ pub fn end_of(date: NaiveDate) -> DateTime<Utc> {
     start_of(date + Duration::days(1)) - Duration::microseconds(1)
 }
 
+pub const AFTER_TODAY: &str = "A data não pode ser depois de hoje.";
+
+/// The day money moved: today in Brasília at the latest.
+pub fn check_not_future(date: NaiveDate, field: &'static str) -> Result<(), DomainError> {
+    if date > today() {
+        return Err(DomainError::Invalid {
+            field,
+            message: AFTER_TODAY.to_string(),
+        });
+    }
+    Ok(())
+}
+
 pub fn format_date(date: NaiveDate) -> String {
     date.format("%d/%m/%Y").to_string()
 }

@@ -471,12 +471,15 @@ async fn qa_s2_the_deadline_answers_409_and_the_dropped_transaction_writes_nothi
 async fn qa_s2_a_one_item_batch_refusal_carries_its_index(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
-    let own = json!({ "kind": "adjustment", "direction": "decrease", "reason": "Contagem", "lines": [{ "product_id": world.soy, "owner_id": null, "harvest_id": world.harvest, "quantity": 1_000 }] });
-    let mut long = own.clone();
+    let mut long = json!({ "kind": "adjustment", "direction": "decrease", "reason": "Contagem", "lines": [{ "product_id": world.soy, "owner_id": null, "harvest_id": world.harvest, "quantity": 1_000 }] });
     long["reason"] = json!("x".repeat(LONG_REASON));
+    let partner = world
+        .producer("Parceiro A", "(14) 98888-7001", "529.982.247-25")
+        .await;
+    let loss = json!({ "kind": "loss", "reason": "Quebra", "lines": [{ "product_id": world.soy, "owner_id": partner, "harvest_id": world.harvest, "quantity": 1_000 }] });
 
     for path in [QA_PREVIEW, QA_BATCH] {
-        for (movement, code) in [(&long, "invalid"), (&own, "insufficient_stock")] {
+        for (movement, code) in [(&long, "invalid"), (&loss, "insufficient_stock")] {
             let (status, refused) = world
                 .call("POST", path, Some(json!({ "movements": [movement] })))
                 .await;
@@ -523,7 +526,7 @@ async fn qa_s2_d51_the_preview_lists_every_taking_line_in_item_order(pool: PgPoo
     let movements = json!([
         adjust(Some(&b), "decrease", 1_000),
         adjust(Some(&a), "increase", 2_000),
-        { "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": true, "lines": [line(Some(&a), 4_000), line(None, 4_000)] },
+        { "kind": "transfer", "transfer_purpose": "correction", "reason": "Acerto", "confirm_negative_balance": true, "lines": [line(Some(&a), 4_000), line(None, 4_000)] },
         adjust(Some(&a), "decrease", 4_000),
         adjust(None, "decrease", 1_000),
     ]);

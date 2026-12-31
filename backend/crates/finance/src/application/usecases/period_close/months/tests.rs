@@ -329,7 +329,7 @@ async fn a_closed_account_shows_its_close_and_what_its_reopen_would_reopen() {
         account.can_close,
         Some(Err(CloseBlock::PeriodAlreadyClosed))
     );
-    assert!(!detail.stock_locked);
+    assert!(detail.stock_locked);
     assert!(!detail.changed_after_close);
     assert_eq!(detail.owner_count, 1);
 }
@@ -527,7 +527,7 @@ async fn the_reconciliation_preview_names_the_closed_months_and_whether_the_clos
 
     let view = bench
         .reader()
-        .read(bench.company_id, &found, date(JULY))
+        .read(&bench.owner(), &found, date(JULY))
         .await
         .unwrap();
 
@@ -541,7 +541,7 @@ async fn the_reconciliation_preview_names_the_closed_months_and_whether_the_clos
     assert!(view.close.unwrap().month_closed);
     let august = bench
         .reader()
-        .read(bench.company_id, &found, date(AUGUST))
+        .read(&bench.owner(), &found, date(AUGUST))
         .await
         .unwrap();
     assert!(!august.close.unwrap().month_closed);

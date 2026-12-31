@@ -23,7 +23,6 @@ const common = {
   open: true,
   onOpenChange: () => undefined,
   month: MONTH,
-  withFunrural: false,
   stockLocked: false,
   onRefresh: () => undefined,
 };

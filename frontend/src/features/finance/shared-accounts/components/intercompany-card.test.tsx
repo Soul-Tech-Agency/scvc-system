@@ -31,7 +31,7 @@ import {
   aTransaction,
   anAccount,
 } from "../../test/factories";
-import { renderPage, serveAccounts, serveCards, serveTitle, serveTransactions } from "../../test/helpers";
+import { giveReason, renderPage, serveAccounts, serveCards, serveTitle, serveTransactions } from "../../test/helpers";
 import {
   CREDIT_OFFER,
   LINK_ID,
@@ -314,6 +314,7 @@ describe("undoing the payment in the company that paid", () => {
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByText(/^A compra sai do cartão/)).toBeInTheDocument();
     expect(screen.getByRole("alertdialog")).toContainElement(document.activeElement as HTMLElement);
+    await giveReason();
     await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
     await waitFor(() => expect(calls).toHaveLength(1));
   });
@@ -345,9 +346,11 @@ describe("undoing the payment in the company that paid", () => {
     serveReversal(() => answer);
     renderPage(dialog());
     await screen.findByText(/^A compra sai do cartão/);
+    await giveReason();
     await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
     expect(await screen.findByText(message)).toBeInTheDocument();
     answer = failure(422, "card_purchase_has_refund", refund);
+    await giveReason();
     await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
     expect(await screen.findByText(refund)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Estornar baixa" })).not.toBeInTheDocument();
@@ -406,6 +409,7 @@ describe("the purchase on the card's bill", () => {
       ),
     ).toBeInTheDocument();
     act(() => setActiveCompanyId("company-2"));
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar pagamento" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Pagamento estornado."));
     expect(calls).toEqual([{ id: PAYMENT_ID, company: "company-1" }]);

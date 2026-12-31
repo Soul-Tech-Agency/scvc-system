@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::InventoryState;
+use super::harvest::present;
 use crate::application::usecases::product::get::GetProductRequest;
 use crate::application::usecases::product::list::ListProductsRequest;
 use crate::application::usecases::product::purge::PurgeProductRequest;
@@ -28,6 +29,9 @@ pub struct RegisterProductBody {
     subcategory: Option<String>,
     #[schema(example = "liter")]
     unit: String,
+    /// Seeds in kg: grams per package
+    #[schema(example = 20000)]
+    package_grams: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -35,6 +39,10 @@ pub struct RegisterProductBody {
 pub struct UpdateProductBody {
     #[schema(example = "Diesel S10 comum")]
     name: Option<String>,
+    /// Seeds in kg: grams per package
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>, example = 20000)]
+    package_grams: Option<Option<i64>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -47,6 +55,8 @@ pub struct ProductData {
     subcategory: Option<String>,
     #[schema(example = "liter")]
     unit: String,
+    #[schema(required = true, example = 20000)]
+    package_grams: Option<i64>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -60,6 +70,7 @@ impl From<&Product> for ProductData {
             category: product.category().category().to_string(),
             subcategory: product.category().subcategory().map(str::to_string),
             unit: product.unit().as_str().to_string(),
+            package_grams: product.package_grams(),
             created_at: product.created_at(),
             deleted_at: product.deleted_at(),
         }
@@ -134,6 +145,7 @@ pub async fn register(
                 category: body.category,
                 subcategory: body.subcategory,
                 unit: body.unit,
+                package_grams: body.package_grams,
             },
         )
         .await?;
@@ -217,7 +229,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The product's id")),
     request_body(
         content = UpdateProductBody,
-        description = "Only the name can change; the category, the sub-item, and the unit cannot, and any other field answers 400"
+        description = "Only the name and a seed's `package_grams` (`null` clears it) can change; the category, the sub-item, and the unit cannot, and any other field answers 400"
     ),
     responses(
         (status = 200, description = "The product with the change", body = ProductBody),
@@ -226,7 +238,7 @@ pub async fn get(
         (status = 403, description = "Missing `product:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another product of the company has this name (`product_name_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid name (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid name, or a `package_grams` that isn't of a seed in kilograms or isn't above zero (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -243,6 +255,7 @@ pub async fn update(
             UpdateProductRequest {
                 id,
                 name: body.name,
+                package_grams: body.package_grams,
             },
         )
         .await?;
@@ -263,7 +276,7 @@ pub async fn update(
         (status = 403, description = "Missing `product:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The product was changed at the same time, or a movement just put stock in it (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A balance of the product is not zero (`product_has_stock`)", body = ErrorBody),
+        (status = 422, description = "A balance of the product is not zero (`product_has_stock`), or it is a grain's residue product (`product_is_residue_product`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -293,7 +306,7 @@ pub async fn remove(
         (status = 403, description = "Only an owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The product was used or changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The product is in a movement line (`product_in_use`)", body = ErrorBody),
+        (status = 422, description = "The product is in a movement line (`product_in_use`), or is or was a grain's residue product (`product_is_residue_product`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

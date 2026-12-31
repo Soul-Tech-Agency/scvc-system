@@ -274,6 +274,11 @@ mod tests {
 
     use super::*;
 
+    fn party_subscribers(pool: &PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+        let links = crate::adapters::StaffEmployeeLinks::new(pool.clone());
+        party::subscribers(pool.clone(), Arc::new(links))
+    }
+
     #[derive(Clone, Copy)]
     enum Behavior {
         Succeed,
@@ -898,7 +903,7 @@ mod tests {
         let occurred_at = event.occurred_at;
         let id = publish(&pool, event).await;
 
-        let dispatched = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()))
+        let dispatched = Dispatcher::new(pool.clone(), party_subscribers(&pool))
             .dispatch_batch()
             .await
             .unwrap();
@@ -926,7 +931,7 @@ mod tests {
                 channel: None,
             },
         );
-        let dispatcher = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()));
+        let dispatcher = Dispatcher::new(pool.clone(), party_subscribers(&pool));
 
         publish(&pool, event.clone()).await;
         dispatcher.dispatch_batch().await.unwrap();
@@ -963,7 +968,7 @@ mod tests {
         party::migrate(&pool).await.unwrap();
         let id = publish(&pool, user_purged()).await;
 
-        let dispatched = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()))
+        let dispatched = Dispatcher::new(pool.clone(), party_subscribers(&pool))
             .dispatch_batch()
             .await
             .unwrap();

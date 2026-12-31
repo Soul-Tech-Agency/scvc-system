@@ -7,6 +7,7 @@ import { useForm, useWatch, type Control } from "react-hook-form";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -44,6 +45,8 @@ export const CANCEL_TEXTS = {
   confirm: "Cancelar nota",
   pending: "Cancelando…",
   success: "Nota cancelada.",
+  keepsSale: "Cancelar a nota não desfaz a venda, o estoque nem a conta a receber.",
+  seeSale: "Ver venda",
   gateway: "Não conseguimos falar com a SEFAZ. Tente de novo em alguns minutos.",
 } as const;
 
@@ -67,6 +70,7 @@ function ReasonCounter({ control }: { control: Control<CancelInvoiceInput, unkno
 export function CancelInvoiceDialog({
   invoiceId,
   number,
+  sale,
   open,
   onOpenChange,
   onChanged,
@@ -75,6 +79,7 @@ export function CancelInvoiceDialog({
 }: {
   invoiceId: string;
   number: string;
+  sale?: { href: string | null } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChanged: () => void;
@@ -172,7 +177,22 @@ export function CancelInvoiceDialog({
       >
         <DialogHeader>
           <DialogTitle>{`Cancelar a nota ${number}?`}</DialogTitle>
-          <DialogDescription>{CANCEL_TEXTS.description}</DialogDescription>
+          <DialogDescription className="flex flex-col gap-2">
+            <span>{CANCEL_TEXTS.description}</span>
+            {sale ? (
+              <WarningNote>
+                {CANCEL_TEXTS.keepsSale}
+                {sale.href ? (
+                  <>
+                    {" "}
+                    <TextLink href={sale.href} className="text-current underline">
+                      {CANCEL_TEXTS.seeSale}
+                    </TextLink>
+                  </>
+                ) : null}
+              </WarningNote>
+            ) : null}
+          </DialogDescription>
         </DialogHeader>
         <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
           {refusal ? <ErrorNotice message={refusal.message}>{refusal.detail}</ErrorNotice> : null}

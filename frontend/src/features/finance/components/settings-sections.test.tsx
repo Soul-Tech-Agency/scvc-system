@@ -9,6 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
+import { financeSettingsKeys } from "../api/keys";
 import { someSettings } from "../test/factories";
 import { renderPage, servePartners, serveSettings } from "../test/helpers";
 import { FinanceSettingsPage } from "./settings-page";
@@ -29,7 +30,7 @@ function capturePatch(reply: (body: Record<string, unknown>) => Response | Retur
       const body = (await request.json()) as Record<string, unknown>;
       bodies.push(body);
       const answer = reply(body);
-      return answer instanceof Response ? answer : response(200).json({ data: answer });
+      return answer instanceof Response ? answer : response(200).json({ data: answer, meta: { withdrawals_in_closed_months: 0 } });
     }),
   );
   return bodies;
@@ -108,7 +109,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     serveSettings(someSettings({ buyer_payment_business_days: 2, producer_payment_business_days: 3 }));
     const bodies = capturePatch(() => someSettings({ buyer_payment_business_days: null, producer_payment_business_days: 3 }));
     const success = vi.spyOn(notify, "success");
-    renderPage(<FinanceSettingsPage />);
+    const { queryClient } = renderPage(<FinanceSettingsPage />);
 
     const buyer = await screen.findByRole("textbox", { name: /^Prazo do comprador em dias úteis/ });
     expect(buyer).toHaveValue("2");
@@ -119,16 +120,18 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas.",
+        "Os prazos do comprador e do produtor valem para as próximas compras e vendas sem contrato, e dá para mudar a data em cada uma. Se o preço vier dias depois, o prazo conta do dia do preço. Contas que já existem não mudam. Contratos e retiradas não usam estes prazos. O assistente também os usa para dizer quanto grão a companhia ainda pode receber.",
       ),
     ).toBeInTheDocument();
     expect(buyer).toHaveAccessibleDescription(
-      "Quantos dias úteis o comprador leva para pagar a companhia. Deixe em branco para limpar.",
+      "Depois da venda sem contrato, em quantos dias úteis vence a conta a receber. Em branco, vence no dia da venda.",
     );
+    queryClient.setQueryData([...financeSettingsKeys.defaultDue(), "2026-03-10"], { sale: null, purchase: null });
     await userEvent.clear(buyer);
     await userEvent.click(screen.getByRole("button", { name: "Salvar prazos" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
     expect(bodies).toEqual([{ buyer_payment_business_days: null }]);
+    expect(queryClient.getQueryData([...financeSettingsKeys.defaultDue(), "2026-03-10"])).toBeUndefined();
   });
 
   it("saves the shortfall charge term in business days", async () => {
@@ -138,7 +141,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
 
     const term = await screen.findByRole("textbox", { name: /^Prazo da cobrança de isenção em dias úteis/ });
     expect(term).toHaveAccessibleDescription(
-      "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação. Deixe em branco para limpar.",
+      "Proposto como vencimento quando o financeiro aprova uma taxa de secagem e limpeza a cobrar (isenção excedida). Em branco, vence no dia da aprovação. Deixe em branco para limpar.",
     );
     await userEvent.type(term, "5");
     await userEvent.click(screen.getByRole("button", { name: "Salvar prazos" }));

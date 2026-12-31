@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -8,17 +9,30 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::open_month::ensure_open;
+use crate::application::ports::closed_months::ClosedMonths;
+#[cfg(test)]
+use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::enterprise::entities::allocation::{Allocation, AllocationSplit, Share};
 use crate::enterprise::value_objects::competence::Competence;
 
 pub struct PgAllocationRepository {
     pool: PgPool,
+    closed_months: Arc<dyn ClosedMonths>,
 }
 
 impl PgAllocationRepository {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, closed_months: Arc<dyn ClosedMonths>) -> Self {
+        Self {
+            pool,
+            closed_months,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_open_months(pool: PgPool) -> Self {
+        Self::new(pool, Arc::new(FakeClosedMonths::default()))
     }
 }
 
@@ -97,6 +111,44 @@ fn restore(row: AllocationRow, shares: Vec<Share>) -> Result<Allocation, DomainE
     ))
 }
 
+/// One change at a time to the divisions of each employee, until the transaction ends: a month's
+/// and the default are different rows, so no unique index stops one from missing the other.
+async fn wait_for_changes(
+    conn: &mut PgConnection,
+    employee_ids: &[Uuid],
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(id::text, 0))
+         FROM (SELECT DISTINCT id FROM unnest($1::uuid[]) AS e (id) ORDER BY id) AS ordered",
+    )
+    .bind(employee_ids)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The same choice as `services::allocation`: `default_in_effect` for a default, and `effective`
+/// for a month, its own or the latest default.
+async fn recorded_in_effect(
+    conn: &mut PgConnection,
+    allocation: &Allocation,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM payroll.allocations
+         WHERE company_id = $1 AND employee_id = $2 AND superseded_at IS NULL
+           AND (($4 = 'month' AND scope = 'month' AND valid_from = $3)
+                OR (scope = 'default' AND valid_from <= $3))
+         ORDER BY (scope = 'month') DESC, valid_from DESC
+         LIMIT 1",
+    )
+    .bind(allocation.company_id())
+    .bind(allocation.employee_id())
+    .bind(allocation.valid_from().first_day())
+    .bind(allocation.scope().as_str())
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
 fn sum_violation(error: sqlx::Error) -> RepositoryError {
     match error
         .as_database_error()
@@ -154,10 +206,25 @@ impl AllocationRepository for PgAllocationRepository {
     async fn set(
         &self,
         allocations: &[Allocation],
+        expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let periods: BTreeSet<(Uuid, NaiveDate)> = allocations
+            .iter()
+            .map(|allocation| (allocation.company_id(), allocation.valid_from().first_day()))
+            .collect();
+        for (company_id, month) in periods {
+            ensure_open(&mut tx, self.closed_months.as_ref(), company_id, month).await?;
+        }
+        let employees: Vec<Uuid> = allocations.iter().map(Allocation::employee_id).collect();
+        wait_for_changes(&mut tx, &employees).await?;
         for allocation in allocations {
+            if let Some(expected) = expected
+                && recorded_in_effect(&mut tx, allocation).await? != expected
+            {
+                return Err(RepositoryError::Conflict("allocations_key".to_string()));
+            }
             sqlx::query(
                 "UPDATE payroll.allocations SET superseded_at = $5
                  WHERE company_id = $1 AND employee_id = $2 AND scope = $3 AND valid_from = $4
@@ -185,6 +252,14 @@ impl AllocationRepository for PgAllocationRepository {
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        ensure_open(
+            &mut tx,
+            self.closed_months.as_ref(),
+            company_id,
+            competence.first_day(),
+        )
+        .await?;
+        wait_for_changes(&mut tx, &[employee_id]).await?;
         let cleared = sqlx::query(
             "UPDATE payroll.allocations SET superseded_at = now()
              WHERE company_id = $1 AND employee_id = $2 AND scope = 'month' AND valid_from = $3

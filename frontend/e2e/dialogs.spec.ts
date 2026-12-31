@@ -353,6 +353,7 @@ test.describe("AsyncCombobox", () => {
     await page.getByRole("button", { name: "Limpar produto" }).click();
     await expect(trigger).toHaveText("Escolha o produto");
     await expect(page.getByRole("button", { name: "Limpar produto" })).toHaveCount(0);
+    await expect(trigger).toBeFocused();
   });
 
   test("says when nothing was found and offers to register", async ({ page }) => {

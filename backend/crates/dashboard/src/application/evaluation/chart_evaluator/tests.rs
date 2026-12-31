@@ -189,6 +189,7 @@ fn category(name: &str, amounts: &[(&str, bool, i128)]) -> CategoryMonths {
                 month: day(month),
                 payroll: *payroll,
                 amount: *amount,
+                encontro: 0,
             })
             .collect(),
     }
@@ -868,9 +869,14 @@ fn with(world: &World, side: OpenSide, name: Option<&str>, amount: i128) -> Uuid
     let id = Uuid::now_v7();
     world.sources.change(|figures| {
         let partner_id = Some(id);
-        figures
-            .open_by_partner
-            .push((side, PartnerAmount { partner_id, amount }));
+        figures.open_by_partner.push((
+            side,
+            PartnerAmount {
+                partner_id,
+                amount,
+                encontro: 0,
+            },
+        ));
         if let Some(name) = name {
             figures.partner_names.insert(id, name.to_string());
         }
@@ -923,6 +929,7 @@ async fn who_was_removed_and_what_has_no_supplier_keep_their_bars_without_a_name
         let none = PartnerAmount {
             partner_id: None,
             amount: 10_000,
+            encontro: 0,
         };
         figures.open_by_partner.push((OpenSide::ToPay, none));
         figures.paid_by_partner = vec![none];
@@ -1376,6 +1383,7 @@ async fn who_sold_and_who_bought_the_grain_are_ranked_in_sacks() {
     let partner = |partner_id, sacks| PartnerAmount {
         partner_id,
         amount: grams(sacks),
+        encontro: 0,
     };
     world.sources.change(|figures| {
         figures.partner_names = HashMap::from([(known, "João".to_string())]);
@@ -1566,6 +1574,43 @@ async fn the_cost_of_each_field_is_per_hectare_and_never_added_up() {
 }
 
 #[tokio::test]
+async fn the_cost_of_a_field_never_carries_payroll_to_who_cannot_read_it() {
+    let world = World::new();
+    let planting_id = Uuid::now_v7();
+    world.sources.change(|figures| {
+        figures.planting_costs = vec![PlantingCost {
+            planting_id,
+            field_name: "Talhão A".to_string(),
+            property_name: None,
+            planted_area_m2: 10_000,
+            applications: 1_000,
+        }];
+        figures.planting_expenses = HashMap::from([(planting_id, 500)]);
+        figures.planting_payroll = HashMap::from([(planting_id, 9_000)]);
+    });
+    let card = ReadyChart::FieldCostPerHectare {
+        harvest: world.soy_harvest,
+    };
+
+    for (permissions, value, notes) in [
+        (&["field_cost:read"][..], "15.00", vec![Note::PayrollHidden]),
+        (
+            &["field_cost:read", "payroll_summary:read"][..],
+            "15.00",
+            vec![Note::PayrollHidden],
+        ),
+        (&["field_cost:read", "payroll:read"][..], "105.00", vec![]),
+    ] {
+        let chart = evaluated(&world, &world.member(permissions), card)
+            .await
+            .unwrap();
+
+        assert_eq!(bars(&chart).bars[0].1, value);
+        assert_eq!(chart.notes, notes);
+    }
+}
+
+#[tokio::test]
 async fn a_field_name_that_repeats_among_the_bars_has_its_property() {
     let world = World::new();
     let planting = |name: &str, property: Option<&str>, applications| PlantingCost {
@@ -1685,4 +1730,22 @@ async fn the_yield_of_each_field_is_in_sacks_per_hectare_and_never_added_up() {
         ]
     );
     assert_eq!((bars(&chart).rest, bars(&chart).total), (None, ("", false)));
+}
+
+#[tokio::test]
+async fn a_chart_says_how_much_of_it_was_an_encontro() {
+    let world = World::new();
+    let mut freight = category("Frete", &[("2026-11-01", false, 30_000)]);
+    freight.amounts[0].encontro = 12_345;
+    expenses(&world, vec![freight]);
+
+    let chart = of_owner(
+        &world,
+        ReadyChart::ExpensesByCategory {
+            period: ChartPeriod::ThisMonth,
+        },
+    )
+    .await;
+
+    assert_eq!(chart.encontro.as_deref(), Some("123.45"));
 }

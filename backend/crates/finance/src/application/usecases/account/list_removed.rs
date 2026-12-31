@@ -68,7 +68,13 @@ mod tests {
         for name in ["Banco antigo", "Caixa antigo"] {
             let account = kit.account(name, 0);
             RemoveAccountUseCase::new(kit.repositories.clone())
-                .handle(&kit.owner(), RemoveAccountRequest { id: account.id() })
+                .handle(
+                    &kit.owner(),
+                    RemoveAccountRequest {
+                        id: account.id(),
+                        confirm_closed_months: false,
+                    },
+                )
                 .await
                 .unwrap();
         }

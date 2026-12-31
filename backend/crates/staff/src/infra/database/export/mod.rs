@@ -12,6 +12,9 @@ const ADJUSTMENTS: &str = "funcionarios/ajustes_de_ponto.csv";
 const CLOSINGS: &str = "funcionarios/meses_fechados.csv";
 const SALARY_LAUNCHES: &str = "funcionarios/salarios_lancados.csv";
 const SALARY_HISTORY: &str = "funcionarios/salarios_historico.csv";
+const SALARY_STOPS: &str = "funcionarios/salarios_parados.csv";
+const WORK_SCHEDULES: &str = "funcionarios/horarios_previstos.csv";
+const ABSENCES: &str = "funcionarios/ausencias.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -32,6 +35,9 @@ pub async fn export_company(
         closings(&mut tx, company_id).await?,
         salary_launches(&mut tx, company_id).await?,
         salary_history(&mut tx, company_id).await?,
+        salary_stops(&mut tx, company_id).await?,
+        work_schedules(&mut tx, company_id).await?,
+        absences(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -59,6 +65,14 @@ fn origin_label(origin: &str) -> &str {
     match origin {
         "employee" => "Funcionário",
         "manager" => "Gestor",
+        other => other,
+    }
+}
+
+fn role_label(role: &str) -> &str {
+    match role {
+        "entrada" => "Entrada",
+        "saida" => "Saída",
         other => other,
     }
 }
@@ -101,6 +115,9 @@ struct EmployeeRow {
     salary: Option<i64>,
     pay_day: Option<i16>,
     salary_category_id: Option<Uuid>,
+    informed_paid_month: Option<NaiveDate>,
+    expected_to_punch: Option<bool>,
+    cost_center_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -112,7 +129,8 @@ async fn employees(
     let rows: Vec<EmployeeRow> = sqlx::query_as(
         "SELECT e.id, e.partner_id, e.kind, e.job_title, e.admitted_on, e.terminated_on,
                 e.user_id, e.notes, e.created_at, e.deleted_at, s.amount AS salary, s.pay_day,
-                s.category_id AS salary_category_id
+                s.category_id AS salary_category_id, s.informed_paid_month, e.expected_to_punch,
+                e.cost_center_id
          FROM staff.employees e
          LEFT JOIN staff.employee_salaries s
            ON s.employee_id = e.id AND s.company_id = e.company_id
@@ -137,6 +155,9 @@ async fn employees(
         "Salário",
         "Dia do pagamento",
         "Id da categoria do salário",
+        "Mês informado como pago",
+        "Aparece no ponto sem marcação",
+        "Id do centro de custo",
     ]);
     for row in rows {
         csv.row([
@@ -155,6 +176,13 @@ async fn employees(
                 .map(|day| CsvField::integer(i64::from(day)))
                 .unwrap_or_default(),
             optional_uuid(row.salary_category_id),
+            row.informed_paid_month
+                .map(|month| CsvField::text(month_label(month)))
+                .unwrap_or_default(),
+            row.expected_to_punch
+                .map(CsvField::boolean)
+                .unwrap_or_default(),
+            optional_uuid(row.cost_center_id),
         ]);
     }
     csv.finish(EMPLOYEES).map_err(corrupt)
@@ -168,6 +196,11 @@ struct PunchRow {
     origin: String,
     disregarded: bool,
     created_at: DateTime<Utc>,
+    chosen_role: Option<String>,
+    role_accepted: Option<bool>,
+    role_checked_by: Option<Uuid>,
+    role_checked_at: Option<DateTime<Utc>>,
+    role_reason: Option<String>,
 }
 
 async fn punches(
@@ -175,7 +208,8 @@ async fn punches(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<PunchRow> = sqlx::query_as(
-        "SELECT id, employee_id, punched_at, origin, disregarded, created_at
+        "SELECT id, employee_id, punched_at, origin, disregarded, created_at, chosen_role,
+                role_accepted, role_checked_by, role_checked_at, role_reason
          FROM staff.time_punches
          WHERE company_id = $1
          ORDER BY employee_id, punched_at, id",
@@ -191,6 +225,11 @@ async fn punches(
         "Origem",
         "Desconsiderada",
         "Criada em",
+        "Escolha do funcionário",
+        "Escolha aceita",
+        "Conferida por",
+        "Conferida em",
+        "Motivo da conferência",
     ]);
     for row in rows {
         csv.row([
@@ -200,6 +239,16 @@ async fn punches(
             CsvField::text(origin_label(&row.origin).to_string()),
             CsvField::boolean(row.disregarded),
             CsvField::date_time(row.created_at),
+            row.chosen_role
+                .as_deref()
+                .map(|role| CsvField::text(role_label(role).to_string()))
+                .unwrap_or_default(),
+            row.role_accepted.map(CsvField::boolean).unwrap_or_default(),
+            row.role_checked_by.map(CsvField::uuid).unwrap_or_default(),
+            row.role_checked_at
+                .map(CsvField::date_time)
+                .unwrap_or_default(),
+            row.role_reason.map(CsvField::text).unwrap_or_default(),
         ]);
     }
     csv.finish(PUNCHES).map_err(corrupt)
@@ -416,24 +465,189 @@ async fn salary_history(
     csv.finish(SALARY_HISTORY).map_err(corrupt)
 }
 
+/// The months a member stopped launching (FOL F7).
+async fn salary_stops(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<(Uuid, NaiveDate, Option<NaiveDate>, String)> = sqlx::query_as(
+        "SELECT employee_id, first_month, last_month, reason FROM staff.salary_stops
+         WHERE company_id = $1
+         ORDER BY employee_id, first_month",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut csv = CsvWriter::new([
+        "Id do funcionário",
+        "Primeiro mês parado",
+        "Último mês parado",
+        "Motivo",
+    ]);
+    for (employee_id, first, last, reason) in rows {
+        csv.row([
+            CsvField::uuid(employee_id),
+            CsvField::text(month_label(first)),
+            CsvField::text(last.map(month_label).unwrap_or_default()),
+            CsvField::text(reason),
+        ]);
+    }
+    csv.finish(SALARY_STOPS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct WorkScheduleRow {
+    employee_id: Uuid,
+    starts_on: NaiveDate,
+    minutes: Vec<i32>,
+    saved_by: Uuid,
+    saved_at: DateTime<Utc>,
+    removed_by: Option<Uuid>,
+    removed_at: Option<DateTime<Utc>>,
+}
+
+/// The removed ones too, as in `absences`: they tell who changed what (#170).
+async fn work_schedules(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<WorkScheduleRow> = sqlx::query_as(
+        "SELECT employee_id, starts_on, minutes, saved_by, saved_at, removed_by, removed_at
+         FROM staff.work_schedules
+         WHERE company_id = $1
+         ORDER BY employee_id, starts_on",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut csv = CsvWriter::new([
+        "Id do funcionário",
+        "A partir de",
+        "Segunda",
+        "Terça",
+        "Quarta",
+        "Quinta",
+        "Sexta",
+        "Sábado",
+        "Domingo",
+        "Salvo por",
+        "Salvo em",
+        "Removido por",
+        "Removido em",
+    ]);
+    for row in rows {
+        let hours = |weekday: usize| {
+            let minutes = row.minutes.get(weekday).copied().unwrap_or_default();
+            CsvField::text(format!("{}h{:02}", minutes / 60, minutes % 60))
+        };
+        csv.row([
+            CsvField::uuid(row.employee_id),
+            CsvField::date(row.starts_on),
+            hours(0),
+            hours(1),
+            hours(2),
+            hours(3),
+            hours(4),
+            hours(5),
+            hours(6),
+            CsvField::uuid(row.saved_by),
+            CsvField::date_time(row.saved_at),
+            optional_uuid(row.removed_by),
+            optional_time(row.removed_at),
+        ]);
+    }
+    csv.finish(WORK_SCHEDULES).map_err(corrupt)
+}
+
+fn absence_label(kind: &str) -> &str {
+    match kind {
+        "vacation" => "Férias",
+        "day_off" => "Folga",
+        "justified_absence" => "Falta justificada",
+        "absence" => "Falta",
+        other => other,
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct AbsenceRow {
+    id: Uuid,
+    employee_id: Uuid,
+    kind: String,
+    starts_on: NaiveDate,
+    ends_on: NaiveDate,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    removed_by: Option<Uuid>,
+    removed_at: Option<DateTime<Utc>>,
+}
+
+async fn absences(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<AbsenceRow> = sqlx::query_as(
+        "SELECT id, employee_id, kind, starts_on, ends_on, created_by, created_at, removed_by,
+                removed_at
+         FROM staff.absences
+         WHERE company_id = $1
+         ORDER BY employee_id, starts_on, created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do funcionário",
+        "Tipo",
+        "Primeiro dia",
+        "Último dia",
+        "Registrada por",
+        "Registrada em",
+        "Removida por",
+        "Removida em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.employee_id),
+            CsvField::text(absence_label(&row.kind)),
+            CsvField::date(row.starts_on),
+            CsvField::date(row.ends_on),
+            CsvField::uuid(row.created_by),
+            CsvField::date_time(row.created_at),
+            optional_uuid(row.removed_by),
+            optional_time(row.removed_at),
+        ]);
+    }
+    csv.finish(ABSENCES).map_err(corrupt)
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
 
     use super::*;
+    use crate::application::repositories::traits::absence_repository::AbsenceRepository;
     use crate::application::repositories::traits::employee_repository::EmployeeRepository;
     use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
     use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
-    use crate::application::usecases::fixtures::{World, at, date};
+    use crate::application::repositories::traits::work_schedule_repository::{
+        ExpectedHoursRead, WorkScheduleRepository,
+    };
+    use crate::application::usecases::fixtures::{FULL_WEEK, World, at, date};
     use crate::enterprise::entities::time_punch::TimePunch;
     use crate::enterprise::entities::time_punch_adjustment::{Adjustment, TimePunchAdjustment};
     use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
     use crate::enterprise::value_objects::month::Month;
+    use crate::enterprise::value_objects::pairing::PunchRole;
     use crate::enterprise::value_objects::punch_origin::PunchOrigin;
+    use crate::infra::database::absence_repository::PgAbsenceRepository;
     use crate::infra::database::employee_repository::PgEmployeeRepository;
     use crate::infra::database::testing::{action, migrate};
     use crate::infra::database::time_punch_repository::PgTimePunchRepository;
     use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+    use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
     fn text(entry: &ExportEntry) -> String {
         String::from_utf8(entry.bytes().to_vec())
@@ -492,8 +706,13 @@ mod tests {
             date("2026-11-03"),
         )
         .unwrap();
-        PgTimeSheetClosingRepository::new(pool.clone())
-            .register(&closing, &action(closing.id()))
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = closings
+            .sheet_read(world.company_id, world.jose.id())
+            .await
+            .unwrap();
+        closings
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
 
@@ -508,7 +727,10 @@ mod tests {
                 ADJUSTMENTS,
                 CLOSINGS,
                 SALARY_LAUNCHES,
-                SALARY_HISTORY
+                SALARY_HISTORY,
+                SALARY_STOPS,
+                WORK_SCHEDULES,
+                ABSENCES
             ]
         );
         let employees_csv = text(&files[0]);
@@ -543,6 +765,69 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn exports_the_companys_schedules_and_absences_with_the_removed_ones(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        let other = World::new();
+        let schedules = PgWorkScheduleRepository::new(pool.clone());
+        let mut vacations = Vec::new();
+        for world in [&world, &other] {
+            let (jose, manager) = (&world.jose, world.manager_user);
+            let act = action(jose.id());
+            PgEmployeeRepository::new(pool.clone())
+                .register(jose, &act)
+                .await
+                .unwrap();
+            let nothing = ExpectedHoursRead {
+                employee_version: jose.version(),
+                ..ExpectedHoursRead::default()
+            };
+            let vacation = world.absence(jose, "vacation", "2026-10-19", "2026-10-30");
+            PgAbsenceRepository::new(pool.clone())
+                .register(&vacation, manager, &nothing, &act)
+                .await
+                .unwrap();
+            let registered = ExpectedHoursRead {
+                absences: vec![vacation],
+                ..nothing
+            };
+            let schedule = world.schedule(jose, "2026-10-01", FULL_WEEK);
+            schedules
+                .save(&schedule, manager, &registered, &act)
+                .await
+                .unwrap();
+            let saved = ExpectedHoursRead {
+                schedules: vec![schedule.clone()],
+                ..registered
+            };
+            schedules
+                .remove(&schedule, manager, &saved, &act)
+                .await
+                .unwrap();
+            vacations.push(vacation.id());
+        }
+
+        let files = export_company(&pool, world.company_id).await.unwrap();
+
+        let (jose, manager) = (world.jose.id(), world.manager_user);
+        let schedules_csv = text(&files[7]);
+        let lines: Vec<&str> = schedules_csv.lines().collect();
+        assert_eq!(lines.len(), 2, "{schedules_csv}");
+        assert!(lines[1].starts_with(&format!(
+            "{jose};01/10/2026;8h00;8h00;8h00;8h00;8h00;4h00;0h00;{manager};"
+        )));
+        assert_eq!(lines[1].matches(&manager.to_string()).count(), 2);
+        let absences_csv = text(&files[8]);
+        let lines: Vec<&str> = absences_csv.lines().collect();
+        assert_eq!(lines.len(), 2, "{absences_csv}");
+        assert!(lines[1].starts_with(&format!(
+            "{};{jose};Férias;19/10/2026;30/10/2026;{manager};",
+            vacations[0]
+        )));
+        assert!(lines[1].ends_with(";;"));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn exports_only_the_companys_rows_with_the_marks_the_user_reads(pool: PgPool) {
         migrate(&pool).await;
         let world = World::new();
@@ -569,6 +854,7 @@ mod tests {
             .unwrap()
         };
         let mut formula = manager_punch(&jose, "07:58");
+        formula.choose_role(PunchRole::Entrada);
         let mine = manager_punch(&world.antonio, "07:00");
         let foreign = manager_punch(&other.jose, "07:00");
         for (punch, reason) in [
@@ -599,7 +885,7 @@ mod tests {
         )
         .unwrap();
         punches
-            .save(&formula, &disregard, &[], &action(formula.id()))
+            .save(&formula, Some(&disregard), &[], &action(formula.id()))
             .await
             .unwrap();
         let mut closing = TimeSheetClosing::new(
@@ -613,8 +899,12 @@ mod tests {
             date("2026-10-03"),
         )
         .unwrap();
+        let read = closings
+            .sheet_read(world.company_id, jose.id())
+            .await
+            .unwrap();
         closings
-            .register(&closing, &action(closing.id()))
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
         closing
@@ -645,6 +935,12 @@ mod tests {
             jose.id()
         )));
         assert!(punches_csv.contains(";16/09/2026 07:00:00;Gestor;Não;"));
+        assert!(
+            punches_csv
+                .lines()
+                .any(|line| line.starts_with(&formula.id().to_string())
+                    && line.ends_with(";Entrada;;;;"))
+        );
         assert!(!punches_csv.contains(&foreign.id().to_string()));
         let adjustments_csv = text(&files[2]);
         assert_eq!(adjustments_csv.lines().count(), 4);

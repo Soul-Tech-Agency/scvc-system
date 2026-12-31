@@ -37,7 +37,7 @@ impl GetImportUseCase {
         let start = (request.page.max(1) as usize - 1) * PAGE_SIZE;
         let page_rows: Vec<_> = listed.iter().skip(start).take(PAGE_SIZE).cloned().collect();
         let documents = company_documents(&self.deps, actor.company_id()).await?;
-        let enrichment = enrich(&self.deps, actor, &page_rows, &documents).await?;
+        let enrichment = enrich(&self.deps, actor, &listed, &documents).await?;
         Ok(GetImportResponse {
             data: full_json(&batch, &rows, &page_rows, &enrichment, &documents),
         })

@@ -235,6 +235,11 @@ test.describe("Balança with the keyboard only", () => {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Desfazer lançamento" })).toBeEnabled();
+    await page.keyboard.press("Shift+Tab");
+    await expect(dialog.getByRole("textbox", { name: "Motivo" })).toBeFocused();
+    await page.keyboard.type("Peso errado");
+    await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await expect(dialog.getByRole("button", { name: "Desfazer lançamento" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -414,8 +419,9 @@ test.describe("Balança with the keyboard only", () => {
     await page.getByRole("menuitem", { name: "Remover" }).focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Remover o ticket 48207?" });
-    await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
-    await page.keyboard.press("Tab");
+    await tabTo(page, dialog.getByRole("textbox", { name: "Motivo" }));
+    await page.keyboard.type("Pesagem repetida");
+    await tabTo(page, dialog.getByRole("button", { name: "Remover" }));
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Ticket removido.")).toBeVisible();

@@ -8,7 +8,7 @@ Companies are always the **active company** (the switcher of the shell); every s
 
 ## 1. The sidebar group "Folha"
 
-A new group, after "Equipe" and before "Auditoria" (Architect/DevOps confirm the order against `navigation.md`), icon `Banknote`, both company kinds. Rows (`kinds` both; each row has its own `requires`):
+In the menu since 2026-12-29 (user), after "Equipe" (`system/navigation.md`), both company kinds. **Built:** Folhas, Encargos, Provisões, Conciliação, Rateio, "Custo por setor" (`relatorios.md` 3) and Configurações, with `payroll:read`. The other reports, and every link to them, wait for their pages. Rows (`kinds` both; each row has its own `requires`):
 
 | Row | Route | Icon | Requires | Spec |
 |---|---|---|---|---|
@@ -20,7 +20,7 @@ A new group, after "Equipe" and before "Auditoria" (Architect/DevOps confirm the
 | Relatórios | `/folha/relatorios` (opens "Resumo mensal"; `SectionNav` with four tabs) | `ChartColumn` | see 2 | `relatorios.md` |
 | Configurações | `/folha/configuracoes` (opens "Encargos do empregador"; `SectionNav`: "Encargos do empregador", "Rubricas") | `SlidersHorizontal` | owner or `payroll:read` (writes need more) | `charge-profile.md`, `rubrics.md` |
 
-The `alsoActiveFor` of "Folhas" includes `/folha/nova`, `/folha/importar`, `/folha/{id}`. The group is drawn only when at least one of its rows is visible. A member **without** `payroll:read` who has `finance_report:read` sees the group with **one** row, "Custo por centro de custo" (`/folha/relatorios/centros-de-custo`, `relatorios.md` 3), and nothing else.
+The `alsoActiveFor` of "Folhas" includes `/folha/nova`, `/folha/importar`, `/folha/{id}`. The group is drawn only when at least one of its rows is visible: `payroll_summary:read` alone shows none ("Custo por setor": `relatorios.md` 3).
 
 ## 2. Permissions: "Folha" and without it
 
@@ -40,7 +40,7 @@ The owner has all three. The resource label in 6.10 is **"Folha"**, hint line "F
 | Owner, or `payroll:read` and the writes | everything |
 | `payroll:read` only | everything is drawn **read-only**: no "Nova folha", "Importar", "Nova versão", "Estornar", "Registrar guia", "Nova vigência", "Nova rubrica", "Editar rateio", "Ajustar conta ao líquido" (hide, don't disable, 8) |
 | `payroll:create` without `payroll:update` | the run actions; the config and allocation read-only |
-| **No** `payroll:read` | the group shows at most "Custo por centro de custo" (needs `finance_report:read`). A deep link to any other route of the folder opens `ForbiddenState` (6.7), which says nothing about payroll. No page of this folder ever draws a name next to a salary for this member; the aggregated report shows no employee name, no individual figure, and no count that would isolate one (see `relatorios.md` 3 and Q-PF2) |
+| **No** `payroll:read` | the group shows at most "Encargos" (`charges.md` says who opens it). A deep link to any other route of the folder opens `ForbiddenState` (6.7), which says nothing about payroll. No page of this folder ever draws a name next to a salary for this member |
 | `employee_payment:read` only | does not see anything here (known consequence, AC-33: the scheduled salary amount stays visible in `finance/employee-payments.md`) |
 | A write permission revoked while a form is open | the API answers 403: toast "Você não tem permissão para esta ação." and the permissions refresh (9); the typed data stays in the open page |
 
@@ -95,7 +95,7 @@ All with an icon and a word; the color is never the only signal. Neutral `outlin
 | Diferença | `warning` | `TriangleAlert` | net pay differs from the payable, payable still open |
 | Conta paga | `warning` | `Lock` | difference on a settled payable: flagged, not adjustable (AC-32) |
 | Rateio pendente de revisão | `warning` | `Clock` | allocation not yet confirmed by a member with Folha (AC-37) |
-| Confirmar com o contador | `warning` | `TriangleAlert` | charge profile version not yet confirmed |
+| Confirme com o contador | `warning` | `TriangleAlert` | charge profile version not yet confirmed |
 | Confirmado pelo contador | `success` | `CheckCircle2` | profile version confirmed |
 | Em vigor · Futura · Encerrada | `success` / `info` / `secondary` | `CircleCheck` / `CalendarClock` / `Archive` | profile version by date |
 | Saldo negativo | `warning` | `TriangleAlert` | provision balance below zero |

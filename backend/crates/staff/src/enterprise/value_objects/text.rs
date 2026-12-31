@@ -1,6 +1,7 @@
 use shared_kernel::DomainError;
 
 const MAX_LENGTH: usize = 200;
+const LONG_LENGTH: usize = 10_000;
 
 pub struct TextRules {
     pub field: &'static str,
@@ -22,7 +23,7 @@ pub const NOTES: TextRules = TextRules {
     field: "notes",
     missing: "Informe as observações.",
     invalid: "As observações têm caracteres inválidos.",
-    too_long: "As observações devem ter no máximo 200 caracteres.",
+    too_long: "As observações devem ter no máximo 10.000 caracteres.",
     min_length: 1,
 };
 
@@ -30,7 +31,23 @@ pub const ADJUSTMENT_REASON: TextRules = TextRules {
     field: "reason",
     missing: "Informe o motivo do ajuste.",
     invalid: "O motivo tem caracteres inválidos.",
-    too_long: "O motivo deve ter no máximo 200 caracteres.",
+    too_long: "O motivo deve ter no máximo 10.000 caracteres.",
+    min_length: 3,
+};
+
+pub const SALARY_EDIT_REASON: TextRules = TextRules {
+    field: "reason",
+    missing: "Informe o motivo da alteração.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 10.000 caracteres.",
+    min_length: 3,
+};
+
+pub const SALARY_STOP_REASON: TextRules = TextRules {
+    field: "reason",
+    missing: "Informe o motivo da parada.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 10.000 caracteres.",
     min_length: 3,
 };
 
@@ -38,8 +55,16 @@ pub const REOPEN_REASON: TextRules = TextRules {
     field: "reason",
     missing: "Informe o motivo da reabertura.",
     invalid: "O motivo tem caracteres inválidos.",
-    too_long: "O motivo deve ter no máximo 200 caracteres.",
+    too_long: "O motivo deve ter no máximo 10.000 caracteres.",
     min_length: 1,
+};
+
+pub const LONG_NIGHT_REASON: TextRules = TextRules {
+    field: "reason",
+    missing: "Informe o motivo da jornada.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 10.000 caracteres.",
+    min_length: 3,
 };
 
 impl TextRules {
@@ -58,7 +83,11 @@ impl TextRules {
             return Err(self.invalid(self.invalid));
         }
         let length = text.chars().count();
-        if length > MAX_LENGTH {
+        let max = match self.field {
+            "notes" | "reason" => LONG_LENGTH,
+            _ => MAX_LENGTH,
+        };
+        if length > max {
             return Err(self.invalid(self.too_long));
         }
         if length < self.min_length {

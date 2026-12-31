@@ -91,7 +91,7 @@ Phone (360 px): one column, every field full width at 44 px; `FormActions` is a 
 | Produto do estoque (opcional) | `ProductCombobox` (6.12); a product of the grain category is shown disabled with "É grão: use a compra de grão."; the clear button "Limpar produto" | no | empty | from the API: `product_is_grain` | `product_id` (`null` clears it) |
 | Solicitado por | `NameInput` (suggestions from `GET /purchase-requests/person-names?search=`, so the same person is typed the same way) | yes | the logged member's name (`GET /me`); editable | "Informe quem pediu." | `requested_by` |
 | Data do pedido | `DateInput`, inside "Mais detalhes (opcional)" on the new form | no | today in Brasília time | "Data inválida. Use dd/mm/aaaa." · "A data do pedido não pode ser futura." | `requested_on` |
-| Observações (opcional) | `Textarea`, 2 rows, max 200 characters | no | empty | "Use no máximo 200 caracteres." | `notes` (`null` clears it) |
+| Observações (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) | no | empty | "Use no máximo 10.000 caracteres." | `notes` (`null` clears it) |
 
 **Rules the screen follows (the API enforces them):**
 

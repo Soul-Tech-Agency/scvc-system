@@ -1,6 +1,6 @@
 # Retiradas de sócios sem taxa (#123)
 
-**Routes:** `/financeiro/configuracoes#socios` (the switch), `/comercial/retiradas` (the badge and the filter "Sócio"), `/comercial/retiradas/{id}` (the badge, the status block, the fee dialog) · **Layout:** App · **Users:** the owner (turns the switch on or off, reads who was exempt), the office clerk (sets a fee by hand when there is a reason, works through the old sócio withdrawals that still carry a fee) · **Permissions:** the switch, owner only (every member reads it); the withdrawal screens as today (`withdrawal:read`, `withdrawal:update` for the fee) · **Company kinds:** grain merchant only, like the two screens it changes
+**Routes:** `/financeiro/configuracoes#socios` (the rule, in one sentence), `/comercial/retiradas` (the badge and the filter "Sócio"), `/comercial/retiradas/{id}` (the badge, the status block, the fee dialog) · **Layout:** App · **Users:** the owner (reads who was exempt), the office clerk (sets a fee by hand when there is a reason, works through the old sócio withdrawals that still carry a fee) · **Permissions:** the withdrawal screens as today (`withdrawal:read`, `withdrawal:update` for the fee) · **Company kinds:** grain merchant only, like the two screens it changes
 
 Spec: `docs/product/features/shareholder-withdrawals-fee-free.md` (ready, Q-1..Q-6 answered 2026-12-02). ADR: `docs/adr/0039-shareholder-withdrawals-fee-free.md`. Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Sócios fee-free), `board-price-and-settings.md` (Settings). Screens it extends: `settings.md`, `withdrawals.md`, `withdrawal.md`. Patterns: 6.9 (badges), 6.15 (status block), 6.16, 7.1, `components.md` (`Switch`).
 
@@ -10,7 +10,6 @@ This file holds only what #123 adds; everything else on those screens is unchang
 
 | Where | Field or parameter | Meaning |
 |---|---|---|
-| `GET`/`PATCH /finance/settings` | `shareholder_withdrawals_fee_free: boolean` | the switch; `PATCH` owner only; absent = unchanged |
 | `GET /withdrawals`, `GET /withdrawals/{id}` | `fee_exemption: "shareholder" \| null` | the withdrawal was exempt as a sócio at its creation; never changes afterwards |
 | `GET /withdrawals` | `fee_exemption=shareholder` | only the exempt ones |
 | `GET /withdrawals` | `shareholder_with_fee=true` | not canceled and not undone (Não cobrada and Desfeita are left out, Q26 (b), user 2026-12-02 16:02), the producer is a sócio **now**, fee value above 0 (the office's worklist) |
@@ -24,35 +23,9 @@ This file holds only what #123 adds; everything else on those screens is unchang
 
 A canceled or undone exempt withdrawal keeps its situation badge (Não cobrada, Desfeita) and the sócio badge of its case.
 
-## 1. Settings: the switch
+## 1. Settings: no switch
 
-In the section "Sócios" of `settings.md`, under the list and the combobox, after the section's "Salvar", separated by a `Separator` inside the section (it is not part of the list's form):
-
-```
-| Sócios                                                           |
-| O grão guardado para os sócios é da casa, ...                    |
-|   Magno Antonio Moreira Lemos                       [ Remover ]  |
-|   ...                                                            |
-| Adicionar sócio                                                  |
-| [ Buscar parceiro                                            v ] |
-|                                                [ Salvar ]        |
-|   - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  |
-| Retiradas de sócios sem taxa                              [==o]  |
-| Quando ligado, as retiradas dos sócios não pagam a taxa de       |
-| secagem e limpeza. Vale só para as retiradas registradas depois. |
-+------------------------------------------------------------------+
-```
-
-| Label | Type | Default | API field |
-|---|---|---|---|
-| Retiradas de sócios sem taxa | `Switch` with the label on the left and the help text under it (`aria-describedby`) | the stored value (off for every company until the owner turns it on) | `shareholder_withdrawals_fee_free` |
-
-- **Applies at once** (`components.md`: a `Switch` is never inside a form with "Salvar"). Changing it sends `PATCH /finance/settings` with only `shareholder_withdrawals_fee_free`; while it waits the switch is disabled with a `Spinner` beside it. No confirmation: it changes no existing withdrawal (AC-5), it is undone with one more click, and the audit keeps it.
-- **Success:** toast "Retiradas de sócios sem taxa: ligado." or "Retiradas de sócios sem taxa: desligado.". **Error:** the switch goes back to the stored value and a toast says the API's message (403: "Você não tem permissão para esta ação."; network: the page's network text).
-- **On with no sócio in the list:** a line in `text-muted-foreground` under the help text: "Nenhum sócio informado: por enquanto nenhuma retirada sai sem taxa." (it reads the stored list, not the unsaved one).
-- **The unsaved list:** the switch reads the stored sócios; the help text already says only new withdrawals follow it, and the list's own "Mudanças ainda não salvas." keeps telling the owner to save.
-- **Read-only** (not an owner): a `LabeledValue` "Retiradas de sócios sem taxa" with "Ligado" or "Desligado" and the same help text; the page's info `Alert` already explains who may change it.
-- Loading and load error: the section's own (the switch is part of the settings answer).
+A shareholder's withdrawal has no fee, with no setting (user, 2026-12-29; replaces the switch of 2026-12-02). The section "Sócios" of `settings.md` ends with one muted sentence, the same for the owner and the other members, only for a grain merchant (States and texts). `shareholder_withdrawals_fee_free` stays in the API and is not read.
 
 ## 2. The badge
 
@@ -152,20 +125,16 @@ The dialog of `withdrawal.md`, with two differences:
 
 | Where | State | Text |
 |---|---|---|
-| Settings | switch on, toast | "Retiradas de sócios sem taxa: ligado." |
-| Settings | switch off, toast | "Retiradas de sócios sem taxa: desligado." |
-| Settings | on, no sócio | "Nenhum sócio informado: por enquanto nenhuma retirada sai sem taxa." |
-| Settings | read-only value | "Ligado" / "Desligado" |
+| Settings | always | "As retiradas dos sócios saem sem a taxa de secagem e limpeza. Para cobrar em uma retirada, abra a retirada e defina a taxa." |
 | List | empty, Sócios com taxa | "Nenhuma retirada de sócio com taxa" / "Nenhum sócio atual tem retirada registrada com taxa." |
 | List | loading, error, no permission | as in `withdrawals.md` |
 
 ## Responsive
 
-360 px: the switch row is the label with the switch on the right (44 px touch area), the help under them; the two badges wrap; the worklist's `Alert` is full width above the filters; "Conta a receber" is the item's last line.
+360 px: the two badges wrap; the worklist's `Alert` is full width above the filters; "Conta a receber" is the item's last line.
 
 ## Accessibility
 
-- The switch is a real `role="switch"` with the visible label as its name and the help text tied by `aria-describedby`; its state is read as "ligado/desligado"; while saving it is `aria-disabled` and the result is announced by the toast (polite).
 - Badges carry a word and an icon (never color alone). The worklist `Alert` is plain text (not `role="alert"`); the result count is announced as in the list.
 - The extra column has the header "Conta a receber"; "Vencida" is a word, not only red.
 

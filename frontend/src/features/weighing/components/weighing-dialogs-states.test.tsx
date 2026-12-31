@@ -11,6 +11,7 @@ import { server } from "@/test/msw/server";
 import type { Ticket } from "../api/tickets";
 import { aTicket, aTicketParticipant, aTicketProduct } from "../test/factories";
 import { renderPage } from "../test/helpers";
+import { RemoveTicketDialog } from "./stock-dialogs";
 import { ThirdPartyDialog } from "./third-party-dialog";
 import { TicketStatusBlock } from "./ticket-status-block";
 
@@ -51,7 +52,7 @@ describe("ThirdPartyDialog states", () => {
     );
     expect(reason).toHaveAccessibleDescription("Fica registrado com o seu nome, a data e o que mudou.");
     expect(reason).toHaveAttribute("rows", "3");
-    expect(within(dialog).getByText("0/500")).toHaveAttribute("aria-hidden", "true");
+    expect(dialog).not.toHaveTextContent("/500");
     expect(within(dialog).getByRole("status")).toHaveTextContent("Ao salvar, o ticket fica «Fora do estoque».");
   });
 
@@ -75,9 +76,9 @@ describe("ThirdPartyDialog states", () => {
     expect(await within(dialog).findByText("Use pelo menos 3 caracteres.")).toBeInTheDocument();
     await userEvent.clear(reason);
     await userEvent.click(reason);
-    await userEvent.paste("x".repeat(501));
+    await userEvent.paste("x".repeat(10_001));
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar como avulsa" }));
-    expect(await within(dialog).findByText("Use no máximo 500 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
   });
 
   it("takes Enter in the reason as a line break and does not send", async () => {
@@ -293,6 +294,7 @@ describe("TicketStatusBlock waiting", () => {
     onRevert: vi.fn(),
     onDoNotPost: vi.fn(),
     onUndoMark: vi.fn(),
+    onDecide: vi.fn(),
     onRefresh: vi.fn(),
   });
 
@@ -366,5 +368,20 @@ describe("TicketStatusBlock waiting", () => {
   it("keeps a non-refusal situation as 'status' even when the person just acted", () => {
     block(aTicket({ stock_status: "reverted" }), { urgent: true });
     expect(screen.getByRole("heading", { level: 2 }).closest("[data-slot='alert']")).toHaveAttribute("role", "status");
+  });
+});
+
+describe("RemoveTicketDialog", () => {
+  const twin = { ticket_id: "t-2", scale_code: "M-1", removed_at_scale: false };
+
+  it.each([
+    ["warns about the next trips beside a typed ticket", false, true],
+    ["says nothing about them beside a marked one", true, false],
+  ])("%s", async (_name, do_not_post, warns) => {
+    const ticket = aTicket({ ...rejected, possible_duplicates: [{ ...twin, do_not_post }] });
+    renderPage(<RemoveTicketDialog ticket={ticket} open onOpenChange={vi.fn()} onRefresh={vi.fn()} onRemoved={vi.fn()} />);
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent?.includes("as próximas viagens deste caminhão")).toBe(warns);
   });
 });

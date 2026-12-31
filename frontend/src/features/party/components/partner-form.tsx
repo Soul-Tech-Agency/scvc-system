@@ -4,13 +4,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Info, Plus } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Controller, useForm, useFormState, useWatch } from "react-hook-form";
+import { Controller, useForm, useFormContext, useFormState, useWatch } from "react-hook-form";
 
 import { ADDRESS_LABELS, AddressFields } from "@/components/shared/address-fields";
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentInput } from "@/components/shared/document-input";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
@@ -25,6 +24,7 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
+import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,7 +48,6 @@ import { EMPTY_ADDRESS, addressFormValues, type AddressValue } from "@/lib/form-
 import { maskCep } from "@/lib/masks";
 import { SUCCESS_TOAST_DURATION, notify } from "@/lib/notify";
 import {
-  PARTNER_TYPES,
   PARTNER_TYPE_LABELS,
   partnerQueryOptions,
   type Partner,
@@ -58,18 +57,21 @@ import { stateLabel } from "@/lib/states";
 import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
+import { fetchNotePartner, useNotePartner, type NoteSource } from "../api/note-partner";
 import {
   REGISTER_PARTNER_PATH,
   findSameNamePartners,
   usePartner,
   useRegisterPartner,
-  useRemovePartner,
   useUpdatePartner,
   type PartnerPhoneInput,
   type RegisterPartnerBody,
   type UpdatePartnerBody,
 } from "../api/partners";
+import { prefillOf, type NoteField, type NoteMark, type NotePrefill } from "../lib/note-prefill";
+import { noteSourceOf, returnPathOf, withPartner } from "../lib/partner-link";
 import {
+  PARTNER_FORM_TYPES,
   STATE_REGISTRATION_EXEMPT,
   partnerSchema,
   typedStateRegistration,
@@ -84,6 +86,7 @@ import { PARTNERS_PATH, PARTNER_INCOMPLETE_TEXTS, newPaymentAccountPath } from "
 import { PHONE_LABEL_ENABLED, PartnerPhonesField } from "./partner-phones-field";
 import { PartnerSectionNav } from "./partner-section-nav";
 import { NEW_PAYMENT_ACCOUNT_LABEL } from "./payment-account-labels";
+import { RemovePartnerDialog } from "./remove-partner-dialog";
 
 export const NEW_PARTNER_TITLE = "Novo parceiro";
 export const SAVE_ANOTHER_LABEL = "Salvar e cadastrar outro";
@@ -107,13 +110,28 @@ const ADDRESS_ERROR_FIELDS = {
 } as const;
 
 const DUPLICATE_DECLINED = "duplicate_name_declined";
+const DOCUMENT_IN_USE = "partner_document_in_use";
+
+const NOTE_TEXTS = {
+  filled: "Dados da nota.",
+  nameAdjusted: "O nome foi ajustado para maiúsculas e minúsculas: confira.",
+  unavailable: "Não foi possível trazer os dados da nota. Preencha o cadastro.",
+  registered: (name: string) => `Já existe o parceiro ${name} com este documento.`,
+  removed: (name: string) => `O parceiro ${name} com este documento foi removido.`,
+  untouched: "Da nota.",
+  written: (text: string) => `Na nota: ${text}`,
+  types: (labels: string) => `Sugestão pela nota: ${labels}.`,
+  back: "Voltar",
+  owner: (name: string) => `É ${name}.`,
+  backWithOwner: "Voltar com este parceiro",
+};
 
 type DuplicateAsk = { matches: Partner[]; resolve: (continueSaving: boolean) => void };
 
 const API_ERRORS: ApiErrorOptions<PartnerInput> = {
   fields: ADDRESS_ERROR_FIELDS,
   codes: {
-    partner_document_in_use: "document",
+    [DOCUMENT_IN_USE]: "document",
     conflict: "none",
     network: "alert",
     [DUPLICATE_DECLINED]: "none",
@@ -219,9 +237,16 @@ function notifySaved(title: string, partner: Partner): void {
   });
 }
 
-function TypesField({ form }: { form: ReturnType<typeof usePartnerForm> }) {
+function NoteText({ field, mark }: { field: NoteField; mark: NoteMark }) {
+  const { control } = useFormContext<PartnerInput>();
+  const current = useWatch({ control, name: field });
+  return <>{JSON.stringify(current) === mark.value ? NOTE_TEXTS.untouched : NOTE_TEXTS.written(mark.text)}</>;
+}
+
+function TypesField({ form, suggested }: { form: ReturnType<typeof usePartnerForm>; suggested: PartnerType[] }) {
   const errorId = useId();
   const helpId = useId();
+  const noteId = useId();
   return (
     <Controller
       control={form.control}
@@ -231,12 +256,12 @@ function TypesField({ form }: { form: ReturnType<typeof usePartnerForm> }) {
         return (
           <FieldSet
             data-invalid={message ? true : undefined}
-            aria-describedby={message ? errorId : helpId}
+            aria-describedby={`${message ? errorId : helpId}${suggested.length > 0 ? ` ${noteId}` : ""}`}
             className="gap-0"
           >
             <FieldLegend variant="label">Tipo de parceiro</FieldLegend>
             <div className="flex flex-col md:flex-row md:flex-wrap md:gap-x-6">
-              {PARTNER_TYPES.map((type, index) => (
+              {PARTNER_FORM_TYPES.map((type, index) => (
                 <label
                   key={type}
                   className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-9"
@@ -264,6 +289,11 @@ function TypesField({ form }: { form: ReturnType<typeof usePartnerForm> }) {
               ) : (
                 <FieldDescription id={helpId}>{TYPES_HELP}</FieldDescription>
               )}
+              {suggested.length > 0 ? (
+                <FieldDescription id={noteId}>
+                  {NOTE_TEXTS.types(suggested.map((type) => PARTNER_TYPE_LABELS[type]).join(", "))}
+                </FieldDescription>
+              ) : null}
             </Field>
           </FieldSet>
         );
@@ -272,7 +302,7 @@ function TypesField({ form }: { form: ReturnType<typeof usePartnerForm> }) {
   );
 }
 
-function StateRegistrationField({ form }: { form: ReturnType<typeof usePartnerForm> }) {
+function StateRegistrationField({ form, note }: { form: ReturnType<typeof usePartnerForm>; note?: ReactNode }) {
   const exempt = useWatch({ control: form.control, name: "exempt" });
   return (
     <FormField
@@ -281,6 +311,7 @@ function StateRegistrationField({ form }: { form: ReturnType<typeof usePartnerFo
       label="Inscrição estadual"
       optional
       description={STATE_REGISTRATION_HELP}
+      note={note}
       render={({ field, controlProps }) => (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Input
@@ -325,10 +356,13 @@ function StateRegistrationField({ form }: { form: ReturnType<typeof usePartnerFo
 function AddressSection({
   form,
   initiallyOpen,
+  note,
 }: {
   form: ReturnType<typeof usePartnerForm>;
   initiallyOpen: boolean;
+  note?: ReactNode;
 }) {
+  const noteId = useId();
   const [open, setOpen] = useState(initiallyOpen);
   const content = useRef<HTMLDivElement>(null);
   const { errors } = useFormState({ control: form.control, name: "address" });
@@ -349,7 +383,12 @@ function AddressSection({
   return (
     <Collapsible open={expanded} onOpenChange={changeOpen} className="flex flex-col gap-1">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="group -ml-2.5 self-start">
+        <Button
+          type="button"
+          variant="ghost"
+          className="group -ml-2.5 self-start"
+          aria-describedby={note ? noteId : undefined}
+        >
           <ChevronRight
             aria-hidden="true"
             data-icon="inline-start"
@@ -359,6 +398,11 @@ function AddressSection({
         </Button>
       </CollapsibleTrigger>
       <p className="text-sm text-muted-foreground">{ADDRESS_HELP}</p>
+      {note ? (
+        <p id={noteId} className="text-sm wrap-anywhere text-muted-foreground">
+          {note}
+        </p>
+      ) : null}
       <CollapsibleContent ref={content} className="flex flex-col gap-4 pt-4">
         <AddressFields control={form.control} name="address" />
         <Button type="button" variant="ghost" className="self-end" onClick={clear}>
@@ -369,11 +413,11 @@ function AddressSection({
   );
 }
 
-function usePartnerForm(partner: Partner | null) {
+function usePartnerForm(partner: Partner | null, prefill: NotePrefill | null) {
   return useForm<PartnerInput, unknown, PartnerValues>({
     resolver: zodResolver(partnerSchema),
     mode: "onTouched",
-    defaultValues: defaultsOf(partner),
+    defaultValues: prefill?.values ?? defaultsOf(partner),
   });
 }
 
@@ -388,10 +432,16 @@ function PartnerForm({
   partner,
   formId,
   anotherRef,
+  returnPath = null,
+  source = null,
+  prefill = null,
 }: {
   partner: Partner | null;
   formId: string;
   anotherRef: RefObject<boolean>;
+  returnPath?: string | null;
+  source?: NoteSource | null;
+  prefill?: NotePrefill | null;
 }) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
@@ -402,7 +452,7 @@ function PartnerForm({
   const lastAnother = useRef(false);
   const confirmed = useRef<string | null>(null);
   const update = useUpdatePartner(partner?.id ?? "");
-  const form = usePartnerForm(partner);
+  const form = usePartnerForm(partner, prefill);
   const { isSubmitting } = useFormState({ control: form.control });
   const [base, setBase] = useState(partner);
   const [conflict, setConflict] = useState<string | null>(null);
@@ -412,8 +462,10 @@ function PartnerForm({
   const anotherSubmit = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const canReadPartners = useCan("partner:read");
-  const leavePath = canReadPartners ? PARTNERS_PATH : "/";
+  const homePath = canReadPartners ? PARTNERS_PATH : "/";
+  const leavePath = returnPath ?? homePath;
   const [duplicates, setDuplicates] = useState<DuplicateAsk | null>(null);
+  const [registered, setRegistered] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
     if (round === focusedRound.current || isSubmitting) return;
@@ -466,6 +518,15 @@ function PartnerForm({
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (!isLostAnswer(error)) confirmed.current = null;
       if (outcome.refusedAfterLeaving(error)) return;
+      setRegistered(null);
+      if (
+        source &&
+        isApiError(error) &&
+        error.code === DOCUMENT_IN_USE &&
+        values.document === prefill?.values.document
+      ) {
+        setRegistered(await findRegistered(source));
+      }
       throw error;
     }
     answerLost.current = false;
@@ -474,14 +535,24 @@ function PartnerForm({
     if (alreadySaved || !created.incomplete) outcome.saved(alreadySaved, "Parceiro cadastrado.");
     else if (!outcome.signedOut()) notifySaved("Parceiro cadastrado.", created);
     const activeCompanyId = getActiveCompanyId();
-    if (!keepGoing || (activeCompanyId && activeCompanyId !== companyId)) {
-      router.push(leavePath);
+    const switched = Boolean(activeCompanyId) && activeCompanyId !== companyId;
+    if (!keepGoing || switched) {
+      router.push(returnPath && !switched ? withPartner(returnPath, created.id) : homePath);
       return;
     }
     form.reset(defaultsOf(null));
     setRound((count) => count + 1);
     if (alreadySaved) setStatus(`${ALREADY_SAVED_MESSAGE} Formulário limpo.`);
     else setStatus(created.incomplete ? PARTNER_INCOMPLETE_TEXTS.clearedStatus : CLEARED_STATUS);
+  };
+
+  const findRegistered = async (note: NoteSource) => {
+    try {
+      const { partner: found } = await fetchNotePartner(note, companyId);
+      return found?.removed ? null : found;
+    } catch {
+      return null;
+    }
   };
 
   const findDuplicates = async (name: string): Promise<Partner[]> => {
@@ -498,6 +569,11 @@ function PartnerForm({
   const answerDuplicate = (continueSaving: boolean) => {
     duplicates?.resolve(continueSaving);
     setDuplicates(null);
+  };
+
+  const noteOf = (field: NoteField) => {
+    const mark = prefill?.marks[field];
+    return mark ? <NoteText field={field} mark={mark} /> : undefined;
   };
 
   return (
@@ -532,6 +608,7 @@ function PartnerForm({
           control={form.control}
           name="name"
           label="Nome"
+          note={noteOf("name")}
           render={({ field, controlProps }) => (
             <Input {...controlProps} {...field} autoComplete="off" autoFocus={!partner} />
           )}
@@ -543,6 +620,15 @@ function PartnerForm({
             label={PARTNER_INCOMPLETE_TEXTS.documentLabel}
             optional
             description={PARTNER_INCOMPLETE_TEXTS.documentHelp}
+            errorHint={(type) =>
+              type === DOCUMENT_IN_USE && registered && returnPath ? (
+                <>
+                  {NOTE_TEXTS.owner(registered.name)}{" "}
+                  <TextLink href={withPartner(returnPath, registered.id)}>{NOTE_TEXTS.backWithOwner}</TextLink>
+                </>
+              ) : null
+            }
+            note={noteOf("document")}
             render={({ field, controlProps }) => (
               <DocumentInput
                 {...controlProps}
@@ -558,16 +644,21 @@ function PartnerForm({
           />
           <PartnerPersonKindField />
         </div>
-        <PartnerPhonesField />
-        <TypesField form={form} />
-        <StateRegistrationField form={form} />
-        <AddressSection key={round} form={form} initiallyOpen={Boolean(partner?.address)} />
+        <PartnerPhonesField note={noteOf("phones")} />
+        <TypesField form={form} suggested={prefill?.values.types ?? []} />
+        <StateRegistrationField form={form} note={noteOf("state_registration")} />
+        <AddressSection
+          key={round}
+          form={form}
+          initiallyOpen={Boolean(partner?.address ?? prefill?.marks.address?.value)}
+          note={noteOf("address")}
+        />
         <FormActions
           submitLabel={partner ? "Salvar" : "Cadastrar parceiro"}
           pendingLabel={partner ? "Salvando…" : "Cadastrando…"}
           onCancel={() => router.push(leavePath)}
           secondaryAction={
-            partner ? undefined : (
+            partner || source ? undefined : (
               <Button
                 type="button"
                 variant="secondary"
@@ -706,34 +797,111 @@ function Shell({
   );
 }
 
+function NoteAlert({ text }: { text: string }) {
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription>{text}</AlertDescription>
+    </Alert>
+  );
+}
+
+function PartnerFromNote({
+  source,
+  returnPath,
+  formId,
+  anotherRef,
+}: {
+  source: NoteSource;
+  returnPath: string | null;
+  formId: string;
+  anotherRef: RefObject<boolean>;
+}) {
+  const homePath = useCan("partner:read") ? PARTNERS_PATH : "/";
+  const note = useNotePartner(source);
+  if (note.isPending) return <FormSkeleton />;
+
+  const partner = note.data?.partner;
+  if (partner && !partner.removed) {
+    return (
+      <div className="flex flex-col items-start gap-6">
+        <NoteAlert text={NOTE_TEXTS.registered(partner.name)} />
+        <Button asChild variant="outline">
+          <Link href={returnPath ? withPartner(returnPath, partner.id) : homePath}>{NOTE_TEXTS.back}</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  const draft = note.data?.draft;
+  const filled = note.data?.nameAdjusted
+    ? `${NOTE_TEXTS.filled} ${NOTE_TEXTS.nameAdjusted}`
+    : NOTE_TEXTS.filled;
+  const withoutDraft = partner ? NOTE_TEXTS.removed(partner.name) : NOTE_TEXTS.unavailable;
+  return (
+    <div className="flex flex-col gap-6">
+      <NoteAlert text={draft ? filled : withoutDraft} />
+      <PartnerForm
+        partner={null}
+        formId={formId}
+        anotherRef={anotherRef}
+        returnPath={returnPath}
+        source={source}
+        prefill={draft ? prefillOf(draft, defaultsOf(null)) : null}
+      />
+    </div>
+  );
+}
+
 export function PartnerNewPage() {
   const canCreate = useCan("partner:create");
   const formId = useId();
   const anotherRef = useRef(false);
   const companyId = useActiveCompany()?.company.id;
+  const search = useSearchParams();
   if (!canCreate) return <ForbiddenState />;
+  const source = noteSourceOf(search);
+  const returnPath = returnPathOf(search);
+  const key = `${companyId}?${search}`;
   return (
     <Shell
       title={NEW_PARTNER_TITLE}
       actions={
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full md:hidden"
-          onClick={() => submitAnother(formId, anotherRef)}
-        >
-          {SAVE_ANOTHER_LABEL}
-        </Button>
+        source ? undefined : (
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full md:hidden"
+            onClick={() => submitAnother(formId, anotherRef)}
+          >
+            {SAVE_ANOTHER_LABEL}
+          </Button>
+        )
       }
     >
-      <PartnerForm key={companyId} partner={null} formId={formId} anotherRef={anotherRef} />
+      {source ? (
+        <PartnerFromNote
+          key={key}
+          source={source}
+          returnPath={returnPath}
+          formId={formId}
+          anotherRef={anotherRef}
+        />
+      ) : (
+        <PartnerForm
+          key={key}
+          partner={null}
+          formId={formId}
+          anotherRef={anotherRef}
+          returnPath={returnPath}
+        />
+      )}
     </Shell>
   );
 }
 
 function RemovePartnerButton({ partner }: { partner: Partner }) {
   const router = useRouter();
-  const remove = useRemovePartner();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -745,18 +913,11 @@ function RemovePartnerButton({ partner }: { partner: Partner }) {
       >
         Remover parceiro
       </Button>
-      <ConfirmDialog
+      <RemovePartnerDialog
+        partner={partner}
         open={open}
         onOpenChange={setOpen}
-        title={`Remover o parceiro ${partner.name}?`}
-        description="Ele sai da lista de parceiros. Esta ação não pode ser desfeita."
-        confirmLabel="Remover"
-        pendingLabel="Removendo…"
-        onConfirm={async () => {
-          await remove.mutateAsync(partner.id);
-          notify.success("Parceiro removido.");
-          router.push(PARTNERS_PATH);
-        }}
+        onRemoved={() => router.push(PARTNERS_PATH)}
       />
     </>
   );

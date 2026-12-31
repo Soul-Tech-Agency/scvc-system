@@ -6,15 +6,18 @@ pub mod figures;
 pub mod fixtures;
 pub mod harvest_comparison;
 pub mod harvest_record;
+pub mod machine;
 pub mod planting;
 pub mod planting_costs;
 pub mod property;
 
 use std::collections::HashMap;
 
+use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, CallerKind, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::finance_directory::PlantingExpense;
 use crate::application::ports::harvest_catalog::{CatalogHarvest, HarvestCatalog};
 use crate::application::repositories::traits::field_repository::FieldRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
@@ -94,6 +97,19 @@ struct Lookups<'a> {
     properties: &'a dyn PropertyRepository,
     fields: &'a dyn FieldRepository,
     harvests: &'a dyn HarvestCatalog,
+}
+
+/// The assistant never sees the payroll, whatever the member may (as `finance`'s documents).
+fn sees_payroll(actor: &Actor) -> bool {
+    actor.caller().assistant_connection_id().is_none() && actor.has(PAYROLL_READ)
+}
+
+/// The expenses `actor` may read: the totals are summed after it, so no subtraction gives the
+/// payroll back.
+fn readable_expenses(actor: &Actor, mut expenses: Vec<PlantingExpense>) -> Vec<PlantingExpense> {
+    let sees_payroll = sees_payroll(actor);
+    expenses.retain(|expense| sees_payroll || !expense.payroll);
+    expenses
 }
 
 async fn planting_details(

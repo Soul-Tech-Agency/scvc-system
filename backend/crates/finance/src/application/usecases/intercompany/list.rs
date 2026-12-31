@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
-use super::with_refunds;
+use super::shown;
 use crate::application::repositories::traits::sharing_repository::{PaymentFilter, PaymentView};
 use crate::application::usecases::page;
 use crate::application::usecases::sharing::Sharing;
@@ -53,7 +53,7 @@ impl ListIntercompanyPaymentsUseCase {
             .await?;
         Ok(ListIntercompanyPaymentsResponse {
             meta: PageMeta::new(&page, found.total),
-            data: with_refunds(&self.sharing, actor.company_id(), found.items).await?,
+            data: shown(&self.sharing, actor, found.items).await?,
         })
     }
 }
@@ -69,14 +69,13 @@ impl GetIntercompanyPaymentUseCase {
 
     pub async fn handle(&self, actor: &Actor, id: Uuid) -> Result<PaymentView, UseCaseError> {
         actor.require("settlement:read")?;
-        let company_id = actor.company_id();
         let found = self
             .sharing
             .repositories
             .sharing
-            .intercompany_view(company_id, id)
+            .intercompany_view(actor.company_id(), id)
             .await?;
-        with_refunds(&self.sharing, company_id, found.into_iter().collect())
+        shown(&self.sharing, actor, found.into_iter().collect())
             .await?
             .pop()
             .ok_or(UseCaseError::NotFound("intercompany_payment"))

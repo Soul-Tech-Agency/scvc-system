@@ -36,12 +36,15 @@ export function anEmployee(
     salary_category_name: null,
     salary_due_rule: null,
     salary_starts_month: null,
+    salary_informed_paid_month: null,
+    expected_to_punch: null,
+    cost_center_id: null,
     ...overrides,
   };
 }
 
 export function aMark(at: string, overrides: Partial<S["PunchMarkData"]> = {}): S["PunchMarkData"] {
-  return { punch_id: `punch-${at}`, at, adjusted: false, ...overrides };
+  return { punch_id: `punch-${at}`, at, adjusted: false, to_check: false, ...overrides };
 }
 
 export function aPair(entrada: string, saida: string | null, overrides: Partial<S["PairData"]> = {}): S["PairData"] {
@@ -52,6 +55,7 @@ export function aPair(entrada: string, saida: string | null, overrides: Partial<
     long: false,
     in_progress: false,
     incomplete: false,
+    without_entrada: false,
     ...overrides,
   };
 }
@@ -63,6 +67,10 @@ export function aDay(date: string, pairs: S["PairData"][] = [], overrides: Parti
     disregarded: [],
     incomplete: false,
     minutes: pairs.reduce((sum, pair) => sum + pair.minutes, 0),
+    expected_minutes: null,
+    difference_minutes: null,
+    situation: null,
+    absence_id: null,
     ...overrides,
   };
 }
@@ -88,8 +96,54 @@ export function aSheet(overrides: Partial<S["TimeSheetData"]> = {}): S["TimeShee
     days,
     days_with_punches: days.filter((day) => day.pairs.length > 0).length,
     total_minutes: days.reduce((sum, day) => sum + day.minutes, 0),
+    roles_to_check_refuse: true,
+    absences: [],
+    totals: null,
     ...overrides,
   };
+}
+
+export const OCTOBER_ABSENCES: S["AbsenceData"][] = [
+  { id: "absence-1", kind: "justified_absence", starts_on: "2026-10-14", ends_on: "2026-10-14" },
+  { id: "absence-2", kind: "day_off", starts_on: "2026-10-17", ends_on: "2026-10-17" },
+  { id: "absence-3", kind: "vacation", starts_on: "2026-10-19", ends_on: "2026-10-30" },
+];
+
+const WEEK_MINUTES = [0, 480, 480, 480, 480, 480, 240];
+
+function aComparedDay(date: string): S["SheetDayData"] {
+  const absence = OCTOBER_ABSENCES.find(({ starts_on, ends_on }) => starts_on <= date && date <= ends_on);
+  const holiday = date === "2026-10-12";
+  const missing = date === "2026-10-13";
+  const week = WEEK_MINUTES[new Date(`${date}T12:00:00Z`).getUTCDay()];
+  const expected = holiday || absence?.kind === "day_off" || absence?.kind === "vacation" ? 0 : week;
+  const worked = holiday ? 300 : absence || missing ? 0 : week;
+  const usual = worked > 0 ? [aPair(`${date}T11:00:00Z`, `${date}T${11 + worked / 60}:00:00Z`)] : [];
+  const day = aDay(date, date === "2026-10-16" ? OCT_16_PAIRS : usual, {
+    expected_minutes: expected,
+    situation: absence?.kind ?? (holiday ? "holiday" : missing ? "missing" : null),
+    absence_id: absence?.id ?? null,
+  });
+  return { ...day, difference_minutes: day.minutes - expected };
+}
+
+export function aComparedSheet(overrides: Partial<S["TimeSheetData"]> = {}): S["TimeSheetData"] {
+  return aSheet({
+    days: Array.from({ length: 31 }, (_, index) => aComparedDay(`2026-10-${String(index + 1).padStart(2, "0")}`)),
+    absences: OCTOBER_ABSENCES,
+    totals: {
+      until: "2026-10-31",
+      hours: { expected_minutes: 6_000, worked_minutes: 5_344, difference_minutes: -656, from: "2026-10-01" },
+      situations: [
+        { situation: "holiday", days: 1 },
+        { situation: "day_off", days: 1 },
+        { situation: "vacation", days: 12 },
+        { situation: "justified_absence", days: 1 },
+        { situation: "missing", days: 1 },
+      ],
+    },
+    ...overrides,
+  });
 }
 
 export function aClosing(overrides: Partial<S["ClosingData"]> = {}): S["ClosingData"] {
@@ -117,6 +171,8 @@ export function aPunch(id: string, punchedAt: string, overrides: Partial<S["Time
     origin: "employee",
     adjusted: false,
     adjustments: [],
+    chosen_role: null,
+    role_check: null,
     disregarded: false,
     created_at: punchedAt,
     version: 1,
@@ -147,6 +203,7 @@ export function aDayEmployee(overrides: Partial<S["DayEmployeeData"]> = {}): S["
     pairs,
     disregarded: [],
     minutes: pairs.reduce((sum, pair) => sum + pair.minutes, 0),
+    situation: null,
     ...overrides,
   };
 }

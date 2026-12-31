@@ -8,6 +8,8 @@ use crate::enterprise::value_objects::purged_subject::PurgedSubject;
 
 pub const ANONYMIZED: &str = "[anonymized]";
 pub const RESTRICTED: &str = "[restricted]";
+const LINE_IDS: &[&str] = &["product_id", "owner_id", "harvest_id"];
+const BALANCE_FIELDS: &[&str] = &["product_id", "owner_id", "harvest_id", "quantity"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChangeRecord {
@@ -211,13 +213,21 @@ impl ChangeRecord {
         self.replace_personal_values(RESTRICTED);
     }
 
+    pub fn restrict_values(&mut self, paths: &[&str]) {
+        for path in paths {
+            replace_value([&mut self.before, &mut self.after], path, RESTRICTED);
+        }
+    }
+
+    pub fn restrict_other_companies_lines(&mut self) {
+        for state in [&mut self.before, &mut self.after].into_iter().flatten() {
+            restrict_other_companies(state, self.company_id);
+        }
+    }
+
     fn replace_personal_values(&mut self, marker: &str) {
         for path in &self.personal_fields {
-            for state in [&mut self.before, &mut self.after].into_iter().flatten() {
-                if let Some(value) = state.pointer_mut(path).filter(|value| !value.is_null()) {
-                    *value = Value::String(marker.to_string());
-                }
-            }
+            replace_value([&mut self.before, &mut self.after], path, marker);
         }
     }
 
@@ -229,6 +239,46 @@ impl ChangeRecord {
         self.after = None;
         true
     }
+}
+
+fn replace_value(states: [&mut Option<Value>; 2], path: &str, marker: &str) {
+    for state in states.into_iter().flatten() {
+        if let Some(value) = state.pointer_mut(path).filter(|value| !value.is_null()) {
+            *value = Value::String(marker.to_string());
+        }
+    }
+}
+
+/// Hides what a movement's state (`before` or `after`) holds of another company: the ids of its
+/// `lines`, and the ids and the `quantity` of its `negative_balances`, which is that company's
+/// balance. An entry that doesn't say its company is taken as another's. Answers whether it hid
+/// anything.
+pub fn restrict_other_companies(state: &mut Value, company_id: Option<Uuid>) -> bool {
+    let mut hidden = false;
+    for (list, fields) in [("lines", LINE_IDS), ("negative_balances", BALANCE_FIELDS)] {
+        let entries = state
+            .get_mut(list)
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object_mut);
+        for entry in entries {
+            let entry_company = entry
+                .get("company_id")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse::<Uuid>().ok());
+            if entry_company.is_some() && entry_company == company_id {
+                continue;
+            }
+            for field in fields {
+                if let Some(value) = entry.get_mut(*field).filter(|value| !value.is_null()) {
+                    *value = Value::String(RESTRICTED.to_string());
+                    hidden = true;
+                }
+            }
+        }
+    }
+    hidden
 }
 
 #[cfg(test)]

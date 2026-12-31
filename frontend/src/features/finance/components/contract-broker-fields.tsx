@@ -11,6 +11,7 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { MoneyInput } from "@/components/shared/money-input";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PercentInput } from "@/components/shared/percent-input";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -20,11 +21,19 @@ import { partnerQueryOptions } from "@/lib/records/partners";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
-import type { Contract } from "../api/contracts";
-import { RATE_KINDS, RATE_KIND_TEXTS, commissionSentence, isRateKind } from "../lib/brokerage";
+import type { Contract, ContractBrokerage } from "../api/contracts";
+import {
+  FIXED_PAID,
+  FIXED_PAID_UNKNOWN,
+  RATE_KINDS,
+  RATE_KIND_TEXTS,
+  commissionSentence,
+  isRateKind,
+} from "../lib/brokerage";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { usePoliteText } from "../lib/use-polite-text";
 import { rateTermsOfForm, type ContractFormInput, type ContractFormValues } from "../schemas/contract-schema";
+import { choosesLeftover } from "./broker-leftover-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const BROKER_TEXTS = {
@@ -37,20 +46,36 @@ export const BROKER_TEXTS = {
   fixed: "Valor da comissão",
   per: "por saca",
   dueOn: "Data de pagamento ao corretor",
+  base: "Percentual sobre",
+  gross: "Valor bruto",
+  net: "Valor líquido",
+  netHelp: "Menos os impostos retidos na compra.",
   dueOnHelp:
     "Deixe em branco se o corretor vai receber depois, por exemplo no fim da safra. Sem data, as comissões ficam «a pagar, sem data» e a conta a pagar só nasce quando você definir a data.",
   shown: "Campos do corretor mostrados",
   hidden: "Campos do corretor ocultos",
   leaves: "O corretor sai deste contrato ao salvar.",
-  beforePayment: "Enquanto a conta do corretor não tem pagamento, a mudança vale para todas as comissões do contrato.",
+  beforePayment: "Enquanto a conta do corretor não tem pagamento, você escolhe ao salvar se a mudança vale para as comissões que já existem.",
   afterPayment:
-    "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+    "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
+  afterPaymentChoice:
+    "A comissão deste corretor já tem pagamento. Mudar o valor ou a data vale para as cargas com data a partir de hoje. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta pagar a ele.",
+  fixedChoice: "Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta.",
   unknownPayment:
-    "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+    "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
   dateLocked: "Não muda depois do pagamento.",
+  paidRemoved: "A comissão deste corretor já tem pagamento.",
 };
 
-export const BROKER_FIELDS = ["broker", "rateKind", "ratePerSack", "ratePercent", "rateFixed", "brokerDueOn"] as const;
+export const BROKER_FIELDS = [
+  "broker",
+  "rateKind",
+  "ratePerSack",
+  "ratePercent",
+  "rateFixed",
+  "brokerDueOn",
+  "brokerBase",
+] as const;
 
 type ContractForm = UseFormReturn<ContractFormInput, unknown, ContractFormValues>;
 
@@ -58,6 +83,17 @@ export function fixedDateLocked(current: Contract | null, values: { broker: stri
   const brokerage = current?.brokerage;
   if (!brokerage || brokerage.title_has_settlements !== true) return false;
   return brokerage.rate.kind === "fixed" && values.rateKind === "fixed" && values.broker === brokerage.broker_id;
+}
+
+export function removesPaidBroker(current: Contract | null, broker: string | null): boolean {
+  const brokerage = current?.brokerage;
+  return brokerage?.title_has_settlements === true && broker !== brokerage.broker_id;
+}
+
+function paidNotice(brokerage: ContractBrokerage, canReadTitles: boolean): string {
+  const chooses = canReadTitles && choosesLeftover(brokerage);
+  if (brokerage.rate.kind === "fixed") return chooses ? `${FIXED_PAID} ${BROKER_TEXTS.fixedChoice}` : FIXED_PAID;
+  return chooses ? BROKER_TEXTS.afterPaymentChoice : BROKER_TEXTS.afterPayment;
 }
 
 export function ContractBrokerFields({
@@ -72,6 +108,7 @@ export function ContractBrokerFields({
   const id = useId();
   const sentenceId = `${id}-sentence`;
   const canReadCommissions = useCan("commission:read");
+  const canReadTitles = useCan("title:read");
   const canReadPartners = useCan("partner:read");
   const brokerage = current?.brokerage ?? null;
   const values = useWatch({ control: form.control });
@@ -100,9 +137,10 @@ export function ContractBrokerFields({
   const dateReady = typedDate === "" || dueOn !== null;
   const sentence =
     broker && brokerName && terms && dateReady
-      ? commissionSentence({ broker: brokerName, terms, contractKind: kind, dueOn })
+      ? commissionSentence({ broker: brokerName, terms, contractKind: kind, dueOn, onNet: values.brokerBase === "net" })
       : "";
-  const polite = usePoliteText(sentence);
+  const paidRemoved = removesPaidBroker(current, broker);
+  const polite = usePoliteText(paidRemoved ? [BROKER_TEXTS.paidRemoved, sentence].filter(Boolean).join(" ") : sentence);
   const dateLocked = fixedDateLocked(current, { broker, rateKind });
 
   const changeBroker = (next: string | null, name: string | null) => {
@@ -128,7 +166,9 @@ export function ContractBrokerFields({
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{BROKER_TEXTS.unknownPayment}</AlertDescription>
+          <AlertDescription>
+            {brokerage.rate.kind === "fixed" ? FIXED_PAID_UNKNOWN : BROKER_TEXTS.unknownPayment}
+          </AlertDescription>
         </Alert>
       );
     }
@@ -136,7 +176,7 @@ export function ContractBrokerFields({
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{BROKER_TEXTS.afterPayment}</AlertDescription>
+          <AlertDescription>{paidNotice(brokerage, canReadTitles)}</AlertDescription>
         </Alert>
       );
     }
@@ -177,6 +217,7 @@ export function ContractBrokerFields({
               />
             )}
           />
+          {paidRemoved ? <WarningNote>{BROKER_TEXTS.paidRemoved}</WarningNote> : null}
           {broker !== null ? (
             <>
               <RadioField
@@ -246,6 +287,18 @@ export function ContractBrokerFields({
                   )}
                 />
               )}
+              {rateKind === "percentage" && kind === "purchase" ? (
+                <RadioField
+                  control={form.control}
+                  name="brokerBase"
+                  legend={BROKER_TEXTS.base}
+                  options={[
+                    { value: "gross", label: BROKER_TEXTS.gross },
+                    { value: "net", label: BROKER_TEXTS.net, description: BROKER_TEXTS.netHelp },
+                  ]}
+                  className="md:grid-cols-2"
+                />
+              ) : null}
               {dateLocked && brokerage ? (
                 <div className="flex flex-col gap-1">
                   <LabeledValueList>

@@ -19,7 +19,6 @@ import type { ProblemData, TotalsData, ValidatedImportBody } from "../api/types"
 import { problemsCsv } from "../lib/import-columns";
 import {
   IMPORT_MESSAGES,
-  IMPORT_REASON_MAX,
   reportedTotalsSchema,
   type ReportedTotalsInput,
   type ReportedTotalsValues,
@@ -238,7 +237,7 @@ export function ImportReviewStep({
               name="reason"
               label={IMPORT_REVIEW_TEXTS.reason}
               description={IMPORT_REVIEW_TEXTS.reasonHelp}
-              render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={2} maxLength={IMPORT_REASON_MAX} />}
+              render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={2} />}
             />
           </>
         ) : null}

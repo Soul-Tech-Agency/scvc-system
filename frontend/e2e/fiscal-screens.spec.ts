@@ -145,7 +145,7 @@ test.describe("Notas", () => {
 
     await expect(page).toHaveTitle("Notas · SCVC Sistemas");
     await expect(page.getByRole("heading", { name: "Notas que precisam de você" })).toBeVisible();
-    await expect(page.getByText("1 nota foi rejeitada pela SEFAZ e espera correção.")).toBeVisible();
+    await expect(page.getByText("1 nota foi rejeitada e espera correção.")).toBeVisible();
     await expect(page.getByText("Agro Insumos Ltda").first()).toBeVisible();
     await expectAccessible(page);
   });
@@ -203,7 +203,7 @@ test.describe("Regras fiscais", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "Nova regra fiscal" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a produtor rural fora do estado");
-    await expect(page.getByRole("button", { name: "Cadastrar regra" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Cadastrar regra" })).toBeEnabled();
     await expectAccessible(page);
 
     await page.goto("/fiscal/regras/r2");

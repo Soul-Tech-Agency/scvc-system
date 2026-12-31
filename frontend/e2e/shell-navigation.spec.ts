@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { aCompany, pageOf } from "@/test/factories";
+import { aChargeProfile, aRunMeta } from "@/test/payroll/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
+import { tabTo } from "./support/keyboard";
 import { mockApi, signedIn, storeActiveCompany } from "./support/mock-api";
 
 type Group = { name: string; links: { text: string; href: string }[] };
@@ -79,6 +81,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Tarefas",
       "Fichas e formulários",
       "Equipe",
+      "Folha",
       "Cadastros",
       "Companhia",
       "Auditoria",
@@ -90,15 +93,16 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Contas a pagar",
       "Contas a receber",
       "Contas e caixa",
+      "Previsão do caixa",
       "Lançamentos",
       "Fechamento",
       "Compras de insumos",
       "Fretes",
       "Impostos retidos",
       "Comissões",
+      "Encontros de contas",
       "Pagamentos a funcionários",
       "Categorias",
-      "Posição dos sócios",
       "Configurações",
     ]);
     expect(await wcagViolations(page)).toEqual([]);
@@ -123,11 +127,12 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Tarefas",
       "Fichas e formulários",
       "Equipe",
+      "Folha",
       "Cadastros",
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Posição da safra"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Retiradas", "Posição da safra"]);
   });
 
   test("tells a farm that the weighing pages are not available, by the address too, and leads it home", { tag: "@visual" }, async ({
@@ -200,7 +205,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
   });
 
-  test("keeps the fiscal profile for owners and offers the fiscal pages by their own permissions", async ({
+  test("keeps the fiscal profile for who may read it and offers the fiscal pages by their own permissions", async ({
     page,
   }) => {
     const company = restricted("k5", "farm", ["invoice:read", "tax_rule:read", "partner_tax_profile:read"]);
@@ -227,6 +232,44 @@ test.describe("Menu and home by kind of company and permission", () => {
     await page.goto("/painel");
     await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Você ainda não pode ver dados no dashboard." })).toBeVisible();
+  });
+
+  test("leads the accountant from the menu to the payroll and, with the keyboard, to its rates", async ({ page }) => {
+    const company = restricted("k7", "grain_merchant", ["payroll:read"]);
+    await storeActiveCompany(page, company.id);
+    await mockApi(page, {
+      ...signedIn({ companies: [company] }),
+      "GET /payroll/runs": () => ({ status: 200, body: { data: [], meta: aRunMeta({ total: 0 }) } }),
+      "GET /payroll/charge-profiles": () => ({ status: 200, body: { data: [aChargeProfile()] } }),
+    });
+    await page.goto("/");
+    await waitForHydration(page);
+    await expect(page).toHaveURL(/\/folha$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Folhas" })).toBeVisible();
+
+    await openMenu(page);
+    const groups = await groupsOf(page);
+    expect(names(groups)).toEqual(["Tarefas", "Folha", "Companhia"]);
+    expect(groups.find((group) => group.name === "Folha")?.links).toEqual([
+      { text: "Folhas", href: "/folha" },
+      { text: "Encargos", href: "/folha/encargos" },
+      { text: "Provisões", href: "/folha/provisoes" },
+      { text: "Conciliação", href: "/folha/conciliacao" },
+      { text: "Rateio", href: "/folha/rateio" },
+      { text: "Custo por setor", href: "/folha/relatorios/centros-de-custo" },
+      { text: "Configurações", href: "/folha/configuracoes" },
+    ]);
+    expect(await wcagViolations(page)).toEqual([]);
+
+    const menu = page.getByRole("navigation", { name: "Menu principal" });
+    const rates = menu.getByRole("link", { name: "Configurações" });
+    await menu.getByRole("link", { name: "Folhas" }).focus();
+    await tabTo(page, rates, 6);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/folha\/configuracoes$/);
+    await expect(page.getByText("Confirme com o contador").filter({ visible: true }).first()).toBeVisible();
+    await openMenu(page);
+    await expect(rates).toHaveAttribute("aria-current", "page");
   });
 
   test("marks the module of the open page in the menu and leaves the other modules unmarked", async ({

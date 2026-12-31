@@ -16,6 +16,7 @@ const LINES: &str = "financeiro/linhas_dos_extratos.csv";
 const MATCHES: &str = "financeiro/conciliacoes.csv";
 const ACCOUNT_CLOSES: &str = "financeiro/fechamentos_das_contas.csv";
 const MONTH_CLOSES: &str = "financeiro/fechamentos_dos_meses.csv";
+const MONTH_MARKS: &str = "financeiro/alteracoes_apos_o_fechamento.csv";
 const FIRST_FILE_PAGE: u32 = 1;
 
 type FileSnapshots = HashMap<Uuid, Arc<[Uuid]>>;
@@ -111,6 +112,7 @@ pub async fn csvs(
         matches(conn, company_id).await?,
         account_closes(conn, company_id).await?,
         month_closes(conn, company_id).await?,
+        month_marks(conn, company_id).await?,
     ])
 }
 
@@ -454,6 +456,58 @@ async fn month_closes(
     )
     .await?;
     csv.finish(MONTH_CLOSES).map_err(corrupt)
+}
+
+async fn month_marks(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do fechamento",
+        "Mês",
+        "Id da nota",
+        "Número da nota",
+        "Cancelada na SEFAZ em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, month_close_id, month, invoice_id, invoice_number, occurred_at
+         FROM finance.month_close_marks
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &MonthMarkRow| row.id,
+        |row: MonthMarkRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.month_close_id),
+                CsvField::text(format_month(row.month)),
+                CsvField::uuid(row.invoice_id),
+                CsvField::text(
+                    row.invoice_number
+                        .map(|n| n.to_string())
+                        .unwrap_or_default(),
+                ),
+                CsvField::date_time(row.occurred_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(MONTH_MARKS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct MonthMarkRow {
+    id: Uuid,
+    month_close_id: Uuid,
+    month: NaiveDate,
+    invoice_id: Uuid,
+    invoice_number: Option<i64>,
+    occurred_at: DateTime<Utc>,
 }
 
 pub async fn export_statements_page(

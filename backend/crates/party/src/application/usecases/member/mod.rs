@@ -1,3 +1,4 @@
+pub mod add_employee_access;
 pub mod get;
 pub mod list;
 pub mod list_names;
@@ -11,8 +12,10 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberRemoved};
-use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberAdded, MemberRemoved};
+use shared_kernel::value_objects::{
+    IMPLIED_PERMISSIONS, OWNER_GRANTED_PERMISSIONS, Permission, effective_codes,
+};
 use shared_kernel::{Actor, DomainError, Origin, UseCaseError};
 
 use crate::enterprise::entities::company::Company;
@@ -47,6 +50,26 @@ pub fn member_removed(
             removed_at,
         },
     )
+}
+
+/// The audit record and the `MemberAdded` of a membership created in `company`.
+fn member_added(
+    actor: &Actor,
+    company: &Company,
+    member: &Member,
+) -> (ActionPerformed, EventEnvelope) {
+    let action = ActionPerformed::new(actor, "party.member.register", "member", member.id())
+        .after(member_json(member))
+        .subject_ids([member.user_id()]);
+    let event = EventEnvelope::new(
+        actor,
+        &MemberAdded {
+            company_id: company.id(),
+            company_name: company.name().to_string(),
+            user_id: member.user_id(),
+        },
+    );
+    (action, event)
 }
 
 struct EndedMembership {
@@ -89,8 +112,9 @@ fn parse_permissions(
 
 pub const OWNER_GRANT_ONLY: &str = "Só um dono pode dar esta permissão.";
 
-/// The actor must hold every permission it grants, and only an owner grants the owner-granted ones
-/// (ADR 0025 D1.2). `granted` is what is added: removing a permission is never refused here.
+/// The actor must hold every permission it grants and everything they imply (#158), and only an
+/// owner grants the owner-granted ones (ADR 0025 D1.2). `granted` is what is added: removing a
+/// permission is never refused here.
 fn ensure_can_grant<'a>(
     actor: &Actor,
     granted: impl Iterator<Item = &'a Permission>,
@@ -108,9 +132,13 @@ fn ensure_can_grant<'a>(
             message: OWNER_GRANT_ONLY.to_string(),
         });
     }
-    if granted
+    let codes: Vec<&str> = granted
         .iter()
-        .all(|permission| actor.has(permission.as_str()))
+        .map(|permission| permission.as_str())
+        .collect();
+    if effective_codes(&codes, IMPLIED_PERMISSIONS)
+        .iter()
+        .all(|code| actor.has(code))
     {
         Ok(())
     } else {
@@ -223,6 +251,76 @@ mod tests {
     }
 
     #[test]
+    fn only_an_owner_grants_the_fiscal_changes_and_the_fiscal_profile() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let owner = owner_of(&company, uuid::Uuid::now_v7());
+
+        for code in [
+            "tax_rule:create",
+            "tax_rule:update",
+            "tax_rule:delete",
+            "fiscal_profile:read",
+            "product_tax:update",
+            "tax_profile:create",
+            "tax_profile:update",
+            "tax_profile:delete",
+            "partner_tax_profile:update",
+            "withholding_tax:create",
+            "withholding_tax:update",
+            "withholding_tax:delete",
+        ] {
+            let catalog = [code, "member:update"];
+            let granted = BTreeSet::from([Permission::new(code, &catalog).unwrap()]);
+            let holder = restricted_in(&company, uuid::Uuid::now_v7(), &catalog);
+
+            assert!(
+                matches!(
+                    ensure_can_grant(&holder, granted.iter()),
+                    Err(UseCaseError::ForbiddenBecause { permission, message })
+                        if permission == code && message == OWNER_GRANT_ONLY
+                ),
+                "{code}"
+            );
+            assert!(ensure_can_grant(&owner, granted.iter()).is_ok());
+        }
+    }
+
+    #[test]
+    fn reading_the_withheld_taxes_is_given_by_a_member_who_holds_it() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["withholding_tax:read", "member:update"];
+        let read = BTreeSet::from([Permission::new("withholding_tax:read", &catalog).unwrap()]);
+        let holder = restricted_in(&company, uuid::Uuid::now_v7(), &catalog);
+
+        assert!(ensure_can_grant(&holder, read.iter()).is_ok());
+    }
+
+    #[test]
+    fn the_price_permission_is_given_by_an_owner_or_by_a_member_who_holds_it() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["price:negotiate"];
+        let negotiate = BTreeSet::from([Permission::new("price:negotiate", &catalog).unwrap()]);
+        let owner = owner_of(&company, uuid::Uuid::now_v7());
+        let holder = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["price:negotiate", "member:update"],
+        );
+        let buyer = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["purchase:create", "harvest_closing:create", "member:update"],
+        );
+
+        assert!(ensure_can_grant(&owner, negotiate.iter()).is_ok());
+        assert!(ensure_can_grant(&holder, negotiate.iter()).is_ok());
+        assert!(matches!(
+            ensure_can_grant(&buyer, negotiate.iter()),
+            Err(UseCaseError::Forbidden("permission"))
+        ));
+    }
+
+    #[test]
     fn a_permission_held_through_an_implication_counts_as_held_one_way() {
         let company = company_owned_by(uuid::Uuid::now_v7());
         let catalog = ["camera:read", "camera:watch", "member:update"];
@@ -244,5 +342,33 @@ mod tests {
             ensure_can_grant(&reader, watch.iter()),
             Err(UseCaseError::Forbidden("permission"))
         ));
+    }
+
+    #[test]
+    fn who_sees_the_bills_without_the_pay_grants_only_the_same() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["title:read", "title_without_salary:read", "member:update"];
+        let with_pay = BTreeSet::from([Permission::new("title:read", &catalog).unwrap()]);
+        let without =
+            BTreeSet::from([Permission::new("title_without_salary:read", &catalog).unwrap()]);
+        let carla = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["title_without_salary:read", "member:update"],
+        );
+        let rita = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["title:read", "member:update"],
+        );
+
+        assert!(carla.has("title:read"));
+        assert!(matches!(
+            ensure_can_grant(&carla, with_pay.iter()),
+            Err(UseCaseError::Forbidden("permission"))
+        ));
+        assert!(ensure_can_grant(&carla, without.iter()).is_ok());
+        assert!(ensure_can_grant(&rita, with_pay.iter()).is_ok());
+        assert!(ensure_can_grant(&rita, without.iter()).is_ok());
     }
 }

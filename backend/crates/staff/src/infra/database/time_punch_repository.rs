@@ -9,20 +9,22 @@ use uuid::Uuid;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{check_closed_months, conflict, corrupt, lock_employee};
 use crate::application::repositories::traits::time_punch_repository::{
-    PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
+    OWN_CHANGES_MAX, OwnAdjustment, PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
 };
-use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::entities::time_punch::{RoleCheck, RoleChoice, TimePunch, TimePunchRecord};
 use crate::enterprise::entities::time_punch_adjustment::{
     TimePunchAdjustment, TimePunchAdjustmentRecord,
 };
 use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::pairing::PunchRole;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
 macro_rules! punch_columns {
     () => {
         "p.id, p.company_id, p.employee_id, p.punched_at, p.origin, p.disregarded, p.version,
-         p.created_at"
+         p.created_at, p.chosen_role, p.role_accepted, p.role_checked_by, p.role_checked_at,
+         p.role_reason"
     };
 }
 
@@ -48,10 +50,32 @@ struct PunchRow {
     disregarded: bool,
     version: i64,
     created_at: DateTime<Utc>,
+    chosen_role: Option<String>,
+    role_accepted: Option<bool>,
+    role_checked_by: Option<Uuid>,
+    role_checked_at: Option<DateTime<Utc>>,
+    role_reason: Option<String>,
 }
 
 impl PunchRow {
     fn into_punch(self) -> Result<TimePunch, RepositoryError> {
+        let check = self
+            .role_accepted
+            .zip(self.role_checked_by)
+            .zip(self.role_checked_at)
+            .map(|((accepted, by), at)| RoleCheck {
+                accepted,
+                by,
+                at,
+                reason: self.role_reason,
+            });
+        let choice = self
+            .chosen_role
+            .as_deref()
+            .map(PunchRole::parse)
+            .transpose()
+            .map_err(corrupt)?
+            .map(|role| RoleChoice { role, check });
         TimePunch::restore(TimePunchRecord {
             id: self.id,
             company_id: self.company_id,
@@ -59,6 +83,7 @@ impl PunchRow {
             punched_at: self.punched_at,
             origin: PunchOrigin::parse(&self.origin).map_err(corrupt)?,
             disregarded: self.disregarded,
+            choice,
             version: self.version,
             created_at: self.created_at,
         })
@@ -117,6 +142,19 @@ async fn last_valid_punch(
     .await?)
 }
 
+/// The lock of the punch's employee. One that counts after his last day is a conflict: he was
+/// dismissed, or moved to another record, since the punch was decided.
+async fn lock_employee_of(
+    conn: &mut PgConnection,
+    punch: &TimePunch,
+) -> Result<(), RepositoryError> {
+    let (last_day, _) = lock_employee(conn, punch.company_id(), punch.employee_id()).await?;
+    if punch.counts_after(last_day) {
+        return Err(conflict("staff.employees"));
+    }
+    Ok(())
+}
+
 async fn insert_adjustment(
     conn: &mut PgConnection,
     adjustment: &TimePunchAdjustment,
@@ -138,6 +176,13 @@ async fn insert_adjustment(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct OwnAdjustmentRow {
+    #[sqlx(flatten)]
+    adjustment: AdjustmentRow,
+    punched_at: DateTime<Utc>,
 }
 
 pub struct PgTimePunchRepository {
@@ -162,7 +207,7 @@ impl PgTimePunchRepository {
         if let Some(attempt) = attempt {
             idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, punch.id()).await?;
         }
-        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
+        lock_employee_of(&mut tx, punch).await?;
         if let Some(months) = closed_months {
             check_closed_months(&mut tx, punch.company_id(), punch.employee_id(), months).await?;
         }
@@ -174,8 +219,9 @@ impl PgTimePunchRepository {
         }
         sqlx::query(
             "INSERT INTO staff.time_punches
-               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at,
+                chosen_role)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(punch.id())
         .bind(punch.company_id())
@@ -185,6 +231,7 @@ impl PgTimePunchRepository {
         .bind(punch.disregarded())
         .bind(punch.version())
         .bind(punch.created_at())
+        .bind(punch.choice().map(|choice| choice.role.as_str()))
         .execute(&mut *tx)
         .await?;
         if let Some(adjustment) = adjustment {
@@ -255,6 +302,23 @@ impl TimePunchRepository for PgTimePunchRepository {
         employee_id: Uuid,
     ) -> Result<Option<Uuid>, RepositoryError> {
         last_valid_punch(&self.pool, company_id, employee_id).await
+    }
+
+    async fn oldest_role_to_check(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT min(p.punched_at)
+             FROM staff.time_punches p
+             JOIN staff.employees e ON e.id = p.employee_id AND e.company_id = p.company_id
+             WHERE p.company_id = $1 AND NOT p.disregarded
+               AND p.chosen_role IS NOT NULL AND p.role_accepted IS NULL
+               AND e.deleted_at IS NULL",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     async fn for_pairing(
@@ -366,6 +430,36 @@ impl TimePunchRepository for PgTimePunchRepository {
         .collect()
     }
 
+    async fn own_adjustments(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<OwnAdjustment>, RepositoryError> {
+        sqlx::query_as::<_, OwnAdjustmentRow>(
+            "SELECT a.id, a.company_id, a.punch_id, a.kind, a.before, a.after, a.reason,
+                    a.adjusted_by, a.created_at, p.punched_at
+             FROM staff.time_punch_adjustments a
+             JOIN staff.time_punches p ON p.id = a.punch_id AND p.company_id = a.company_id
+             JOIN staff.employees e ON e.id = p.employee_id AND e.company_id = a.company_id
+             WHERE a.company_id = $1 AND a.created_at >= $2 AND e.user_id = a.adjusted_by
+             ORDER BY a.created_at DESC, a.id DESC
+             LIMIT $3",
+        )
+        .bind(company_id)
+        .bind(since)
+        .bind(OWN_CHANGES_MAX as i64)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(OwnAdjustment {
+                adjustment: row.adjustment.into_adjustment()?,
+                punched_at: row.punched_at,
+            })
+        })
+        .collect()
+    }
+
     async fn register(
         &self,
         punch: &TimePunch,
@@ -405,12 +499,12 @@ impl TimePunchRepository for PgTimePunchRepository {
     async fn save(
         &self,
         punch: &TimePunch,
-        adjustment: &TimePunchAdjustment,
+        adjustment: Option<&TimePunchAdjustment>,
         closed_months: &[Month],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
+        lock_employee_of(&mut tx, punch).await?;
         check_closed_months(
             &mut tx,
             punch.company_id(),
@@ -418,9 +512,11 @@ impl TimePunchRepository for PgTimePunchRepository {
             closed_months,
         )
         .await?;
+        let check = punch.choice().and_then(|choice| choice.check.as_ref());
         let updated = sqlx::query(
             "UPDATE staff.time_punches
-             SET punched_at = $3, disregarded = $4, version = version + 1
+             SET punched_at = $3, disregarded = $4, version = version + 1, role_accepted = $6,
+                 role_checked_by = $7, role_checked_at = $8, role_reason = $9
              WHERE id = $1 AND company_id = $2 AND version = $5",
         )
         .bind(punch.id())
@@ -428,12 +524,18 @@ impl TimePunchRepository for PgTimePunchRepository {
         .bind(punch.punched_at())
         .bind(punch.disregarded())
         .bind(punch.version())
+        .bind(check.map(|check| check.accepted))
+        .bind(check.map(|check| check.by))
+        .bind(check.map(|check| check.at))
+        .bind(check.and_then(|check| check.reason.as_deref()))
         .execute(&mut *tx)
         .await?;
         if updated.rows_affected() != 1 {
             return Err(conflict("staff.time_punches"));
         }
-        insert_adjustment(&mut tx, adjustment).await?;
+        if let Some(adjustment) = adjustment {
+            insert_adjustment(&mut tx, adjustment).await?;
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -492,6 +594,7 @@ mod tests {
                 punched_at: moment,
                 origin: PunchOrigin::Employee,
                 disregarded: false,
+                choice: None,
                 version: 1,
                 created_at: moment,
             })
@@ -549,6 +652,89 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_punch_and_a_dismissal_at_the_same_instant_never_both_stay(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let employees = PgEmployeeRepository::new(pool.clone());
+        let company_id = pg.world.company_id;
+        let late = at(date("2026-10-17"), "07:58");
+        let ended = |mut employee: crate::enterprise::entities::employee::Employee| {
+            employee.terminate(Some(date("2026-10-16")), None).unwrap();
+            employee
+        };
+        let jose = ended(pg.world.jose.clone());
+        let maria = ended(pg.world.maria.clone());
+
+        pg.punch_of(maria.id(), late).await;
+        let dismissal = employees
+            .save(&maria, &action(maria.id()))
+            .await
+            .unwrap_err();
+        employees.save(&jose, &action(jose.id())).await.unwrap();
+        let punch = TimePunch::restore(TimePunchRecord {
+            id: Uuid::now_v7(),
+            company_id,
+            employee_id: jose.id(),
+            punched_at: late,
+            origin: PunchOrigin::Employee,
+            disregarded: false,
+            choice: None,
+            version: 1,
+            created_at: late,
+        })
+        .unwrap();
+        let refused = pg
+            .punches
+            .register(&punch, None, None, None, &action(punch.id()))
+            .await;
+
+        assert!(format!("{dismissal:?}").contains("Há marcação de ponto em 17/10/2026"));
+        assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        assert!(!pg.punches.has_punches(company_id, jose.id()).await.unwrap());
+        let last_day = at(date("2026-10-16"), "07:58");
+        pg.punch_of(jose.id(), last_day).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_oldest_role_to_check_ignores_a_removed_employee(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let employees = PgEmployeeRepository::new(pool.clone());
+        let company_id = pg.world.company_id;
+        let choosing = async |employee_id: Uuid, moment: DateTime<Utc>| {
+            let mut punch = TimePunch::restore(TimePunchRecord {
+                id: Uuid::now_v7(),
+                company_id,
+                employee_id,
+                punched_at: moment,
+                origin: PunchOrigin::Employee,
+                disregarded: false,
+                choice: None,
+                version: 1,
+                created_at: moment,
+            })
+            .unwrap();
+            punch.choose_role(PunchRole::Entrada);
+            pg.punches
+                .register(&punch, None, None, None, &action(punch.id()))
+                .await
+                .unwrap();
+        };
+        let (old, recent) = (
+            at(date("2026-08-03"), "07:58"),
+            at(date("2026-10-16"), "07:58"),
+        );
+        choosing(pg.world.maria.id(), old).await;
+        choosing(pg.world.jose.id(), recent).await;
+        let oldest = async || pg.punches.oldest_role_to_check(company_id).await.unwrap();
+        assert_eq!(oldest().await, Some(old));
+
+        let mut maria = pg.world.maria.clone();
+        maria.remove();
+        employees.save(&maria, &action(maria.id())).await.unwrap();
+
+        assert_eq!(oldest().await, Some(recent));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn lists_filters_and_reads_adjustments_back(pool: PgPool) {
         let pg = stored(&pool).await;
         let first = pg.punch(at(date("2026-10-16"), "07:58")).await;
@@ -570,7 +756,7 @@ mod tests {
         )
         .unwrap();
         pg.punches
-            .save(&changed, &adjustment, &[], &action(changed.id()))
+            .save(&changed, Some(&adjustment), &[], &action(changed.id()))
             .await
             .unwrap();
         let page = PageRequest::new(None, None).unwrap();
@@ -639,6 +825,50 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn own_adjustments_are_only_those_the_employees_own_user_made(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let mut made = Vec::new();
+        for (time, by) in [
+            ("07:58", pg.world.jose_user),
+            ("11:30", pg.world.manager_user),
+        ] {
+            let mut punch = pg.punch(at(date("2026-10-16"), time)).await;
+            punch.disregard().unwrap();
+            let adjustment =
+                TimePunchAdjustment::new(&punch, Adjustment::Disregard, Some("Duplicada"), by)
+                    .unwrap();
+            pg.punches
+                .save(&punch, Some(&adjustment), &[], &action(punch.id()))
+                .await
+                .unwrap();
+            made.push(adjustment);
+        }
+        let since = made[0].created_at() - chrono::Duration::minutes(1);
+
+        let own = pg
+            .punches
+            .own_adjustments(pg.world.company_id, since)
+            .await
+            .unwrap();
+        let later = pg
+            .punches
+            .own_adjustments(pg.world.company_id, since + chrono::Duration::hours(1))
+            .await
+            .unwrap();
+        let elsewhere = pg
+            .punches
+            .own_adjustments(Uuid::now_v7(), since)
+            .await
+            .unwrap();
+
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].adjustment.id(), made[0].id());
+        assert_eq!(own[0].punched_at, at(date("2026-10-16"), "07:58"));
+        assert!(later.is_empty());
+        assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_stale_version_or_a_closing_seen_differently_writes_nothing(pool: PgPool) {
         let pg = stored(&pool).await;
         let mut punch = pg.punch(at(date("2026-10-16"), "07:58")).await;
@@ -654,15 +884,15 @@ mod tests {
 
         let unseen = pg
             .punches
-            .save(&punch, &adjustment, &[september], &action(punch.id()))
+            .save(&punch, Some(&adjustment), &[september], &action(punch.id()))
             .await;
         pg.punches
-            .save(&punch, &adjustment, &[], &action(punch.id()))
+            .save(&punch, Some(&adjustment), &[], &action(punch.id()))
             .await
             .unwrap();
         let stale = pg
             .punches
-            .save(&punch, &adjustment, &[], &action(punch.id()))
+            .save(&punch, Some(&adjustment), &[], &action(punch.id()))
             .await;
 
         assert!(matches!(unseen, Err(RepositoryError::Conflict(_))));
@@ -682,6 +912,59 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_chosen_role_and_its_check_are_kept(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let at_noon = at(date("2026-10-16"), "12:00");
+        let mut punch =
+            TimePunch::new(&pg.world.jose, PunchOrigin::Employee, None, at_noon).unwrap();
+        punch.choose_role(PunchRole::Saida);
+        pg.punches
+            .register(&punch, None, None, None, &action(punch.id()))
+            .await
+            .unwrap();
+        let find = || pg.punches.find_by_id(pg.world.company_id, punch.id());
+        let picked = find().await.unwrap().unwrap();
+
+        let mut checked = picked.clone();
+        checked
+            .check_role(false, Some("Era o almoço"), pg.world.manager_user, at_noon)
+            .unwrap();
+        pg.punches
+            .save(&checked, None, &[], &action(punch.id()))
+            .await
+            .unwrap();
+        checked.mark_saved();
+
+        assert_eq!(picked, punch);
+        assert_eq!(find().await.unwrap().unwrap(), checked);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_down_of_the_chosen_role_refuses_while_one_exists(pool: PgPool) {
+        const DOWN: &str =
+            include_str!("../../../migrations/20270206110000_add_time_punch_chosen_role.down.sql");
+        let pg = stored(&pool).await;
+        let punch = pg.punch(at(date("2026-10-16"), "12:00")).await;
+        let choose = |role: Option<&'static str>| {
+            sqlx::query("UPDATE staff.time_punches SET chosen_role = $2 WHERE id = $1")
+                .bind(punch.id())
+                .bind(role)
+        };
+        let down = || async {
+            let mut tx = pool.begin().await?;
+            sqlx::raw_sql(DOWN).execute(&mut *tx).await?;
+            tx.commit().await
+        };
+
+        choose(Some("saida")).execute(&pool).await.unwrap();
+        let refused = down().await.unwrap_err();
+        choose(None).execute(&pool).await.unwrap();
+
+        assert!(refused.to_string().contains("has chosen roles"));
+        down().await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_removed_employee_takes_no_punch(pool: PgPool) {
         let pg = stored(&pool).await;
         let employees = PgEmployeeRepository::new(pool.clone());
@@ -695,6 +978,7 @@ mod tests {
             punched_at: Utc::now() - Duration::hours(1),
             origin: PunchOrigin::Manager,
             disregarded: false,
+            choice: None,
             version: 1,
             created_at: Utc::now(),
         })
@@ -765,7 +1049,7 @@ mod tests {
         )
         .unwrap();
         pg.punches
-            .save(&bridge, &adjustment, &[], &action(bridge.id()))
+            .save(&bridge, Some(&adjustment), &[], &action(bridge.id()))
             .await
             .unwrap();
         let split = load().await.unwrap();
@@ -961,8 +1245,13 @@ mod tests {
             date("2026-10-03"),
         )
         .unwrap();
-        PgTimeSheetClosingRepository::new(pool.clone())
-            .register(&closing, &action(closing.id()))
+        let closings = PgTimeSheetClosingRepository::new(pool.clone());
+        let read = closings
+            .sheet_read(pg.world.company_id, pg.world.jose.id())
+            .await
+            .unwrap();
+        closings
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
         let punch = TimePunch::new(
@@ -1005,7 +1294,9 @@ mod tests {
         use crate::enterprise::entities::time_sheet_closing::{
             TimeSheetClosing, TimeSheetClosingRecord,
         };
+        use crate::infra::database::absence_repository::PgAbsenceRepository;
         use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+        use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
         let pg = stored(&pool).await;
         let closings = Arc::new(PgTimeSheetClosingRepository::new(pool.clone()));
@@ -1025,8 +1316,12 @@ mod tests {
             reopen_reason: None,
         })
         .unwrap();
+        let read = closings
+            .sheet_read(pg.world.company_id, pg.world.jose.id())
+            .await
+            .unwrap();
         closings
-            .register(&closing, &action(closing.id()))
+            .register(&closing, read, &action(closing.id()))
             .await
             .unwrap();
         let own = RegisterOwnPunchUseCase::new(
@@ -1044,6 +1339,8 @@ mod tests {
                 SheetSources {
                     punches: repository.clone(),
                     closings: closings.clone(),
+                    schedules: Arc::new(PgWorkScheduleRepository::new(pool.clone())),
+                    absences: Arc::new(PgAbsenceRepository::new(pool.clone())),
                     partners: Arc::new(pg.world.partners()),
                     memberships: Arc::new(pg.world.memberships()),
                     companies: Arc::new(pg.world.companies()),

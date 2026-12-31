@@ -192,6 +192,7 @@ mod tests {
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::partner::Partner;
     use crate::infra::database::company_repository::PgCompanyRepository;
+    use crate::infra::database::partner_document_repository::PgPartnerDocumentRepository;
     use crate::infra::database::partner_repository::PgPartnerRepository;
     use crate::infra::database::testing::{migrate, outbox_types};
     use crate::infra::database::user_repository::PgUserRepository;
@@ -254,7 +255,7 @@ mod tests {
             .register(&record, &action(record.id()))
             .await
             .unwrap();
-        let link = CompanyLink::new(&farm, &merchant, &record, owner.id()).unwrap();
+        let link = CompanyLink::new(&farm, &merchant, &record, &[], owner.id()).unwrap();
         PgCompanyLinkRepository::new(pool.clone())
             .register(&link, &[action(link.id()), action(link.id())])
             .await
@@ -334,6 +335,7 @@ mod tests {
             &seeded.farm,
             &seeded.merchant,
             &seeded.record,
+            &[],
             Uuid::now_v7(),
         )
         .unwrap();
@@ -353,7 +355,7 @@ mod tests {
         let mut removed = seeded.record.clone();
         removed.remove();
         PgPartnerRepository::new(pool.clone())
-            .save(&removed, &action(removed.id()))
+            .save(&removed, seeded.record.document(), &action(removed.id()))
             .await
             .unwrap();
 
@@ -622,6 +624,7 @@ mod tests {
             Arc::new(PgCompanyLinkRepository::new(pool.clone())),
             Arc::new(PgCompanyRepository::new(pool.clone())),
             Arc::new(PgPartnerRepository::new(pool.clone())),
+            Arc::new(PgPartnerDocumentRepository::new(pool.clone())),
         );
         let actor = owner_of(&seeded.merchant, seeded.link.created_by());
         let request = || RegisterCompanyLinkRequest {

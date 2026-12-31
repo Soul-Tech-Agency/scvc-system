@@ -102,6 +102,58 @@ describe("TitleCreatePage", () => {
     ]);
   });
 
+  const repeated = {
+    error: {
+      ...errorBody("possible_duplicate_title", "Já existe uma conta igual a esta.").error,
+      duplicates: [
+        { id: "t-1", description: "Energia já lançada", amount: 184_000, due_on: "2026-10-10" },
+        { id: null, description: null, amount: 184_000, due_on: "2026-10-10" },
+      ],
+    },
+  };
+
+  async function submitRepeated() {
+    setup();
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/titles", async ({ request, response }) => {
+        const body = await request.json();
+        bodies.push(body);
+        return body.confirm_duplicate ? response(201).json({ data: aTitle() }) : response(409).json(repeated);
+      }),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { searchParams: `?parceiro=${PARTNER_ID}` });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
+    await choose("Categoria", "Energia");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    return { bodies, dialog: await screen.findByRole("alertdialog", { name: "Esta conta parece repetida" }) };
+  }
+
+  it("shows the bills that look the same and saves only when confirmed", async () => {
+    const { bodies, dialog } = await submitRepeated();
+    expect(within(dialog).getByText(/^Energia já lançada: R\$\s1\.840,00, vencimento em 10\/10\/2026$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Uma conta que você não pode ver: /)).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty("confirm_duplicate");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar assim mesmo" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`));
+    expect(bodies).toEqual([bodies[0], { ...bodies[0], confirm_duplicate: true }]);
+  });
+
+  it("goes back to the form with what was typed, saving nothing", async () => {
+    const { bodies, dialog } = await submitRepeated();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveFocus());
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
+    expect(bodies).toHaveLength(1);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("registers another, keeping the category and moving the focus to the description", async () => {
     const bodies = setup();
     renderPage(<TitleCreatePage kind="payable" />, { searchParams: `?parceiro=${PARTNER_ID}` });
@@ -258,6 +310,17 @@ describe("TitleEditPage", () => {
     expect(screen.getByRole("table", { name: "Parcelas" })).toBeInTheDocument();
   });
 
+  it("sends who can't reverse a baixa to who can", async () => {
+    setup();
+    serveTitle(() => aTitle({ has_settlements: true, status: "partial", settlements: [aSettlement({ amount: 1_000 })] }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "title:update", "category:read"),
+    });
+    expect(
+      await screen.findByText(/Para mudá-las, peça a quem pode estornar as baixas na página da conta\.$/),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the total of a generated conta and lets the parcelas be moved", async () => {
     const bodies = setup();
     serveTitle(() =>
@@ -287,6 +350,21 @@ describe("TitleEditPage", () => {
         { amount: 92_000 },
       ],
     });
+  });
+
+  it.each([
+    ["links to the operation", ["input_purchase:read"], true],
+    ["says it without the link to who cannot open the operation", [], false],
+  ])("a generated conta %s", async (_name, extra, linked) => {
+    setup();
+    serveTitle(() => aTitle({ origin: "input_purchase", origin_id: "i1" }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "title:update", "category:read", ...extra),
+    });
+    expect(await screen.findByText(/^Esta conta vem de uma compra de insumos\./)).toBeInTheDocument();
+    const link = screen.queryByRole("link", { name: "Ver a compra de insumos" });
+    if (linked) expect(link).toHaveAttribute("href", "/financeiro/compras-de-insumos/i1");
+    else expect(link).not.toBeInTheDocument();
   });
 
   it("asks to reload when the conta changed meanwhile", async () => {
@@ -373,6 +451,39 @@ describe("the field Talhão of a manual conta a pagar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ planting_id: PLANTING_ID });
+  });
+
+  it("warns, without blocking, of purchases of the same supplier or category once a talhão is chosen", async () => {
+    const { bodies } = farmSetup();
+    const asked: URLSearchParams[] = [];
+    server.use(
+      http.get("/input-purchases/alike", ({ request, response }) => {
+        asked.push(new URL(request.url).searchParams);
+        return response(200).json({
+          data: {
+            total: 12,
+            purchases: [
+              { id: TITLE_ID, purchased_on: "2026-03-10", supplier_name: "Agro Exemplo", category_name: "Energia", total: 50_000 },
+            ],
+          },
+        });
+      }),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany, searchParams: `?parceiro=${PARTNER_ID}` });
+    await fillTitle();
+    expect(asked).toHaveLength(0);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    await choose(talhao, "Talhão A");
+
+    expect(await screen.findByText("Esta despesa pode contar duas vezes no custo do talhão")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Compras de insumos parecidas" });
+    expect(list).toHaveTextContent("10/03/2026 · Agro Exemplo · Energia · R$ 500,00");
+    expect(list).toHaveTextContent("e mais 11");
+    expect(asked[0].get("supplier_id")).toBe(PARTNER_ID);
+    expect(asked[0].get("category_id")).not.toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
   });
 
   it("starts on the safra in progress and clears the talhão with its button", async () => {

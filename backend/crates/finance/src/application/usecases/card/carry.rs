@@ -68,7 +68,7 @@ impl CarryCardBillUseCase {
         let bill = self
             .repositories
             .credit_cards
-            .bill(company_id, request.bill_id)
+            .bill(company_id, request.bill_id, &[])
             .await?
             .ok_or(UseCaseError::NotFound("card_bill"))?
             .bill

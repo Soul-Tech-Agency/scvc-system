@@ -29,6 +29,10 @@ const QUOTING_LIMIT: usize = 120;
 const QUOTING_WINDOW: Duration = Duration::from_secs(10 * 60);
 const OBSERVATION_LIMIT: usize = 120;
 const OBSERVATION_WINDOW: Duration = Duration::from_secs(10 * 60);
+const ISSUE_LIMIT: usize = 60;
+const ISSUE_WINDOW: Duration = Duration::from_secs(10 * 60);
+const ISSUE_PATH: &str = "/printable-forms/issued";
+const ISSUE_REFUSAL: &str = "Cada pessoa emite no máximo 60 documentos em 10 minutos. Espere alguns minutos e tente de novo.";
 
 enum Path {
     Exact(&'static str),
@@ -36,6 +40,7 @@ enum Path {
     TemplateAction(&'static str),
     PurchaseRequestAction(&'static str),
     PurchaseRequestQuote,
+    TimeClockRelease,
 }
 
 impl Path {
@@ -48,6 +53,13 @@ impl Path {
                     segments.as_slice(),
                     ["", "scales", scale, "tickets", ticket, "presence"]
                         if !scale.is_empty() && !ticket.is_empty()
+                )
+            }
+            Path::TimeClockRelease => {
+                let segments: Vec<&str> = path.split('/').collect();
+                matches!(
+                    segments.as_slice(),
+                    ["", "employees", id, "time-clock", "release"] if !id.is_empty()
                 )
             }
             Path::TemplateAction(action) => {
@@ -98,12 +110,21 @@ impl UserRateLimit {
     pub fn new() -> Self {
         let previews = RateLimiter::shared(PREVIEW_LIMIT, PREVIEW_WINDOW);
         let quoting = RateLimiter::shared(QUOTING_LIMIT, QUOTING_WINDOW);
+        let members = RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW);
         Self {
             routes: Arc::new([
                 RouteLimit {
                     method: Method::POST,
                     path: Path::Exact("/members"),
-                    limiter: RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW),
+                    limiter: members.clone(),
+                    retry_after: MEMBERS_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: true,
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::TimeClockRelease,
+                    limiter: members,
                     retry_after: MEMBERS_WINDOW.as_secs(),
                     refunds_no_render: false,
                     counts_keys: true,
@@ -220,6 +241,14 @@ impl UserRateLimit {
                     refunds_no_render: false,
                     counts_keys: false,
                 },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::Exact(ISSUE_PATH),
+                    limiter: RateLimiter::shared(ISSUE_LIMIT, ISSUE_WINDOW),
+                    retry_after: ISSUE_WINDOW.as_secs(),
+                    refunds_no_render: true,
+                    counts_keys: false,
+                },
             ]),
         }
     }
@@ -253,7 +282,11 @@ pub async fn limit(
         if matches!(route.path, Path::ScalePresence) {
             tracing::info!(outcome = "limited_rate", "scale presence report");
         }
-        too_many(route.retry_after)
+        if matches!(route.path, Path::Exact(ISSUE_PATH)) {
+            refusal(route.retry_after, ISSUE_REFUSAL)
+        } else {
+            too_many(route.retry_after)
+        }
     } else {
         let response = next.run(request).await;
         if let Some((route, id, _)) = counted
@@ -267,11 +300,14 @@ pub async fn limit(
 }
 
 pub fn too_many(retry_after: u64) -> Response {
-    let mut response = error_response(
-        StatusCode::TOO_MANY_REQUESTS,
-        "too_many_requests",
+    refusal(
+        retry_after,
         "Muitas tentativas. Tente novamente mais tarde.",
-    );
+    )
+}
+
+fn refusal(retry_after: u64, message: &str) -> Response {
+    let mut response = error_response(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", message);
     response
         .headers_mut()
         .insert(RETRY_AFTER, HeaderValue::from(retry_after));
@@ -292,6 +328,10 @@ mod tests {
         Router::new()
             .route("/members", post(|| async { "ok" }).get(|| async { "ok" }))
             .route("/fiscal-profile/certificate", post(|| async { "ok" }))
+            .route(
+                "/employees/{id}/time-clock/release",
+                post(|| async { "ok" }),
+            )
             .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
             .route("/uploads", post(|| async { StatusCode::FORBIDDEN }))
             .route("/card-accounts/preview", post(|| async { "ok" }))
@@ -329,6 +369,7 @@ mod tests {
                 post(|| async { "ok" }).get(|| async { "ok" }),
             )
             .route("/observations/{id}", patch(|| async { "ok" }))
+            .route(ISSUE_PATH, post(|| async { "ok" }).get(|| async { "ok" }))
             .route(
                 "/purchase-requests/{id}/quotes/{quote_id}",
                 patch(|| async { "ok" }).delete(|| async { "ok" }),
@@ -401,6 +442,24 @@ mod tests {
         let statuses = statuses(&router, Method::POST, "/members", user, 50).await;
 
         assert!(statuses.iter().all(|status| *status == StatusCode::OK));
+    }
+
+    #[tokio::test]
+    async fn releasing_the_time_clock_shares_the_limit_of_adding_a_member() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        let release = format!("/employees/{}/time-clock/release", Uuid::now_v7());
+
+        let added = statuses(&router, Method::POST, "/members", user, 12).await;
+        let released = statuses(&router, Method::POST, &release, user, 9).await;
+
+        assert!(
+            added
+                .iter()
+                .chain(&released[..8])
+                .all(|status| *status == StatusCode::OK)
+        );
+        assert_eq!(released[8], StatusCode::TOO_MANY_REQUESTS);
     }
 
     #[tokio::test]
@@ -734,17 +793,16 @@ mod tests {
     }
 
     fn answering(status: StatusCode, no_render: bool) -> Router {
+        let answer = move || async move {
+            let mut response = status.into_response();
+            if no_render {
+                response.extensions_mut().insert(NoRender);
+            }
+            response
+        };
         Router::new()
-            .route(
-                "/printable-forms/templates/document-preview",
-                post(move || async move {
-                    let mut response = status.into_response();
-                    if no_render {
-                        response.extensions_mut().insert(NoRender);
-                    }
-                    response
-                }),
-            )
+            .route("/printable-forms/templates/document-preview", post(answer))
+            .route(ISSUE_PATH, post(answer))
             .route(
                 "/printable-forms/templates/{id}/publish",
                 post(|| async { "ok" }),
@@ -775,8 +833,13 @@ mod tests {
             )
             .await;
             let rendered = statuses(&router, Method::POST, &publish, user, 121).await;
+            let not_issued = statuses(&router, Method::POST, ISSUE_PATH, user, 61).await;
 
             assert!(refused.iter().all(|answer| *answer == status), "{status}");
+            assert!(
+                not_issued.iter().all(|answer| *answer == status),
+                "{status}"
+            );
             assert!(
                 rendered[..120]
                     .iter()
@@ -910,6 +973,41 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_person_issues_60_documents_in_ten_minutes_on_a_counter_of_its_own() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        let publish = format!("/printable-forms/templates/{TEMPLATE}/publish");
+        statuses(&router, Method::GET, ISSUE_PATH, user, 61).await;
+        statuses(&router, Method::POST, &publish, user, 121).await;
+
+        let allowed = statuses(&router, Method::POST, ISSUE_PATH, user, 60).await;
+        let refused = router
+            .clone()
+            .oneshot(call(Method::POST, ISSUE_PATH, user))
+            .await
+            .unwrap();
+
+        assert!(allowed.iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "600");
+        let bytes = axum::body::to_bytes(refused.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            serde_json::json!({ "error": {
+                "code": "too_many_requests",
+                "message": "Cada pessoa emite no máximo 60 documentos em 10 minutos. Espere alguns minutos e tente de novo."
+            } })
+        );
+        assert_eq!(statuses_of_one(&router, ISSUE_PATH).await, StatusCode::OK);
+        assert_eq!(
+            statuses(&router, Method::GET, ISSUE_PATH, user, 1).await,
+            [StatusCode::OK]
+        );
     }
 
     #[tokio::test]

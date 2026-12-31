@@ -2,14 +2,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use shared_kernel::events::InboxEntry;
+use shared_kernel::events::{EventEnvelope, InboxEntry, InputReceiptRejected};
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{Outcome, insufficient_stock, movement_action, movement_registered, not_after_now};
+use super::{
+    INVALID, Outcome, PRODUCT_NOT_FOUND, insufficient_stock, movement_action, movement_registered,
+    not_after_now, period_closed, unavailable_code,
+};
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, NegativeBalance, Registration,
+    AcceptedByFinance, MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -25,6 +28,8 @@ pub struct InputPurchaseItemInput {
 
 pub struct RegisterInputPurchaseEntriesRequest {
     pub input_purchase_id: Uuid,
+    /// The receipt that brought the items, when the purchase comes in parts.
+    pub input_receipt_id: Option<Uuid>,
     pub occurred_at: DateTime<Utc>,
     pub items: Vec<InputPurchaseItemInput>,
     pub inbox: InboxEntry,
@@ -82,7 +87,7 @@ impl RegisterInputPurchaseEntriesUseCase {
             .iter()
             .any(|item| item.quantity <= 0 || item.cost < 0)
         {
-            return Err(invalid_items());
+            return self.refuse(actor, &request, INVALID, invalid_items()).await;
         }
 
         let ids: Vec<Uuid> = request.items.iter().map(|item| item.product_id).collect();
@@ -97,11 +102,14 @@ impl RegisterInputPurchaseEntriesUseCase {
         let mut entries = Vec::with_capacity(request.items.len());
         let mut categories = Vec::with_capacity(request.items.len());
         for item in &request.items {
-            let product = products
-                .get(&item.product_id)
-                .ok_or(UseCaseError::NotFound("product"))?;
+            let Some(product) = products.get(&item.product_id) else {
+                let missing = UseCaseError::NotFound("product");
+                return self
+                    .refuse(actor, &request, PRODUCT_NOT_FOUND, missing)
+                    .await;
+            };
             let cost = if product.is_grain() { 0 } else { item.cost };
-            entries.push(Movement::new(MovementDraft {
+            let entry = Movement::new(MovementDraft {
                 company_id,
                 kind: MovementKind::Entry,
                 origin: MovementOrigin::InputPurchase(request.input_purchase_id),
@@ -118,7 +126,13 @@ impl RegisterInputPurchaseEntriesUseCase {
                     item.quantity,
                     LineCost::Known(cost),
                 )],
-            })?);
+            });
+            match entry {
+                Ok(entry) => entries.push(entry.with_input_receipt(request.input_receipt_id)),
+                Err(error) => {
+                    return self.refuse(actor, &request, INVALID, error.into()).await;
+                }
+            }
             categories.push(product.category().category());
         }
 
@@ -138,7 +152,12 @@ impl RegisterInputPurchaseEntriesUseCase {
         Ok(RegisterInputPurchaseEntriesResponse {
             data: match self
                 .movement_repository
-                .register(&entries, Some(&request.inbox), &records)
+                .register_accepted(
+                    AcceptedByFinance::InputPurchase,
+                    &entries,
+                    &request.inbox,
+                    &records,
+                )
                 .await?
             {
                 Registration::Registered(saved, _) => Outcome::Registered(saved),
@@ -146,8 +165,50 @@ impl RegisterInputPurchaseEntriesUseCase {
                 Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
                     return Err(insufficient_stock());
                 }
-                Registration::Overflow(..) => return Err(invalid_items()),
-                Registration::Unavailable(entity) => return Err(UseCaseError::NotFound(entity)),
+                Registration::Overflow(..) => {
+                    return self.refuse(actor, &request, INVALID, invalid_items()).await;
+                }
+                Registration::Unavailable(entity) => {
+                    let missing = UseCaseError::NotFound(entity);
+                    return self
+                        .refuse(actor, &request, unavailable_code(entity), missing)
+                        .await;
+                }
+                Registration::PeriodClosed(closed) => return Err(period_closed(closed, None)),
+            },
+        })
+    }
+
+    /// Goods that can never enter: the finance hears it of a receipt, and they are missing again.
+    /// Of a purchase without one there is no answer, and the message fails with `error`.
+    async fn refuse(
+        &self,
+        actor: &Actor,
+        request: &RegisterInputPurchaseEntriesRequest,
+        code: &'static str,
+        error: UseCaseError,
+    ) -> Result<RegisterInputPurchaseEntriesResponse, UseCaseError> {
+        let Some(input_receipt_id) = request.input_receipt_id else {
+            return Err(error);
+        };
+        let event = EventEnvelope::new(
+            actor,
+            &InputReceiptRejected {
+                company_id: actor.company_id(),
+                input_purchase_id: request.input_purchase_id,
+                input_receipt_id,
+                code: code.to_string(),
+            },
+        );
+        let answered = self
+            .movement_repository
+            .answer(&request.inbox, &[event])
+            .await?;
+        Ok(RegisterInputPurchaseEntriesResponse {
+            data: if answered {
+                Outcome::Rejected(code)
+            } else {
+                Outcome::Duplicate
             },
         })
     }
@@ -165,6 +226,7 @@ mod tests {
     fn request(items: Vec<InputPurchaseItemInput>) -> RegisterInputPurchaseEntriesRequest {
         RegisterInputPurchaseEntriesRequest {
             input_purchase_id: Uuid::now_v7(),
+            input_receipt_id: None,
             occurred_at: Utc::now(),
             items,
             inbox: inbox("inventory.InputPurchaseRegistered"),
@@ -277,6 +339,7 @@ mod tests {
         }]);
         let again = RegisterInputPurchaseEntriesRequest {
             input_purchase_id: first.input_purchase_id,
+            input_receipt_id: first.input_receipt_id,
             occurred_at: first.occurred_at,
             items: vec![InputPurchaseItemInput {
                 product_id: diesel.id(),
@@ -447,6 +510,115 @@ mod tests {
         assert_eq!(
             movements.balance((company_id, diesel.id(), None, None)),
             (0, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_receipt_that_can_never_enter_is_answered_once_and_nothing_of_it_enters() {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let of_diesel = |quantity| (diesel.id(), quantity, 5);
+        let purged_before = Uuid::now_v7();
+        let cases = [
+            (
+                vec![of_diesel(10), (purged_before, 10, 5)],
+                None,
+                PRODUCT_NOT_FOUND,
+            ),
+            (vec![of_diesel(10)], Some(diesel.id()), PRODUCT_NOT_FOUND),
+            (vec![of_diesel(10), of_diesel(0)], None, INVALID),
+            (vec![of_diesel(i64::MAX), of_diesel(1)], None, INVALID),
+        ];
+
+        for (items, purged_meanwhile, code) in cases {
+            let movements = Arc::new(
+                FakeMovementRepository::default().with_purged(purged_meanwhile.as_slice()),
+            );
+            let usecase = RegisterInputPurchaseEntriesUseCase::new(
+                movements.clone(),
+                Arc::new(FakeProductRepository::with(vec![diesel.clone()])),
+            );
+            let (purchase_id, receipt_id) = (Uuid::now_v7(), Uuid::now_v7());
+            let entry = inbox("inventory.InputPurchaseRegistered");
+            let delivered = || RegisterInputPurchaseEntriesRequest {
+                input_purchase_id: purchase_id,
+                input_receipt_id: Some(receipt_id),
+                occurred_at: Utc::now(),
+                items: items
+                    .iter()
+                    .map(|&(product_id, quantity, cost)| InputPurchaseItemInput {
+                        product_id,
+                        quantity,
+                        cost,
+                    })
+                    .collect(),
+                inbox: entry,
+            };
+
+            for outcome in [Outcome::Rejected(code), Outcome::Duplicate] {
+                let handled = usecase
+                    .handle(&system(company_id), delivered())
+                    .await
+                    .unwrap();
+                assert_eq!(handled.data, outcome);
+            }
+
+            let answers: Vec<InputReceiptRejected> =
+                movements.events().iter().map(decode).collect();
+            assert_eq!(
+                answers,
+                [InputReceiptRejected {
+                    company_id,
+                    input_purchase_id: purchase_id,
+                    input_receipt_id: receipt_id,
+                    code: code.to_string(),
+                }]
+            );
+            assert!(movements.stored().is_empty());
+            assert!(movements.recorded(&entry));
+        }
+    }
+
+    #[tokio::test]
+    async fn each_entry_of_a_receipt_keeps_it_even_for_a_removed_product() {
+        let company_id = Uuid::now_v7();
+        let diesel = diesel(company_id);
+        let mut urea = urea(company_id);
+        urea.remove();
+        let movements = Arc::new(FakeMovementRepository::default());
+        let receipt_id = Some(Uuid::now_v7());
+        let item = |product_id| InputPurchaseItemInput {
+            product_id,
+            quantity: 10,
+            cost: 5,
+        };
+
+        RegisterInputPurchaseEntriesUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![
+                diesel.clone(),
+                urea.clone(),
+            ])),
+        )
+        .handle(
+            &system(company_id),
+            RegisterInputPurchaseEntriesRequest {
+                input_receipt_id: receipt_id,
+                ..request(vec![item(diesel.id()), item(urea.id())])
+            },
+        )
+        .await
+        .unwrap();
+
+        let kept: Vec<Option<Uuid>> = movements
+            .stored()
+            .iter()
+            .map(Movement::input_receipt_id)
+            .collect();
+        assert_eq!(kept, [receipt_id, receipt_id]);
+        assert_eq!(
+            movements.actions()[0].after.as_ref().unwrap()["input_receipt_id"],
+            serde_json::json!(receipt_id)
         );
     }
 

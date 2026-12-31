@@ -1,8 +1,10 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
+use super::repost_due::{GIVE_UP_AFTER, Run};
 use super::{AliasReaders, TicketAliasMap, stock_json, stock_requested};
 use crate::application::repositories::traits::ticket_repository::{TicketKey, TicketRepository};
 use crate::application::usecases::require_system_caller;
@@ -14,6 +16,8 @@ pub struct RequestTicketStockRequest;
 
 pub struct RequestTicketStockResponse {
     pub data: Vec<Ticket>,
+    /// The failures the run went on after.
+    pub failures: Vec<UseCaseError>,
 }
 
 pub struct RequestTicketStockUseCase {
@@ -36,7 +40,7 @@ impl RequestTicketStockUseCase {
     ) -> Result<RequestTicketStockResponse, UseCaseError> {
         require_system_caller(caller)?;
 
-        let mut requested = Vec::new();
+        let mut run = Run::new(GIVE_UP_AFTER);
         let mut after = None;
         loop {
             let keys = self
@@ -44,17 +48,21 @@ impl RequestTicketStockUseCase {
                 .awaiting_complete(after, BATCH)
                 .await?;
             for key in &keys {
-                if let Some(ticket) = self.request(caller, key).await? {
-                    requested.push(ticket);
+                if run.gave_up {
+                    break;
                 }
+                let started = Instant::now();
+                let result = self.request(caller, key).await;
+                run.record(key, started, result);
             }
-            if keys.len() < BATCH as usize {
+            if run.gave_up || keys.len() < BATCH as usize {
                 break;
             }
             after = keys.last().copied();
         }
 
-        Ok(RequestTicketStockResponse { data: requested })
+        let (data, failures) = run.finish("tickets could not be sent to the stock");
+        Ok(RequestTicketStockResponse { data, failures })
     }
 
     async fn request(
@@ -72,10 +80,14 @@ impl RequestTicketStockUseCase {
         };
         let aliases = TicketAliasMap::load(&self.alias_readers, key.company_id, &[&ticket]).await?;
         let before = stock_json(&ticket);
-        let Some(request) = ticket.request_stock(&aliases.links(&ticket)) else {
+        let request = ticket.request_stock(&aliases.links(&ticket));
+        if request.is_none() && !ticket.waits_for_approval() {
             return Ok(None);
-        };
-        let event = stock_requested(&actor, &ticket, request);
+        }
+        let events: Vec<_> = request
+            .map(|request| stock_requested(&actor, &ticket, request))
+            .into_iter()
+            .collect();
         let action = ActionPerformed::new(
             &actor,
             "weighing.ticket.request_stock",
@@ -84,11 +96,7 @@ impl RequestTicketStockUseCase {
         )
         .before(before)
         .after(stock_json(&ticket));
-        match self
-            .ticket_repository
-            .save(&ticket, &action, &[event])
-            .await
-        {
+        match self.ticket_repository.save(&ticket, &action, &events).await {
             Ok(held) => Ok(Some(held.unwrap_or(ticket))),
             Err(RepositoryError::Conflict(_)) => {
                 tracing::warn!(ticket_id = %ticket.id(), "ticket changed while being sent to the stock");
@@ -108,6 +116,10 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{World, decimal, moment, owner, system_caller};
+    use crate::application::usecases::ticket::register_manual::{
+        RegisterManualTicketRequest, RegisterManualTicketUseCase,
+    };
+    use crate::enterprise::entities::ticket::TicketLinks;
     use crate::enterprise::value_objects::participant_link::ParticipantLink;
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
@@ -198,6 +210,104 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_manual_ticket_nobody_approved_leaves_the_links_queue_to_wait_and_asks_for_no_stock()
+    {
+        let world = World::new();
+        let ticket = RegisterManualTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                RegisterManualTicketRequest {
+                    retry: None,
+                    direction: "inbound".to_string(),
+                    product_id: world.soybean,
+                    partners: vec![(PartnerType::Producer, world.magno)],
+                    own_stock: false,
+                    gross_weight_kg: 45_000,
+                    tare_weight_kg: 15_000,
+                    discounts: Vec::new(),
+                    first_weighing_at: None,
+                    second_weighing_at: moment("2026-10-13T09:20:00-03:00"),
+                    tractor_plate: Some("ABC1D23".to_string()),
+                    trailer_plates: Vec::new(),
+                    harvest_id: None,
+                    reason: Some("paper_ticket".to_string()),
+                    reason_text: None,
+                    source_document: None,
+                    weight_confirmed: false,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .approve_manual(Uuid::now_v7(), chrono::Utc::now(), &TicketLinks::default())
+                .unwrap();
+            ticket.ask_approval_again(true, true);
+        });
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::AwaitingLinks
+        );
+        world.store.forget_writes();
+
+        for left in [1, 0] {
+            let answered = usecase(&world)
+                .handle(&system_caller(), RequestTicketStockRequest)
+                .await
+                .unwrap()
+                .data;
+            assert_eq!(answered.len(), left);
+        }
+
+        let stored = world.store.ticket(ticket.id()).unwrap();
+        assert!(stored.waits_for_approval());
+        assert!(world.store.events().is_empty());
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(
+            actions[0].after.as_ref().unwrap()["stock_rejection"],
+            "awaiting_approval"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_ticket_that_fails_keeps_waiting_and_the_next_one_still_goes_to_the_stock() {
+        let world = World::new();
+        let failing = world.import(&owner(world.company_id)).await;
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.second_weighing_at += chrono::Duration::minutes(1);
+        let next = world.import_request(request).await;
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(Some(world.soybean)).unwrap()
+            });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::OwnStock).unwrap()
+            });
+        world.store.fail_saves_of(failing.id());
+
+        let response = usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(response.failures.len(), 1);
+        assert_eq!(
+            response.data.iter().map(Ticket::id).collect::<Vec<_>>(),
+            [next.id()]
+        );
+        assert_eq!(
+            world.store.ticket(failing.id()).unwrap().stock().status(),
+            StockStatus::AwaitingLinks
+        );
+    }
+
+    #[tokio::test]
     async fn incomplete_links_and_removed_tickets_are_left_alone() {
         let world = World::new();
         let removed = world.import(&owner(world.company_id)).await;
@@ -217,7 +327,7 @@ mod tests {
             });
         world
             .store
-            .update_ticket(removed.id(), |ticket| ticket.remove().unwrap());
+            .update_ticket(removed.id(), |ticket| ticket.remove_for_test());
         world.store.forget_writes();
 
         let requested = usecase(&world)

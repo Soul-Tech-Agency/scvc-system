@@ -16,7 +16,8 @@ use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit
 
 macro_rules! select_products {
     () => {
-        "SELECT id, company_id, name, category, subcategory, unit, created_at, deleted_at
+        "SELECT id, company_id, name, category, subcategory, unit, package_grams, created_at,
+                deleted_at
          FROM inventory.products"
     };
 }
@@ -38,6 +39,7 @@ pub(super) struct ProductRow {
     category: String,
     subcategory: Option<String>,
     unit: String,
+    package_grams: Option<i64>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -51,6 +53,7 @@ impl ProductRow {
             category: ProductCategory::new(&self.category, self.subcategory.as_deref())
                 .map_err(corrupt)?,
             unit: self.unit.parse::<MeasurementUnit>().map_err(corrupt)?,
+            package_grams: self.package_grams,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
         })
@@ -242,9 +245,9 @@ impl ProductRepository for PgProductRepository {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO inventory.products
-               (id, company_id, name, normalized_name, category, subcategory, unit, created_at,
-                deleted_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+               (id, company_id, name, normalized_name, category, subcategory, unit, package_grams,
+                created_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(product.id())
         .bind(product.company_id())
@@ -253,6 +256,7 @@ impl ProductRepository for PgProductRepository {
         .bind(product.category().category())
         .bind(product.category().subcategory())
         .bind(product.unit().as_str())
+        .bind(product.package_grams())
         .bind(product.created_at())
         .bind(product.deleted_at())
         .execute(&mut *tx)
@@ -351,13 +355,15 @@ impl ProductRepository for PgProductRepository {
             }
         }
         let updated = sqlx::query(
-            "UPDATE inventory.products SET name = $3, normalized_name = $4, deleted_at = $5
+            "UPDATE inventory.products
+             SET name = $3, normalized_name = $4, package_grams = $5, deleted_at = $6
              WHERE id = $1 AND company_id = $2",
         )
         .bind(product.id())
         .bind(product.company_id())
         .bind(product.name())
         .bind(product.normalized_name().as_str())
+        .bind(product.package_grams())
         .bind(product.deleted_at())
         .execute(&mut *tx)
         .await?;
@@ -434,7 +440,7 @@ impl ProductRepository for PgProductRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::diesel;
+    use crate::application::usecases::fixtures::{diesel, seed};
     use crate::enterprise::value_objects::product::normalized_name::NormalizedName;
     use crate::infra::database::testing::{action, migrate, outbox_types};
 
@@ -499,6 +505,49 @@ mod tests {
         assert!(insert("grain", Some("urea")).await.is_err());
         assert!(insert("other", Some("other")).await.is_err());
         assert!(insert("other", None).await.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_weight_of_a_package_is_saved_changed_and_empty_in_a_seed_of_before(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgProductRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let stored = async |id: Uuid| {
+            repository
+                .find_by_id(company_id, id)
+                .await
+                .unwrap()
+                .unwrap()
+                .package_grams()
+        };
+        let mut product = seed(company_id);
+        product.set_package_grams(Some(20_500)).unwrap();
+        repository
+            .register(&product, &action(product.id()))
+            .await
+            .unwrap();
+        let before = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO inventory.products
+               (id, company_id, name, normalized_name, category, subcategory, unit, created_at)
+             VALUES ($1, $2, 'Semente Antiga', 'semente antiga', 'seed', 'corn', 'kilogram',
+                     now())",
+        )
+        .bind(before)
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(stored(product.id()).await, Some(20_500));
+        assert_eq!(stored(before).await, None);
+
+        product.set_package_grams(None).unwrap();
+        repository
+            .save(&product, &action(product.id()))
+            .await
+            .unwrap();
+        assert_eq!(stored(product.id()).await, None);
     }
 
     #[sqlx::test(migrations = false)]
@@ -785,6 +834,7 @@ mod tests {
             name: product.name().to_string(),
             category: *product.category(),
             unit: product.unit(),
+            package_grams: None,
             created_at: product.created_at(),
             deleted_at: None,
         })

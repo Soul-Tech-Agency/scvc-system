@@ -22,6 +22,7 @@ import {
   storeActiveCompany,
   type Handlers,
 } from "./support/mock-api";
+import { openNotices } from "./support/notices";
 
 const DAY = 86_400_000;
 const CERTIFICATE_OWNER = "BOA SAFRA LTDA:11222333000181";
@@ -97,9 +98,9 @@ test.describe("Perfil fiscal, one situation at a time", () => {
       badge: /Vence em \d+ dias/,
     },
     {
-      name: "ready for production notes",
+      name: "production still closed",
       profile: aFiscalProfile({ environment: "production" }),
-      title: "Situação: Pronto para emitir notas",
+      title: "Situação: Emissão em produção ainda não liberada",
       badge: "Válido",
     },
     {
@@ -140,8 +141,8 @@ test.describe("Perfil fiscal, one situation at a time", () => {
 
     const button = page.getByRole("button", { name: "Passar para produção" });
     await expect(button).toBeDisabled();
-    await expect(page.getByText("Envie o certificado digital para passar para produção.")).toBeVisible();
-    await expect(button).toHaveAccessibleDescription("Envie o certificado digital para passar para produção.");
+    await expect(page.getByText("A emissão em produção ainda não está liberada neste sistema.")).toBeVisible();
+    await expect(button).toHaveAccessibleDescription("A emissão em produção ainda não está liberada neste sistema.");
     await expectAccessible(page);
   });
 
@@ -230,7 +231,20 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     await expectAccessible(page);
   });
 
-  test("keeps a member who is not an owner out without asking for the profile", { tag: "@visual" }, async ({ page }) => {
+  test("shows the profile read-only to a member with its permission", { tag: "@visual" }, async ({ page }) => {
+    const accountant = aCompany({
+      id: "c9",
+      membership: { member_id: "m9", role: "restricted", permissions: ["fiscal_profile:read"], effective_permissions: ["fiscal_profile:read"] },
+    });
+    await open(page, "/fiscal/perfil", api({}, [accountant]), accountant.id);
+
+    await expect(page.getByText("Você pode ver estes dados, mas só um dono pode alterá-los.")).toBeVisible();
+    await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Trocar certificado" })).toHaveCount(0);
+    await expectAccessible(page);
+  });
+
+  test("keeps a member without the permission out without asking for the profile", { tag: "@visual" }, async ({ page }) => {
     const clerk = aCompany({
       id: "c8",
       membership: { member_id: "m8", role: "restricted", permissions: ["invoice:read", "tax_rule:read"], effective_permissions: ["invoice:read", "tax_rule:read"] },
@@ -243,14 +257,14 @@ test.describe("Perfil fiscal, one situation at a time", () => {
   });
 });
 
-test.describe("The certificate warning in the shell", () => {
-  const banners = [
-    { days: 20, text: /O certificado digital vence em \d+ dias \(\d{2}\/\d{2}\/\d{4}\)\./ },
-    { days: 3, text: /O certificado digital vence em \d+ dias \(\d{2}\/\d{2}\/\d{4}\)\./ },
-    { days: -2, text: /O certificado digital venceu em \d{2}\/\d{2}\/\d{4} e a companhia não pode emitir notas fiscais\./ },
+test.describe("The certificate warning in the bell", () => {
+  const moments = [
+    { days: 20, text: /^Vence em \d+ dias$/ },
+    { days: 3, text: /^Vence em \d+ dias, em \d{2}\/\d{2}\/\d{4}$/ },
+    { days: -2, text: /^Venceu em \d{2}\/\d{2}\/\d{4}\. A companhia não pode emitir notas fiscais\.$/ },
   ];
 
-  for (const { days, text } of banners) {
+  for (const { days, text } of moments) {
     test(`is accessible ${days >= 0 ? `${days} days before` : "after"} the expiry`, { tag: "@visual" }, async ({ page }) => {
       await open(
         page,
@@ -263,9 +277,9 @@ test.describe("The certificate warning in the shell", () => {
         }),
       );
 
-      const banner = page.getByRole("status").filter({ hasText: text });
-      await expect(banner).toBeVisible();
-      await expect(banner.getByRole("link", { name: "Enviar novo certificado" })).toHaveAttribute(
+      const notices = await openNotices(page, 1);
+      await expect(notices.getByText(text)).toBeVisible();
+      await expect(notices.getByRole("link", { name: /Certificado digital/ })).toHaveAttribute(
         "href",
         "/fiscal/perfil?certificado=enviar",
       );
@@ -273,9 +287,7 @@ test.describe("The certificate warning in the shell", () => {
     });
   }
 
-  test("puts the action under the sentence at full width on a phone and beside it on a wide screen", async ({
-    page,
-  }) => {
+  test("opens from any point of the card, one target of at least 44 px", async ({ page }) => {
     await open(
       page,
       "/fiscal/notas",
@@ -287,27 +299,23 @@ test.describe("The certificate warning in the shell", () => {
       }),
     );
 
-    const banner = page.getByRole("status").filter({ hasText: "O certificado digital vence em" });
-    const link = banner.getByRole("link", { name: "Enviar novo certificado" });
-    await expect(link).toBeVisible();
-    const bannerBox = await banner.boundingBox();
-    const linkBox = await link.boundingBox();
-    const textBox = await banner.getByText(/O certificado digital vence em/).boundingBox();
+    const notices = await openNotices(page, 1);
+    await waitForAnimations(page);
+    const card = notices.getByRole("listitem");
+    const box = (await card.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(43.99);
+    await card.click({ position: { x: box.width - 8, y: box.height - 8 } });
 
-    if (isPhone(page)) {
-      expect(linkBox?.height).toBeGreaterThanOrEqual(43.99);
-      expect(linkBox?.width ?? 0).toBeGreaterThan((bannerBox?.width ?? 0) * 0.8);
-      expect(linkBox?.y ?? 0).toBeGreaterThan((textBox?.y ?? 0) + (textBox?.height ?? 0) - 2);
-    } else {
-      expect(linkBox?.x ?? 0).toBeGreaterThan((textBox?.x ?? 0) + (textBox?.width ?? 0) - 2);
-      expect(linkBox?.height).toBeGreaterThanOrEqual(24);
-    }
+    await expect(page).toHaveURL(/\/fiscal\/perfil/);
+    await expect(notices).toHaveCount(0);
   });
 
   test("is not drawn for a certificate far from its expiry", async ({ page }) => {
     await open(page, "/fiscal/notas");
 
     await expect(page.getByRole("heading", { level: 1, name: "Notas" })).toBeVisible();
+    await openNotices(page, 0);
+    await expect(page.getByText("Nenhum aviso.")).toBeVisible();
     await expect(page.getByText(/O certificado digital/)).toHaveCount(0);
   });
 
@@ -318,6 +326,8 @@ test.describe("The certificate warning in the shell", () => {
       api({ "GET /fiscal-profile": () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") }) }),
     );
     await expect(page.getByRole("heading", { level: 1, name: "Notas" })).toBeVisible();
+    await openNotices(page, 0);
+    await expect(page.getByText("Nenhum aviso.")).toBeVisible();
     await expect(page.getByText(/O certificado digital/)).toHaveCount(0);
   });
 
@@ -342,6 +352,8 @@ test.describe("The certificate warning in the shell", () => {
     );
 
     await expect(page.getByRole("heading", { level: 1, name: "Notas" })).toBeVisible();
+    await openNotices(page, 0);
+    await expect(page.getByText("Nenhum aviso.")).toBeVisible();
     await expect(page.getByText(/O certificado digital/)).toHaveCount(0);
     expect(calls.filter((call) => call === "GET /fiscal-profile")).toEqual([]);
   });
@@ -588,13 +600,17 @@ test.describe("The dialogs of the profile and of a note", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the production dialog inside the screen", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/fiscal/perfil");
+  test("keeps the way back to homologation inside the screen", { tag: "@visual" }, async ({ page }) => {
+    await open(
+      page,
+      "/fiscal/perfil",
+      api({ "GET /fiscal-profile": () => ({ status: 200, body: { data: aFiscalProfile({ environment: "production" }) } }) }),
+    );
     await waitForHydration(page);
-    await page.getByRole("button", { name: "Passar para produção" }).click();
+    await page.getByRole("button", { name: "Voltar para homologação" }).click();
 
-    await expect(page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" })).toBeVisible();
-    await expectInsideTheScreen(page, "Passar a emitir notas com valor fiscal?");
+    await expect(page.getByRole("alertdialog", { name: "Voltar para homologação?" })).toBeVisible();
+    await expectInsideTheScreen(page, "Voltar para homologação?");
     expect(await wcagViolations(page)).toEqual([]);
   });
 

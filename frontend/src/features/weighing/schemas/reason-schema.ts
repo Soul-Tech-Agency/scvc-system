@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 export const REASON_MIN_LENGTH = 3;
-export const REASON_MAX_LENGTH = 500;
+export const REASON_MAX_LENGTH = 10_000;
 
 export const REASON_MESSAGES = {
   required: "Informe o motivo da correção.",
   tooShort: "Use pelo menos 3 caracteres.",
-  tooLong: "Use no máximo 500 caracteres.",
+  tooLong: "Use no máximo 10.000 caracteres.",
 };
 
 export function reasonLength(text: string): number {
@@ -35,3 +35,10 @@ export const thirdPartySchema = z.object({ reason: reasonSchema });
 
 export type ThirdPartyInput = z.input<typeof thirdPartySchema>;
 export type ThirdPartyValues = z.output<typeof thirdPartySchema>;
+
+export const UNDO_REASON_REQUIRED = "Escreva por que o lançamento está sendo desfeito.";
+
+export const undoReasonSchema = z.object({ reason: z.string().trim().min(1, UNDO_REASON_REQUIRED) });
+
+export type UndoReasonInput = z.input<typeof undoReasonSchema>;
+export type UndoReasonValues = z.output<typeof undoReasonSchema>;

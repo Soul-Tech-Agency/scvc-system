@@ -7,6 +7,8 @@ use fiscal_sefaz::response_parsers::{
 
 use roxmltree::{Document as Xml, Node};
 
+use super::fiscal_crate_gateway::key_in;
+use super::nfe_xml::engine_detail;
 use crate::application::gateways::nfe_gateway::{
     CancelReply, CancellationStatus, QueryReply, RegisteredCancellation, SefazReply,
 };
@@ -32,8 +34,32 @@ pub fn classify(code: &str) -> Outcome {
     }
 }
 
-fn transient(code: &str, message: &str) -> String {
+pub fn transient(code: &str, message: &str) -> String {
     format!("SEFAZ is temporarily unavailable ({code}: {message})")
+}
+
+const SUPPLIER_PROBLEM: &str =
+    "O problema é do sistema ou do fornecedor dele, não desta nota. Fale com o suporte.";
+
+const SUPPLIER_REGISTRATION: &str = "Confira o cadastro do responsável técnico desta empresa na Receita do estado. Se precisar, fale com o suporte.";
+const SIGNED_BEFORE_THE_CODE: &str = "Esta nota foi assinada antes de o código do responsável técnico ser configurado. Envie a nota de novo.";
+const PARANA_KEY: &str = "41";
+
+/// Every note of Paraná is signed with the supplier's code since the group exists.
+fn signed_before_the_code(signed_xml: &str) -> bool {
+    key_in(signed_xml).is_some_and(|key| key.starts_with(PARANA_KEY))
+        && !signed_xml.contains("<hashCSRT>")
+}
+
+/// NT 2018.005 v1.52: the refusals of the supplier's group, 972 to 978.
+fn explained(code: &str, message: String, signed_xml: &str) -> String {
+    let advice = match code {
+        "972" | "975" if signed_before_the_code(signed_xml) => SIGNED_BEFORE_THE_CODE,
+        "972" | "973" | "975" | "976" | "977" | "978" => SUPPLIER_PROBLEM,
+        "974" => SUPPLIER_REGISTRATION,
+        _ => return message,
+    };
+    format!("{}. {advice}", message.trim_end_matches('.'))
 }
 
 fn reply(
@@ -70,7 +96,10 @@ fn authorized(
         return Err(INCOMPLETE.to_string());
     };
     let xml = attach_protocol(signed_xml, raw).map_err(|error| {
-        tracing::warn!(error = %error, "the authorized XML could not be assembled");
+        tracing::warn!(
+            error = engine_detail(&error),
+            "the authorized XML could not be assembled"
+        );
         INCOMPLETE.to_string()
     })?;
     Ok(reply(
@@ -90,7 +119,7 @@ pub fn authorization(
 ) -> Result<SefazReply, String> {
     let answer = parse_autorizacao_response(raw).map_err(|error| error.to_string())?;
     let code = answer.status_code;
-    let message = answer.status_message;
+    let message = explained(&code, answer.status_message, signed_xml);
     match classify(&code) {
         Outcome::Transient => Err(transient(&code, &message)),
         Outcome::Settled(IssueStatus::Authorized) => {
@@ -126,6 +155,7 @@ pub fn query(raw: &str, signed_xml: &str, now: DateTime<Utc>) -> Result<QueryRep
         .protocol_xml
         .as_deref()
         .and_then(|xml| extract_xml_tag_value(xml, "nProt"));
+    let message = explained(&code, message, signed_xml);
     match classify(&code) {
         Outcome::Transient => Err(transient(&code, &message)),
         Outcome::Unknown => Ok(QueryReply::Unknown { code, message }),
@@ -153,7 +183,10 @@ pub fn cancellation(
         match attach_event_protocol(signed_event_xml, raw) {
             Ok(xml) => Some(xml),
             Err(error) => {
-                tracing::error!(error = %error, "the cancellation event XML could not be assembled");
+                tracing::error!(
+                    error = engine_detail(&error),
+                    "the cancellation event XML could not be assembled"
+                );
                 None
             }
         }
@@ -172,14 +205,14 @@ pub fn cancellation(
 
 const CANCELLATION_EVENT: &str = "110111";
 
-fn text_of<'a>(node: Node<'a, 'a>, name: &str) -> Option<&'a str> {
+pub fn text_of<'a>(node: Node<'a, 'a>, name: &str) -> Option<&'a str> {
     node.descendants()
         .find(|child| child.is_element() && child.tag_name().name() == name)
         .and_then(|child| child.text())
         .map(str::trim)
 }
 
-fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
+pub fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
     node.children()
         .find(|child| child.is_element() && child.tag_name().name() == name)
 }
@@ -218,6 +251,24 @@ fn registered_cancellation(
         })
 }
 
+pub fn names_the_note(document: &Xml<'_>, access_key: &str, protocol: &str) -> Result<(), String> {
+    let consulta = document
+        .descendants()
+        .find(|node| node.is_element() && node.tag_name().name() == "retConsSitNFe")
+        .ok_or_else(|| "SEFAZ's answer is not a consulta".to_string())?;
+    let named = child(consulta, "chNFe")
+        .and_then(|node| node.text())
+        .map(str::trim);
+    if named != Some(access_key) {
+        return Err("SEFAZ's answer does not name this note".to_string());
+    }
+    let authorization = child(consulta, "protNFe").and_then(|node| text_of(node, "nProt"));
+    if authorization != Some(protocol) {
+        return Err("SEFAZ's answer does not carry this note's authorization protocol".to_string());
+    }
+    Ok(())
+}
+
 pub fn cancellation_status(
     raw: &str,
     access_key: &str,
@@ -234,20 +285,7 @@ pub fn cancellation_status(
         return Err("SEFAZ's answer is nested too deep".to_string());
     }
     let document = Xml::parse(raw).map_err(|error| error.to_string())?;
-    let consulta = document
-        .descendants()
-        .find(|node| node.is_element() && node.tag_name().name() == "retConsSitNFe")
-        .ok_or_else(|| "SEFAZ's answer is not a consulta".to_string())?;
-    let named = child(consulta, "chNFe")
-        .and_then(|node| node.text())
-        .map(str::trim);
-    if named != Some(access_key) {
-        return Err("SEFAZ's answer does not name this note".to_string());
-    }
-    let authorization = child(consulta, "protNFe").and_then(|node| text_of(node, "nProt"));
-    if authorization != Some(protocol) {
-        return Err("SEFAZ's answer does not carry this note's authorization protocol".to_string());
-    }
+    names_the_note(&document, access_key, protocol)?;
     let registered =
         registered_cancellation(raw, &document, access_key, protocol, &code, &message, now);
     match (classify(&code), registered) {
@@ -303,6 +341,83 @@ mod tests {
         assert_eq!(reply.code, "539");
         assert_eq!(reply.message, "Rejeição: Duplicidade de NF-e");
         assert!(reply.authorized_xml.is_none());
+    }
+
+    const SYSTEM: &str =
+        "O problema é do sistema ou do fornecedor dele, não desta nota. Fale com o suporte.";
+    const RESEND: &str = "Esta nota foi assinada antes de o código do responsável técnico ser configurado. Envie a nota de novo.";
+
+    fn signed_note(state_code: &str, group: &str) -> String {
+        format!(
+            "<NFe><infNFe Id=\"NFe{state_code}261011222333000181550010000000421123456784\" versao=\"4.00\">{group}</infNFe></NFe>"
+        )
+    }
+
+    fn refused(code: &str, signed_xml: &str) -> SefazReply {
+        let body = format!("<cStat>{code}</cStat><xMotivo>Rejeição: motivo</xMotivo>");
+        let sent = authorization(
+            &soap(&format!(
+                "<retEnviNFe><cStat>104</cStat><xMotivo>Lote processado</xMotivo><protNFe versao=\"4.00\"><infProt>{body}</infProt></protNFe></retEnviNFe>"
+            )),
+            signed_xml,
+            Utc::now(),
+        )
+        .unwrap();
+        let queried = query(
+            &soap(&format!(
+                "<retConsSitNFe versao=\"4.00\">{body}</retConsSitNFe>"
+            )),
+            signed_xml,
+            Utc::now(),
+        )
+        .unwrap();
+
+        match queried {
+            QueryReply::Answered(queried) => assert_eq!(queried.message, sent.message),
+            other => panic!("expected an answer, got {other:?}"),
+        }
+        assert_eq!(sent.result, IssueStatus::Rejected);
+        assert_eq!(sent.code, code);
+        sent
+    }
+
+    #[test]
+    fn a_refusal_of_the_suppliers_group_keeps_sefazs_text_and_says_what_to_do() {
+        let note = signed_note("41", "<infRespTec><hashCSRT>x</hashCSRT></infRespTec>");
+
+        for code in ["972", "973", "975", "976", "977", "978"] {
+            assert_eq!(
+                refused(code, &note).message,
+                format!("Rejeição: motivo. {SYSTEM}"),
+                "{code}"
+            );
+        }
+        assert_eq!(
+            refused("974", &note).message,
+            "Rejeição: motivo. Confira o cadastro do responsável técnico desta empresa na Receita do estado. Se precisar, fale com o suporte."
+        );
+        assert_eq!(refused("539", &note).message, "Rejeição: motivo");
+    }
+
+    #[test]
+    fn a_note_of_parana_signed_before_the_code_is_told_to_be_sent_again() {
+        let before = signed_note("41", "");
+        let other_state = signed_note("50", "");
+
+        for code in ["972", "975"] {
+            assert_eq!(
+                refused(code, &before).message,
+                format!("Rejeição: motivo. {RESEND}")
+            );
+            assert_eq!(
+                refused(code, &other_state).message,
+                format!("Rejeição: motivo. {SYSTEM}")
+            );
+        }
+        assert_eq!(
+            refused("978", &before).message,
+            format!("Rejeição: motivo. {SYSTEM}")
+        );
     }
 
     #[test]

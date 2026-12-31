@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -9,41 +10,91 @@ use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
 use crate::enterprise::entities::brokerage::Brokerage;
-use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission::{
+    Commission, CommissionLoad, CommissionMark, paid_shares, settled_of_live,
+};
+use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
+use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
-    let mut counted: Vec<&Commission> = state
-        .commissions
-        .iter()
-        .filter(|commission| commission.company_id() == company_id && commission.status().counts())
-        .collect();
-    counted.sort_by_key(|commission| {
-        (
-            commission.earned_on(),
-            commission.created_at(),
-            commission.id(),
-        )
-    });
     let mut paid: HashMap<Uuid, i64> = HashMap::new();
     for title in state.titles.iter().filter(|title| !title.is_removed()) {
         if let TitleOrigin::Brokerage(id) = title.origin() {
-            paid.insert(id, title.settled());
+            let of_bill = state
+                .commissions
+                .iter()
+                .filter(|commission| commission.brokerage_id() == id);
+            paid.insert(id, settled_of_live(title, of_bill));
         }
     }
-    let mut shares = HashMap::new();
-    for commission in counted {
-        let left = paid.entry(commission.brokerage_id()).or_insert(0);
-        let share = commission.counted().min((*left).max(0));
-        *left -= share;
-        shares.insert(commission.id(), share);
-    }
-    shares
+    paid_shares(
+        state
+            .commissions
+            .iter()
+            .filter(|commission| commission.company_id() == company_id),
+        &paid,
+        &live_marks(state, company_id),
+    )
+}
+
+fn live_marks(state: &State, company_id: Uuid) -> Vec<CommissionMark> {
+    state
+        .commission_marks
+        .iter()
+        .filter(|mark| {
+            mark.company_id == company_id
+                && state.settlements.iter().any(|settlement| {
+                    settlement.id() == mark.settlement_id && settlement.deleted_at().is_none()
+                })
+        })
+        .copied()
+        .collect()
+}
+
+/// What a live encontro settled of each commission: the same oldest-first split, of that money only.
+fn encontro_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
+    let paid: HashMap<Uuid, i64> = state
+        .titles
+        .iter()
+        .filter(|title| !title.is_removed())
+        .filter_map(|title| {
+            let TitleOrigin::Brokerage(id) = title.origin() else {
+                return None;
+            };
+            let settled = state
+                .settlements
+                .iter()
+                .filter(|settlement| {
+                    settlement.title_id() == title.id() && !settlement.is_removed()
+                })
+                .filter(|settlement| {
+                    state.offsets.iter().any(|offset| {
+                        settlement.offset_id() == Some(offset.id())
+                            && offset.purpose() == OffsetPurpose::Encontro
+                    })
+                })
+                .map(|settlement| settlement.amount())
+                .sum::<i64>();
+            Some((id, settled))
+        })
+        .collect();
+    paid_shares(
+        state
+            .commissions
+            .iter()
+            .filter(|commission| commission.company_id() == company_id),
+        &paid,
+        &[],
+    )
 }
 
 fn totals(state: &State, company_id: Uuid, listed: &[Commission]) -> CommissionTotals {
     let shares = settled_shares(state, company_id);
+    let by_encontro = encontro_shares(state, company_id);
     let dated = |commission: &Commission| {
         state
             .brokerages
@@ -62,12 +113,68 @@ fn totals(state: &State, company_id: Uuid, listed: &[Commission]) -> CommissionT
         if dated(commission) {
             let share = shares.get(&commission.id()).copied().unwrap_or(0);
             totals.settled += share;
+            totals.settled_by_encontro += by_encontro
+                .get(&commission.id())
+                .map_or(0, |offset| share.min(*offset));
             totals.open += value - share;
         } else {
             totals.without_due_date += value;
         }
     }
     totals
+}
+
+fn load_of(state: &State, commission: &Commission) -> Option<CommissionLoad> {
+    let reversal = state
+        .commission_reversals
+        .iter()
+        .find(|reversal| reversal.commission_id() == commission.id());
+    if reversal.is_some_and(|reversal| reversal.reason_code() == ReversalReason::NotCharged) {
+        return None;
+    }
+    let holds = |sale: &Sale, part: Uuid| {
+        let active = sale.allocations().active();
+        active.iter().any(|allocation| allocation.id() == part)
+    };
+    let sale = state.sales.iter().find(|sale| match commission.origin() {
+        CommissionOrigin::Sale(id) => sale.id() == id,
+        CommissionOrigin::SaleAllocation(id) => {
+            holds(sale, id) || state.allocation_sales.get(&id) == Some(&sale.id())
+        }
+        _ => false,
+    });
+    if let Some(sale) = sale {
+        let part = match commission.origin() {
+            CommissionOrigin::SaleAllocation(id) => Some(id),
+            _ => None,
+        };
+        return Some(CommissionLoad {
+            id: sale.ticket_id().unwrap_or(sale.id()),
+            undone: reversal.is_some()
+                || part.is_some_and(|id| !holds(sale, id))
+                || !sale.stands(part),
+            undone_at: reversal.map(CommissionReversal::created_at),
+        });
+    }
+    let CommissionOrigin::Purchase(id) = commission.origin() else {
+        return None;
+    };
+    let purchase = state
+        .purchases
+        .iter()
+        .find(|purchase| purchase.id() == id)?;
+    Some(CommissionLoad {
+        id,
+        undone: purchase.is_undone(),
+        undone_at: state
+            .titles
+            .iter()
+            .filter(|title| title.origin() == TitleOrigin::Purchase(id))
+            .filter_map(|title| title.reversed_by_offset_id())
+            .filter_map(|offset_id| state.offsets.iter().find(|offset| offset.id() == offset_id))
+            .map(|offset| offset.created_at())
+            .max(),
+    })
 }
 
 #[async_trait]
@@ -115,6 +222,44 @@ impl CommissionRepository for FakeFinance {
                 commission.company_id() == company_id && origins.contains(&commission.origin())
             })
             .cloned()
+            .collect())
+    }
+
+    async fn not_charged(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .commission_reversals
+            .iter()
+            .filter(|reversal| reversal.reason_code() == ReversalReason::NotCharged)
+            .map(CommissionReversal::commission_id)
+            .filter(|id| {
+                state.commissions.iter().any(|commission| {
+                    commission.id() == *id
+                        && commission.company_id() == company_id
+                        && brokerage_ids.contains(&commission.brokerage_id())
+                })
+            })
+            .collect())
+    }
+
+    async fn loads(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, CommissionLoad>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .commissions
+            .iter()
+            .filter(|commission| {
+                commission.company_id() == company_id
+                    && brokerage_ids.contains(&commission.brokerage_id())
+            })
+            .filter_map(|commission| Some((commission.id(), load_of(&state, commission)?)))
             .collect())
     }
 
@@ -168,5 +313,51 @@ impl CommissionRepository for FakeFinance {
             total: page.total,
             totals,
         })
+    }
+
+    async fn last_undone_at(
+        &self,
+        company_id: Uuid,
+        brokerage_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
+        let state = self.state();
+        let proposed = state
+            .broker_debit_proposals
+            .iter()
+            .filter(|proposal| {
+                proposal.company_id() == company_id && proposal.brokerage_id() == brokerage_id
+            })
+            .map(BrokerDebitProposal::created_at)
+            .max();
+        let reversed = state
+            .commission_reversals
+            .iter()
+            .filter(|reversal| {
+                reversal.company_id() == company_id
+                    && state.commissions.iter().any(|commission| {
+                        commission.id() == reversal.commission_id()
+                            && commission.brokerage_id() == brokerage_id
+                    })
+            })
+            .map(CommissionReversal::created_at)
+            .max();
+        Ok(proposed.or(reversed))
+    }
+
+    async fn paid_marks(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<Vec<CommissionMark>, RepositoryError> {
+        let state = self.state();
+        Ok(live_marks(&state, company_id)
+            .into_iter()
+            .filter(|mark| {
+                state.commissions.iter().any(|commission| {
+                    commission.id() == mark.commission_id
+                        && brokerage_ids.contains(&commission.brokerage_id())
+                })
+            })
+            .collect())
     }
 }

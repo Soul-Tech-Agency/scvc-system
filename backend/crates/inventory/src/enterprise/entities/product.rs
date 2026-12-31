@@ -15,6 +15,7 @@ pub struct Product {
     normalized_name: NormalizedName,
     category: ProductCategory,
     unit: MeasurementUnit,
+    package_grams: Option<i64>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -25,6 +26,7 @@ pub struct ProductRecord {
     pub name: String,
     pub category: ProductCategory,
     pub unit: MeasurementUnit,
+    pub package_grams: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
 }
@@ -39,6 +41,26 @@ fn check_unit(category: &ProductCategory, unit: MeasurementUnit) -> Result<(), D
                 .to_string(),
         })
     }
+}
+
+fn check_package(
+    category: &ProductCategory,
+    unit: MeasurementUnit,
+    grams: i64,
+) -> Result<(), DomainError> {
+    let weighed_seed =
+        matches!(category, ProductCategory::Seed(_)) && unit == MeasurementUnit::Kilogram;
+    let message = if !weighed_seed {
+        "Só semente medida em quilos tem peso por embalagem."
+    } else if grams <= 0 {
+        "Informe um peso maior que zero, ou deixe em branco."
+    } else {
+        return Ok(());
+    };
+    Err(DomainError::Invalid {
+        field: "package_grams",
+        message: message.to_string(),
+    })
 }
 
 impl Product {
@@ -58,6 +80,7 @@ impl Product {
             name,
             category,
             unit,
+            package_grams: None,
             created_at: shared_kernel::now(),
             deleted_at: None,
         })
@@ -74,6 +97,7 @@ impl Product {
             name,
             category: record.category,
             unit: record.unit,
+            package_grams: record.package_grams,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
         })
@@ -103,6 +127,12 @@ impl Product {
         self.unit
     }
 
+    /// What one bag or big bag of a seed weighs. It only helps to type a purchase by the package:
+    /// the stock is always in grams.
+    pub fn package_grams(&self) -> Option<i64> {
+        self.package_grams
+    }
+
     pub fn is_grain(&self) -> bool {
         self.category.is_grain()
     }
@@ -124,6 +154,14 @@ impl Product {
         let name = NAME.required(name)?;
         self.normalized_name = NormalizedName::new(&name);
         self.name = name;
+        Ok(())
+    }
+
+    pub fn set_package_grams(&mut self, package_grams: Option<i64>) -> Result<(), DomainError> {
+        if let Some(grams) = package_grams {
+            check_package(&self.category, self.unit, grams)?;
+        }
+        self.package_grams = package_grams;
         Ok(())
     }
 
@@ -210,6 +248,52 @@ mod tests {
         assert_eq!(product.category(), before.category());
         assert_eq!(product.unit(), before.unit());
         assert!(product.rename("").is_err());
+    }
+
+    #[test]
+    fn only_a_seed_in_kilograms_has_a_package_and_it_weighs_something() {
+        let product = |category, unit| {
+            Product::new(Uuid::now_v7(), "Produto Exemplo", category, unit).unwrap()
+        };
+        let mut seed = product(
+            ProductCategory::Seed(Crop::Soybean),
+            MeasurementUnit::Kilogram,
+        );
+        assert_eq!(seed.package_grams(), None);
+
+        seed.set_package_grams(Some(20_500)).unwrap();
+        assert_eq!(seed.package_grams(), Some(20_500));
+        for grams in [0, -1] {
+            assert!(matches!(
+                seed.set_package_grams(Some(grams)),
+                Err(DomainError::Invalid {
+                    field: "package_grams",
+                    ..
+                })
+            ));
+        }
+        assert_eq!(seed.package_grams(), Some(20_500));
+        seed.set_package_grams(None).unwrap();
+        assert_eq!(seed.package_grams(), None);
+
+        for (category, unit) in [
+            (ProductCategory::Seed(Crop::Corn), MeasurementUnit::Unit),
+            (
+                ProductCategory::Grain(Crop::Soybean),
+                MeasurementUnit::Kilogram,
+            ),
+            (ProductCategory::Other, MeasurementUnit::Kilogram),
+        ] {
+            let mut other = product(category, unit);
+            assert!(matches!(
+                other.set_package_grams(Some(20_000)),
+                Err(DomainError::Invalid {
+                    field: "package_grams",
+                    ..
+                })
+            ));
+            assert!(other.set_package_grams(None).is_ok());
+        }
     }
 
     #[test]

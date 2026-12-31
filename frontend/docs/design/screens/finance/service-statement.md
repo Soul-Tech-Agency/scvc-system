@@ -68,7 +68,7 @@ An **estornada** statement, after the reverse:
 |     para uma nova medição.                          [ Gerar nova medição ]   |
 | ...                                                                          |
 | Conta a receber                                                              |
-|   Removida com o estorno.                                                    |
+|   Desfeita com o estorno.                                                    |
 ```
 
 Phone (360 px): the title takes two lines, the badge under it; "Estornar medição" full width at 44 px, the menu beside "Gerar nova medição" when it applies; the tickets are blocks (the code and date, the weight, the moisture, one line per service, the ticket's total).
@@ -117,7 +117,7 @@ The statement's value and **how it is paid are two separate things** (AC-18): th
 |---|---|
 | Confirmed, total above zero | the conta's description as a link to `/financeiro/contas-a-receber/{title_id}` ("Prestação de serviço de Soja em 24/11/2026", with `title:read`), the situation badge (Em aberto, Parcial, Recebida, and **Vencida**, 6.9), "Vence em {data}", "Recebido {R$} de {total}" |
 | Confirmed, total zero | "Não há conta a receber: o total é R$ 0,00." |
-| Reversed | "Removida com o estorno." |
+| Reversed | "Desfeita com o estorno." |
 | Without `title:read` | the situation line is "Você não tem permissão para ver a conta a receber." |
 
 The conta's situation, due date, and received amount are **API additions** to the statement (`service-contract-messages.md`); without them, the block shows only the link.
@@ -131,7 +131,7 @@ A `Table`, caption "Tickets cobrados na medição de {data}" (hidden), grouped b
 `ConfirmDialog` `simple`, the estorno form of 6.5 (the API takes no reason: no body).
 
 - **Title:** "Estornar a medição de 24/11/2026, de R$ 22.845,00?"
-- **Text:** "A conta a receber de R$ 22.845,00 é removida e a medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita." For a zero total: "A medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita." With one ticket the sentence is "O ticket volta a poder ser cobrado." (singular for 1, plural otherwise).
+- **Text:** "A conta a receber de R$ 22.845,00 e a medição ficam no histórico como Estornadas. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita." For a zero total: "A medição fica no histórico como Estornada. Os 30 tickets voltam a poder ser cobrados. Esta ação não pode ser desfeita." With one ticket the sentence is "O ticket volta a poder ser cobrado." (singular for 1, plural otherwise).
 - **Under it, only on a closed contract:** "O contrato está encerrado. Para cobrar estes tickets de novo, será preciso reabri-lo."
 - **Buttons:** "Cancelar" and "Estornar" (`destructive`; pending "Estornando…"). The dialog closes by its buttons and Esc.
 - **Success:** toast "Medição estornada." and the page reads the statement and the contract again (the notice "Reversed" appears; the focus goes to the `h1`).

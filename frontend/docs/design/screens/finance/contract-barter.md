@@ -185,10 +185,14 @@ Same flow as "Estornar a baixa", other texts, because it undoes two contas at on
 | aberto em R$ 72.000,00. Nenhuma conta bancária muda.         |
 | A compensação continua no registro de alterações.            |
 |                                                              |
+| Motivo do estorno                                            |
+| [                                                          ] |
+|                                                              |
 |                  [ Cancelar ] [ Estornar compensação ]       |
 +--------------------------------------------------------------+
 ```
 
+- "Motivo do estorno": required, as in "Estornar a baixa".
 - Confirm `destructive` "Estornar compensação"; pending "Estornando…", both buttons disabled; the dialog closes only when the API answers.
 - Success: toast "Compensação estornada."; the conta reloads; focus on the "Baixas" heading.
 - **404 `not_found` on saving a contract with a troca:** the API answers it with no `field` and no entity, so the screen cannot say that it was an input purchase (it may as well be the partner, product, or safra). It shows no troca-specific text: the form-level `Alert` carries **the API's message**, the pickers and the troca's purchase list reload (`refreshPickers`, `refreshBarter`), and the person reviews the checked purchases (one that vanished is unchecked by the reload; the contract keeps what was typed). Any text naming the input purchase would be a guess.

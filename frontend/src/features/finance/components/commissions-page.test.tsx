@@ -92,7 +92,9 @@ describe("CommissionsPage", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Comissões de entregas desfeitas antes do pagamento são canceladas e saem da conta do corretor."),
+      screen.getByText(
+        "Comissões de compras desfeitas antes do pagamento são canceladas e saem da conta do corretor. As de vendas canceladas ficam como Estornadas, e o que ainda não foi pago sai da conta.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -118,6 +120,17 @@ describe("CommissionsPage", () => {
     renderPage(<CommissionsPage />);
     const table = await screen.findByRole("table", { name: "Lista de comissões dos corretores" });
     expect(within(table).getByRole("link", { name: "Venda" })).toHaveAttribute("href", "/comercial/vendas/s1");
+  });
+
+  it("reads Compensada when only an encontro de contas closed the conta", async () => {
+    const offset = aCommission({ title_status: "settled", title_offset_only: true, title_encontro_amount: 5_000 });
+    serveCommissions(() => [offset], totals);
+    renderPage(<CommissionsPage />);
+
+    const table = await screen.findByRole("table", { name: "Lista de comissões dos corretores" });
+
+    expect(within(table).getByText("Compensada")).toBeInTheDocument();
+    expect(within(table).queryByText("Paga")).not.toBeInTheDocument();
   });
 
   it("sets the date of a brokerage without one from its row", async () => {

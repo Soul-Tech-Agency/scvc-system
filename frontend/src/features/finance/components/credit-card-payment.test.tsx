@@ -19,7 +19,7 @@ import {
   anAccount,
 } from "../test/factories";
 import { reopensBillText } from "../lib/card-texts";
-import { renderPage, serveAccounts, serveCards, serveTitle } from "../test/helpers";
+import { giveReason, renderPage, serveAccounts, serveCards, serveTitle } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 import { TitlePage } from "./title-page";
 
@@ -169,7 +169,10 @@ describe("paying an account with a credit card", () => {
     captureSettlements({ code: "card_before_start", message });
     const dialog = await openWithCard();
     await chooseCard(dialog, "1");
-    expect(await within(dialog).findByText(/já foi fechado\. O dono precisa reabrir/)).toBeInTheDocument();
+    const date = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Data da baixa" });
+    expect(
+      await within(dialog).findByText(`O mês ${date.value.slice(3)} está fechado. Um dono precisa reabrir o mês.`),
+    ).toBeInTheDocument();
     await submit(dialog);
     await waitFor(() =>
       expect(within(dialog).getByRole("textbox", { name: "Data da baixa" })).toHaveAccessibleDescription(
@@ -214,7 +217,7 @@ describe("an account paid with a credit card", () => {
       "href",
       `/financeiro/contas-a-pagar/faturas/${CARD_BILL_ID}`,
     );
-    expect(screen.queryByRole("button", { name: /Editar a baixa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Corrigir a baixa/ })).not.toBeInTheDocument();
   });
 
   it("shows why the purchase can't be reversed", async () => {
@@ -230,6 +233,7 @@ describe("an account paid with a credit card", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Estornar a baixa/ }));
     const dialog = within(await screen.findByRole("alertdialog"));
     expect(dialog.getByText(/A compra sai das faturas de Cartão Exemplo/)).toBeInTheDocument();
+    await giveReason();
     await userEvent.click(dialog.getByRole("button", { name: "Estornar baixa" }));
     expect(await dialog.findByText(message)).toBeInTheDocument();
   });

@@ -1,24 +1,26 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { aRow } from "@/features/fiscal/import/test-fixtures";
 import { aFiscalProfile } from "@/features/fiscal/test/factories";
-import { pageOf } from "@/test/factories";
+import { aPartner, pageOf } from "@/test/factories";
 
 import { BATCH_ID, mockImports } from "./invoice-import-world";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 test.setTimeout(120_000);
 
 const xml = (name = "nf-4821.xml") => ({ name, mimeType: "text/xml", buffer: Buffer.from("<nfe/>") });
 const pdf = (name = "danfe-77.pdf") => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
 
-async function open(page: Page, path: string, initial: Parameters<typeof mockImports>[1] = {}) {
+async function open(page: Page, path: string, initial: Parameters<typeof mockImports>[1] = {}, handlers: Handlers = {}) {
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
     ...signedIn({ companies: [owner] }),
     "GET /fiscal-profile": () => ({ status: 200, body: { data: aFiscalProfile() } }),
     "GET /partners": () => ({ status: 200, body: pageOf([]) }),
+    ...handlers,
   });
   const world = await mockImports(page, initial);
   const violations: string[] = [];
@@ -81,6 +83,54 @@ test.describe("Importar notas", () => {
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("button", { name: "Descartar lote" }).click();
     await expect(page).toHaveURL(/\/fiscal\/importar$/, { timeout: 60_000 });
+  });
+
+  test("registers the partner of a note, filled from it, and comes back to the batch", { tag: "@visual" }, async ({ page }, testInfo) => {
+    const row = aRow({
+      partner_draft: {
+        name: "Agro Insumos Ltda",
+        document: "11222333000181",
+        types: ["supplier"],
+        state_registration: "123456789",
+        phone: "1433334444",
+        address: {
+          street: "Rua das Flores",
+          number: "100",
+          complement: null,
+          district: "Centro",
+          city: "Marília",
+          city_code: "3529005",
+          state: "SP",
+          zip: "17500000",
+        },
+      },
+    });
+    const sent: unknown[] = [];
+    if (testInfo.project.name === "mobile") await page.setViewportSize({ width: 360, height: 2_400 });
+    await open(page, `/fiscal/importar/${BATCH_ID}`, { files: [row] }, {
+      "POST /partners": (request) => {
+        sent.push(request.postDataJSON());
+        const partner = aPartner({ name: "Agro Insumos Ltda" });
+        Object.assign(row, { partner: { id: partner.id, name: partner.name, removed: false }, partner_draft: null });
+        return { status: 201, body: { data: partner } };
+      },
+    });
+    await page.getByRole("button", { name: "Cadastrar parceiro da nota 4821" }).click();
+
+    await expect(page.getByRole("textbox", { name: "Nome" })).toHaveValue("Agro Insumos Ltda", { timeout: 60_000 });
+    await expect(page.getByRole("textbox", { name: "CPF ou CNPJ (opcional)" })).toHaveValue("11.222.333/0001-81");
+    await expect(page.getByRole("textbox", { name: "Rua" })).toHaveValue("Rua das Flores");
+    expect(new URL(page.url()).search).toBe(
+      `?lote=${BATCH_ID}&arquivo=${row.id}&retorno=${encodeURIComponent(`/fiscal/importar/${BATCH_ID}`)}`,
+    );
+    expect(sent).toEqual([]);
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Cadastrar parceiro" }).click();
+    await expect(page.getByRole("link", { name: "Agro Insumos Ltda" })).toBeVisible({ timeout: 60_000 });
+    await expect(page).toHaveURL(new RegExp(`/fiscal/importar/${BATCH_ID}$`));
+    expect(sent).toHaveLength(1);
+    await expectAccessible(page);
   });
 
   test("320 px: the review has no horizontal scroll and stays accessible", { tag: "@visual" }, async ({ page }, testInfo) => {

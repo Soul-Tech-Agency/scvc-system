@@ -147,7 +147,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     await expect(nav.getByRole("link", { name: "Contas para pagamento" })).toHaveAttribute("aria-current", "page");
     await expect(
       page.getByText(
-        "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, por e-mail e WhatsApp. O aviso não leva a chave nem os dados da conta.",
+        "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, no sininho do sistema. O aviso não leva a chave nem os dados da conta.",
       ),
     ).toBeVisible();
     const items = page.getByRole("list", { name: LIST_NAME }).getByRole("listitem");
@@ -396,7 +396,7 @@ test.describe("Contas para pagamento de um parceiro: registering", () => {
     await expect(page.getByText("Passa a ser a conta usada nos próximos pagamentos.")).toBeVisible();
     await expect(
       page.getByText(
-        "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, por e-mail e WhatsApp, sem a chave nem os dados da conta.",
+        "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, no sininho do sistema, sem a chave nem os dados da conta.",
       ),
     ).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);

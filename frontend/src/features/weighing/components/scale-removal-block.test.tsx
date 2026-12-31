@@ -17,6 +17,9 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
+const GUIDE =
+  "Use «Manter como está» e depois «Desfazer lançamento» neste ticket: o sistema mostra o que vai acontecer antes de desfazer.";
+
 async function scaleBlock() {
   const heading = await screen.findByRole("heading", { level: 2, name: /^Situação na balança:/ });
   const block = heading.closest("[data-slot='alert']");
@@ -44,17 +47,17 @@ describe("TicketPage, the scale block", () => {
     const block = await scaleBlock();
     expect(block).toHaveTextContent(/Este ticket foi excluído na balança em .*, por Operador Teste\. Nada foi estornado\./);
     expect(within(block).getByText("Por que está aqui:")).toBeInTheDocument();
-    expect(within(block).getByText("Estorno automático desligado nesta balança.")).toBeInTheDocument();
-    expect(within(block).getByRole("link", { name: "Ligar em Balanças" })).toBeInTheDocument();
-    expect(within(block).getByRole("button", { name: "Estornar do estoque: ticket 48213" })).toBeInTheDocument();
-    expect(within(block).getByRole("button", { name: "Manter no sistema: ticket 48213" })).toBeInTheDocument();
+    expect(within(block).getByText("O sistema não estorna sozinho: uma pessoa precisa decidir.")).toBeInTheDocument();
+    expect(within(block).queryByRole("link", { name: "Ligar em Balanças" })).not.toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "Aceitar: ticket 48213" })).toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "Manter como está: ticket 48213" })).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Corrigir ticket: ticket 48213" })).toBeInTheDocument();
     expect(within(block).getByRole("link", { name: "Balança: para revisar" })).toHaveAttribute("href", "/balanca/revisao");
     expect(screen.getAllByText("Excluído na balança · para revisar").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Desfazer lançamento" })).not.toBeInTheDocument();
     expect(screen.getByText("Decida a exclusão acima antes de mexer no estoque.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Corrigir" })).toBeDisabled();
-    expect(screen.getByText("Use «Manter no sistema» antes de alterar o ticket.")).toBeInTheDocument();
+    expect(screen.getByText("Decida a exclusão na balança antes de alterar o ticket.")).toBeInTheDocument();
   });
 
   it("shows a reason set by the pairing as the current, disabled choice", async () => {
@@ -72,6 +75,7 @@ describe("TicketPage, the scale block", () => {
     renderPage(<TicketPage id={aTicket().id} />);
 
     const block = await scaleBlock();
+    expect(within(block).getByRole("button", { name: "Manter no sistema: ticket 48213" })).toBeInTheDocument();
     await userEvent.click(within(block).getByRole("button", { name: "Alterar motivo: ticket 48213" }));
     const dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
     expect(within(dialog).getByRole("combobox", { name: "Motivo" })).toHaveTextContent("Refeito em outro ticket");
@@ -103,6 +107,19 @@ describe("TicketPage, the scale block", () => {
     const block = await scaleBlock();
     expect(within(block).queryByRole("button")).not.toBeInTheDocument();
     expect(within(block).getByText("Peça a quem corrige tickets para decidir.")).toBeInTheDocument();
+  });
+
+  it("tells only who decides how to get out of grain already consumed", async () => {
+    const ticket = aTicket({ scale_removal: aScaleRemoval({ reasons: ["insufficient_stock"] }) });
+    serveTicket(ticket);
+    const clerk = renderPage(<TicketPage id={ticket.id} />);
+    expect(within(await scaleBlock()).getByText(GUIDE)).toBeInTheDocument();
+    clerk.unmount();
+
+    renderPage(<TicketPage id={ticket.id} />, { membership: restrictedTo("ticket:read") });
+    const block = await scaleBlock();
+    expect(within(block).getByText("Grão já consumido")).toBeInTheDocument();
+    expect(within(block).queryByText(GUIDE)).not.toBeInTheDocument();
   });
 
   it("sets the reason from the block", async () => {

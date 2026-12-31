@@ -71,7 +71,7 @@ Totals are derived by the API from the lines; the list only shows them. A hidden
 |---|---|---|
 | Ver folha | always | `/folha/{id}` |
 | Corrigir (nova versão) | `payroll:create`, latest version, not reversed | `/folha/nova?corrigir={id}` |
-| Ver conciliação | `payroll:read`, run type Mensal | `/folha/conciliacao?competencia=yyyy-mm` |
+| Ver conciliação (not drawn until its page exists) | `payroll:read`, run type Mensal | `/folha/conciliacao?competencia=yyyy-mm` |
 | Ver encargos | `payroll:read` | `/folha/encargos?competencia=yyyy-mm` |
 | Estornar folha | `payroll:create`, latest version, not reversed; separated, `text-destructive` | the estorno confirmation of `run.md` |
 

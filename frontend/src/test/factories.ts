@@ -12,6 +12,8 @@ type HarvestData = components["schemas"]["HarvestData"];
 type MovementData = components["schemas"]["MovementData"];
 type MovementLineData = components["schemas"]["MovementLineData"];
 type StockBalanceData = components["schemas"]["StockBalanceData"];
+type ScaleReviewSummaryData = components["schemas"]["ScaleReviewSummaryData"];
+type ScaleReviewTicketIdsData = components["schemas"]["ScaleReviewTicketIdsData"];
 type MemberDetailsData = components["schemas"]["MemberDetailsData"];
 type IntegrationKeyData = components["schemas"]["IntegrationKeyData"];
 type InvoiceDetailData = components["schemas"]["InvoiceDetailData"];
@@ -148,6 +150,7 @@ export function aProduct(overrides: Partial<ProductData> = {}): ProductData {
     category: "grain",
     subcategory: "soybean",
     unit: "kilogram",
+    package_grams: null,
     created_at: "2026-10-10T12:00:00Z",
     deleted_at: null,
     ...overrides,
@@ -172,6 +175,7 @@ export function aMovementLine(overrides: Partial<MovementLineData> = {}): Moveme
   return {
     line: 1,
     company_id: "01960000-0000-7000-8000-0000000000c1",
+    company_name: null,
     product_id: "01960000-0000-7000-8000-0000000000d1",
     product_name: "Soja",
     category: "grain",
@@ -200,6 +204,7 @@ export function aMovement(overrides: Partial<MovementData> = {}): MovementData {
     counterparty_name: null,
     used_in_harvest_id: null,
     used_in_harvest_name: null,
+    input_receipt_id: null,
     reversed_by_id: null,
     occurred_at: "2026-10-14T17:30:00Z",
     created_at: "2026-10-14T17:32:00Z",
@@ -233,6 +238,34 @@ export function aStockBalance(overrides: Partial<StockBalanceData> = {}): StockB
     value: 0,
     average_cost: null,
     ...overrides,
+  };
+}
+
+export function aScaleReviewSummary(tickets: Partial<ScaleReviewTicketIdsData> = {}): ScaleReviewSummaryData {
+  const ids: ScaleReviewTicketIdsData = {
+    removals: [],
+    changes: [],
+    reasons_pending: [],
+    months_closed: [],
+    awaiting_links: [],
+    rejected: [],
+    possible_duplicates: [],
+    awaiting_approval: [],
+    single_discounts: [],
+    ...tickets,
+  };
+  return {
+    can_decide: true,
+    removals: ids.removals.length,
+    changes: ids.changes.length,
+    reasons_pending: ids.reasons_pending.length,
+    months_closed: ids.months_closed.length,
+    awaiting_links: ids.awaiting_links.length,
+    rejected: ids.rejected.length,
+    possible_duplicates: ids.possible_duplicates.length,
+    awaiting_approval: ids.awaiting_approval.length,
+    single_discounts: ids.single_discounts.length,
+    ticket_ids: ids,
   };
 }
 
@@ -287,6 +320,26 @@ export function anIssue(overrides: Partial<IssueData> = {}): IssueData {
   };
 }
 
+type InvoicePreviewData = components["schemas"]["InvoicePreviewData"];
+
+export function anInvoicePreview(overrides: Partial<InvoicePreviewData> = {}): InvoicePreviewData {
+  return {
+    operation: "issue",
+    sale_id: "01960000-0000-7000-8000-0000000000c2",
+    invoice_id: null,
+    environment: "homologation",
+    series: 1,
+    expected_number: 12,
+    buyer_name: "Empresa B",
+    tax_rule: { id: "01960000-0000-7000-8000-0000000000e2", name: "Venda dentro do estado" },
+    document: {},
+    notes: [],
+    vehicles: [],
+    document_sha256: "0".repeat(64),
+    ...overrides,
+  };
+}
+
 export function anInvoice(overrides: Partial<InvoiceDetailData> = {}): InvoiceDetailData {
   return {
     id: "01960000-0000-7000-8000-0000000000d9",
@@ -312,8 +365,11 @@ export function anInvoice(overrides: Partial<InvoiceDetailData> = {}): InvoiceDe
     signature: null,
     retained_until: null,
     retention_ended: null,
+    late_remark: null,
     duplicatas: null,
+    corrections: [],
     link_suggestion: null,
+    ticket: null,
     protocol: null,
     purge_on_removal: false,
     signature_kept_at: null,

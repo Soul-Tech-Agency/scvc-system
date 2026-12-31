@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use chrono::{NaiveDate, TimeZone};
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use rust_decimal::Decimal;
 use scale_core::{
-    DEFAULT_TIME_ZONE, Direction, PartnerType, ReadNote, SkipReason, SourceRead, TicketProblem,
-    texts,
+    DEFAULT_TIME_ZONE, Direction, OpenDetails, PartnerType, ReadNote, SkipReason, SourceRead,
+    TicketProblem, texts,
 };
 use scale_source_bj::{
     MapOptions, RawDiscount, RawProduct, RawTicket, Related, is_finished, map_ticket, unreadable,
@@ -23,7 +23,14 @@ fn options() -> MapOptions {
     MapOptions {
         zone: DEFAULT_TIME_ZONE,
         skip_product_ids: vec!["2".to_owned()],
-        final_total_tolerance_kg: Decimal::ONE,
+        exact_weight_since: DateTime::<Utc>::MAX_UTC,
+    }
+}
+
+fn exact() -> MapOptions {
+    MapOptions {
+        exact_weight_since: DateTime::<Utc>::MIN_UTC,
+        ..options()
     }
 }
 
@@ -128,14 +135,72 @@ fn unfinished_tickets_are_open() {
     ] {
         let mut raw = inbound();
         edit(&mut raw);
-        assert_eq!(
+        assert!(matches!(
             map_ticket(&raw, &related(), &options()),
             SourceRead::Open {
-                external_id: "1".to_owned(),
                 closing_since: None,
+                details: Some(_),
+                ..
             }
-        );
+        ));
     }
+}
+
+fn open_details(read: SourceRead) -> Option<OpenDetails> {
+    match read {
+        SourceRead::Open { details, .. } => details,
+        other => panic!("expected Open, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_open_ticket_carries_only_what_the_scale_knows() {
+    let mut raw = inbound();
+    raw.tare = 0;
+    raw.net = 0;
+    raw.final_total = None;
+    let first = DEFAULT_TIME_ZONE
+        .from_local_datetime(&at(13, 14, 20).unwrap())
+        .unwrap()
+        .fixed_offset();
+    assert_eq!(
+        open_details(map_ticket(&raw, &related(), &options())),
+        Some(OpenDetails {
+            scale_code: Some("T001".to_owned()),
+            direction: Some(Direction::Inbound),
+            product_name: Some("Soja".to_owned()),
+            producer_name: Some("Produtor Teste A".to_owned()),
+            customer_name: Some("Comprador Teste B".to_owned()),
+            tractor_plate: Some("ABC1D23".to_owned()),
+            gross_weight_kg: Some(48000),
+            tare_weight_kg: None,
+            first_weighing_at: Some(first),
+        })
+    );
+
+    raw.gross = 0;
+    raw.code = Some(" ".to_owned());
+    raw.ticket_type = None;
+    raw.plate = None;
+    raw.producer_id = None;
+    raw.customer_id = None;
+    let nothing_known = Related {
+        products: vec![],
+        ..related()
+    };
+    assert_eq!(
+        open_details(map_ticket(&raw, &nothing_known, &options())),
+        Some(OpenDetails::default())
+    );
+}
+
+#[test]
+fn an_open_ticket_of_an_excluded_product_never_shows_in_the_system() {
+    let mut raw = inbound();
+    raw.tare = 0;
+    let mut rel = related();
+    rel.products = vec![product(2)];
+    assert_eq!(open_details(map_ticket(&raw, &rel, &options())), None);
 }
 
 fn product(id: i64) -> RawProduct {
@@ -793,22 +858,19 @@ fn a_missing_inbound_final_total_waits_and_is_not_an_error() {
         .from_local_datetime(&at(13, 14, 35).unwrap())
         .unwrap()
         .fixed_offset();
-    assert_eq!(
+    assert!(matches!(
         read,
-        SourceRead::Open {
-            external_id: "1".to_owned(),
-            closing_since: Some(tare_at),
-        }
-    );
+        SourceRead::Open { closing_since: Some(since), details: Some(_), .. } if since == tare_at
+    ));
     assert!(!is_finished(&raw));
     raw.tare_at = None;
-    assert_eq!(
+    assert!(matches!(
         map_ticket(&raw, &related(), &options()),
         SourceRead::Open {
-            external_id: "1".to_owned(),
             closing_since: None,
+            ..
         }
-    );
+    ));
     raw.final_total = Some(dec("32000"));
     assert!(is_finished(&raw));
 }
@@ -1000,25 +1062,68 @@ fn a_held_ticket_carries_the_ticket_that_reenviar_sends() {
 }
 
 #[test]
-fn the_final_weight_tolerance_is_a_setting() {
+fn a_ticket_weighed_after_the_update_has_no_tolerance() {
     let mut raw = inbound();
-    raw.final_total = Some(dec("31998"));
-    assert!(held(map_ticket(&raw, &related(), &options())).starts_with("o peso final não bate"));
-    let mut wide = options();
-    wide.final_total_tolerance_kg = dec("2");
-    finished(map_ticket(&raw, &related(), &wide));
-    let mut strict = options();
-    strict.final_total_tolerance_kg = Decimal::ZERO;
-    raw.final_total = Some(dec("32000"));
-    finished(map_ticket(&raw, &related(), &strict));
     raw.final_total = Some(dec("32000.001"));
-    assert!(held(map_ticket(&raw, &related(), &strict)).starts_with("o peso final não bate"));
+    finished(map_ticket(&raw, &related(), &options()));
+    assert!(held(map_ticket(&raw, &related(), &exact())).starts_with("o peso final não bate"));
+    raw.final_total = Some(dec("32000"));
+    finished(map_ticket(&raw, &related(), &exact()));
+}
+
+fn discounts_kg(raw: &RawTicket, rel: &Related, options: &MapOptions) -> Vec<Decimal> {
+    let (t, _) = finished(map_ticket(raw, rel, options));
+    t.discounts.iter().map(|d| d.weight_kg).collect()
 }
 
 #[test]
-fn a_zero_tolerance_never_holds_float_noise() {
-    let mut strict = options();
-    strict.final_total_tolerance_kg = Decimal::ZERO;
+fn the_discounts_add_up_to_the_scale_final_weight_to_the_gram() {
+    let mut raw = inbound();
+    raw.net = 33333;
+    raw.gross = raw.net + raw.tare;
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "1.125"), discount(2, "1.375")];
+    raw.final_total = Some(dec("32499.675"));
+    let sent = discounts_kg(&raw, &rel, &exact());
+    assert_eq!(sent, [dec("374.996"), dec("458.329")]);
+    assert_eq!(
+        Decimal::from(raw.net) - sent.iter().sum::<Decimal>(),
+        dec("32499.675")
+    );
+}
+
+#[test]
+fn the_largest_discount_takes_the_gram_left_over_only_after_the_update() {
+    let mut raw = inbound();
+    raw.net = 33340;
+    raw.gross = raw.net + raw.tare;
+    let mut rel = related();
+    rel.discounts = vec![
+        discount(1, "2.001"),
+        discount(2, "1.001"),
+        discount(3, "1.001"),
+    ];
+    // 667.1334 + 333.7334 + 333.7334 = 1334.6002: the final is 32005.3998, 32005.4 to the gram
+    raw.final_total = Some(dec("32005.3998"));
+    let old = [dec("667.133"), dec("333.733"), dec("333.733")];
+    assert_eq!(discounts_kg(&raw, &rel, &options()), old);
+    assert_eq!(
+        discounts_kg(&raw, &rel, &exact()),
+        [dec("667.134"), dec("333.733"), dec("333.733")]
+    );
+    let mut since = options();
+    since.exact_weight_since = DEFAULT_TIME_ZONE
+        .with_ymd_and_hms(2026, 10, 13, 14, 35, 0)
+        .unwrap()
+        .to_utc();
+    assert_eq!(discounts_kg(&raw, &rel, &since)[0], dec("667.134"));
+    since.exact_weight_since += chrono::Duration::seconds(1);
+    assert_eq!(discounts_kg(&raw, &rel, &since), old);
+}
+
+#[test]
+fn float_noise_never_holds_a_ticket_weighed_after_the_update() {
+    let strict = exact();
     let mut raw = inbound();
     raw.net = 3540;
     raw.gross = 3540 + raw.tare;
@@ -1035,6 +1140,57 @@ fn a_zero_tolerance_never_holds_float_noise() {
     }
     raw.final_total = Some(dec("3079.79"));
     assert!(held(map_ticket(&raw, &rel, &strict)).starts_with("o peso final não bate"));
+}
+
+#[test]
+fn a_difference_below_a_gram_goes_with_the_scale_final_weight() {
+    let mut raw = inbound();
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "13"), discount(2, "1")];
+    // 32000 x 86% = 27520
+    for (value, sent) in [
+        ("27520.0009", "27520.001"),
+        ("27519.9991", "27519.999"),
+        ("27520.0004", "27520"),
+    ] {
+        raw.final_total = Some(dec(value));
+        let kg = discounts_kg(&raw, &rel, &exact());
+        let final_kg = Decimal::from(raw.net) - kg.iter().sum::<Decimal>();
+        assert_eq!(final_kg, dec(sent), "{value}");
+    }
+    for value in ["27520.001", "27519.999"] {
+        raw.final_total = Some(dec(value));
+        assert!(held(map_ticket(&raw, &rel, &exact())).starts_with("o peso final não bate"));
+    }
+}
+
+#[test]
+fn a_percentage_with_more_than_three_places_is_applied_whole_after_the_update() {
+    let mut raw = inbound();
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "2.34567")];
+    // 32000 x 2.34567% = 750.6144; with 3 places it would be 750.72, 105 g away
+    raw.final_total = Some(dec("31249.3856"));
+    let (t, notes) = finished(map_ticket(&raw, &rel, &exact()));
+    assert_eq!(t.discounts[0].discount_percentage, Some(dec("2.346")));
+    assert_eq!(t.discounts[0].weight_kg, dec("750.614"));
+    assert_eq!(notes.len(), 1);
+    assert_eq!(discounts_kg(&raw, &rel, &options()), [dec("750.72")]);
+}
+
+#[test]
+fn a_noisy_percentage_leaves_no_note_after_the_update() {
+    let mut raw = inbound();
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "13.000000000000002")];
+    raw.final_total = Some(dec("27839.9999999999"));
+    let (t, notes) = finished(map_ticket(&raw, &rel, &exact()));
+    assert_eq!(t.discounts[0].weight_kg, dec("4160"));
+    assert!(notes.is_empty());
+    rel.discounts = vec![discount(1, "100")];
+    raw.final_total = Some(dec("-0.0000001"));
+    let (t, _) = finished(map_ticket(&raw, &rel, &exact()));
+    assert_eq!(t.discounts[0].weight_kg, dec("32000"));
 }
 
 #[test]

@@ -7,13 +7,13 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::ticket_repository::{
-    PresenceVerdict, Recorded, ScaleReviewSummary, TicketFilter, TicketRepository,
+    ApprovalFilter, PresenceVerdict, REVIEW_TICKET_IDS, Recorded, ScaleReviewSummary,
+    ScaleReviewTicketIds, TicketFilter, TicketRepository,
 };
-use crate::application::usecases::fixtures::{integration, member, owner};
+use crate::application::usecases::fixtures::{integration, member, nothing_linked, owner};
 use crate::application::usecases::ticket::keep_scale_removal::{
     KeepScaleRemovalRequest, KeepScaleRemovalUseCase,
 };
-use crate::application::usecases::ticket::purge::{PurgeTicketRequest, PurgeTicketUseCase};
 use crate::application::usecases::ticket::remove::{RemoveTicketRequest, RemoveTicketUseCase};
 use crate::application::usecases::ticket::report_presence::{
     PresenceAnswer, ReportScalePresenceRequest, ReportScalePresenceUseCase,
@@ -29,6 +29,7 @@ use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::scale_review::{
     RemovalEventKind, RemovalOrigin, ReviewReason, ScaleRemovalStatus, ScaleReview,
 };
+use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::infra::database::testing::{PgWorld, actions};
 
 fn report(
@@ -273,7 +274,6 @@ async fn a_unique_violation_on_the_episodes_rereads_and_evaluates_again_instead_
             step,
             action: None,
             events: Vec::new(),
-            repost: None,
         })
     };
 
@@ -302,7 +302,6 @@ async fn a_race_that_never_clears_answers_a_conflict_and_writes_nothing(pool: Pg
             step: opened_at(existing),
             action: None,
             events: Vec::new(),
-            repost: None,
         })
     };
 
@@ -416,7 +415,7 @@ async fn a_review_decision_is_saved_with_the_ticket_and_the_stock_event(pool: Pg
     send(&pg, false, 60).await.unwrap();
     let person = member(pg.company_id(), &["ticket:update"]);
 
-    let reverted = RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources())
+    let reverted = RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources(), nothing_linked())
         .handle(
             &person,
             RevertScaleRemovalRequest {
@@ -508,6 +507,187 @@ async fn ids(pg: &PgWorld, filter: TicketFilter) -> Vec<Uuid> {
         .iter()
         .map(Ticket::id)
         .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_summary_names_for_each_count_the_tickets_its_filter_finds(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let mut tickets = Vec::new();
+    for external_id in 1..=9 {
+        tickets.push(import(&pg, &external_id.to_string()).await.id());
+    }
+    pg.link().await;
+    send_for(&pg, "1", false, 60).await.unwrap();
+    send_for(&pg, "2", false, 50).await.unwrap();
+    set_reason(&pg, tickets[0], "test", None).await;
+    for change in [
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'rejected', stock_rejection = CASE ticket_id
+               WHEN $1[4] THEN 'period_closed' WHEN $1[5] THEN 'insufficient_stock'
+               WHEN $1[6] THEN 'possible_duplicate' WHEN $1[7] THEN 'awaiting_approval'
+               ELSE 'approval_refused' END
+         WHERE ticket_id = ANY(($1::uuid[])[4:8])",
+        "INSERT INTO weighing.ticket_scale_changes
+           (id, ticket_id, fingerprint, changes, detected_at, status, created_at)
+         SELECT gen_random_uuid(), ($1::uuid[])[3], 'fp',
+                '[{\"field\":\"gross_weight_kg\",\"before\":\"1\",\"after\":\"2\"}]'::jsonb,
+                now(), 'in_review', now()",
+        "DELETE FROM weighing.ticket_discounts WHERE ticket_id = ($1::uuid[])[8]",
+        "UPDATE weighing.tickets SET warns_single_discount = false, warns_no_discount = false
+         WHERE id = ($1::uuid[])[9]",
+    ] {
+        sqlx::query(change)
+            .bind(&tickets)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let soybean = [pg.world.soybean];
+    let unlinked = [tickets[0], tickets[1], tickets[2], tickets[8]];
+
+    let summary = pg
+        .tickets()
+        .scale_review_summary(pg.company_id(), &soybean)
+        .await
+        .unwrap();
+
+    let named = &summary.ticket_ids;
+    let review = |review| TicketFilter {
+        scale_review: Some(review),
+        ..TicketFilter::default()
+    };
+    for (filter, count, named, expected) in [
+        (
+            review(ScaleReview::Removal),
+            summary.removals,
+            &named.removals,
+            &tickets[..2],
+        ),
+        (
+            review(ScaleReview::Change),
+            summary.changes,
+            &named.changes,
+            &tickets[2..3],
+        ),
+        (
+            review(ScaleReview::ReasonPending),
+            summary.reasons_pending,
+            &named.reasons_pending,
+            &tickets[1..2],
+        ),
+        (
+            review(ScaleReview::MonthClosed),
+            summary.months_closed,
+            &named.months_closed,
+            &tickets[3..4],
+        ),
+        (
+            TicketFilter {
+                stock_status: Some(StockStatus::AwaitingLinks),
+                ..TicketFilter::default()
+            },
+            summary.awaiting_links,
+            &named.awaiting_links,
+            &unlinked[..],
+        ),
+        (
+            TicketFilter {
+                stock_status: Some(StockStatus::Rejected),
+                possible_duplicate: Some(false),
+                awaiting_month: Some(false),
+                manual_approval: Some(ApprovalFilter::Clear),
+                ..TicketFilter::default()
+            },
+            summary.rejected,
+            &named.rejected,
+            &tickets[4..5],
+        ),
+        (
+            TicketFilter {
+                possible_duplicate: Some(true),
+                ..TicketFilter::default()
+            },
+            summary.possible_duplicates,
+            &named.possible_duplicates,
+            &tickets[5..6],
+        ),
+        (
+            TicketFilter {
+                manual_approval: Some(ApprovalFilter::Waiting),
+                ..TicketFilter::default()
+            },
+            summary.awaiting_approval,
+            &named.awaiting_approval,
+            &tickets[6..7],
+        ),
+        (
+            TicketFilter {
+                single_discount_waiting: Some(true),
+                discounted_product_ids: soybean.to_vec(),
+                ..TicketFilter::default()
+            },
+            summary.single_discounts,
+            &named.single_discounts,
+            &tickets[..8],
+        ),
+    ] {
+        let sorted = |ids: &[Uuid]| {
+            let mut ids = ids.to_vec();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(count, expected.len() as i64, "{filter:?}");
+        assert_eq!(sorted(named), sorted(expected), "{filter:?}");
+        assert_eq!(sorted(&ids(&pg, filter).await), sorted(expected));
+    }
+    assert_eq!(
+        summary.ticket_ids.removals,
+        [tickets[1], tickets[0]],
+        "the last to enter first"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_summary_names_the_newest_tickets_of_a_long_count_and_counts_them_all(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let oldest = import(&pg, "9000").await;
+    sqlx::query(
+        "WITH new AS (
+           INSERT INTO weighing.tickets
+             (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+              gross_weight_kg, first_weighing_at, second_weighing_at, sent_fingerprint,
+              created_at)
+           SELECT gen_random_uuid(), $1, $2, n::text, n::text, 'outbound', 15000, 45000,
+                  '2026-03-01T11:00:00-03:00', '2026-03-01T12:00:00-03:00', 'f',
+                  now() + n * interval '1 minute'
+           FROM generate_series(1, $3::int) n
+           RETURNING id
+         )
+         INSERT INTO weighing.ticket_stock (ticket_id, stock_status)
+         SELECT id, 'awaiting_links' FROM new",
+    )
+    .bind(pg.company_id())
+    .bind(pg.world.scale.id())
+    .bind(REVIEW_TICKET_IDS as i32)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let newest: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM weighing.tickets WHERE id <> $1 ORDER BY created_at DESC",
+    )
+    .bind(oldest.id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let summary = pg
+        .tickets()
+        .scale_review_summary(pg.company_id(), &[])
+        .await
+        .unwrap();
+
+    assert_eq!(summary.awaiting_links, REVIEW_TICKET_IDS as i64 + 1);
+    assert_eq!(summary.ticket_ids.awaiting_links, newest);
 }
 
 #[sqlx::test(migrations = false)]
@@ -612,28 +792,67 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
         ),
         sorted(vec![kept.id(), back.id(), clean.id()])
     );
+    let all = [&clean, &back, &kept, &newer, &older].map(Ticket::id);
     assert_eq!(
         pg.tickets()
-            .scale_review_summary(pg.company_id())
+            .scale_review_summary(pg.company_id(), &[])
             .await
             .unwrap(),
         ScaleReviewSummary {
             removals: 2,
             changes: 0,
-            reasons_pending: 1
+            reasons_pending: 1,
+            months_closed: 0,
+            awaiting_links: 5,
+            rejected: 0,
+            possible_duplicates: 0,
+            awaiting_approval: 0,
+            single_discounts: 5,
+            ticket_ids: ScaleReviewTicketIds {
+                removals: vec![newer.id(), older.id()],
+                reasons_pending: vec![older.id()],
+                awaiting_links: all.to_vec(),
+                single_discounts: all.to_vec(),
+                ..ScaleReviewTicketIds::default()
+            },
         }
     );
     assert!(
         pg.tickets()
-            .scale_review_summary(Uuid::now_v7())
+            .scale_review_summary(Uuid::now_v7(), &[])
             .await
             .unwrap()
             == ScaleReviewSummary::default()
     );
+
+    RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources(), nothing_linked())
+        .handle(
+            &owner(pg.company_id()),
+            RevertScaleRemovalRequest {
+                id: newer.id(),
+                reason: None,
+                note: None,
+                redo_ticket_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    for (excluded, expected) in [
+        (true, vec![newer.id()]),
+        (false, vec![older.id(), kept.id(), back.id(), clean.id()]),
+    ] {
+        let filter = TicketFilter {
+            scale_excluded: Some(excluded),
+            ..TicketFilter::default()
+        };
+        assert_eq!(sorted(ids(&pg, filter).await), sorted(expected));
+    }
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_ticket_deleted_at_the_scale_is_skipped_by_the_stock_job_and_never_purged(pool: PgPool) {
+async fn a_ticket_deleted_at_the_scale_is_skipped_by_the_stock_job_and_kept_when_removed(
+    pool: PgPool,
+) {
     let pg = PgWorld::new(pool.clone()).await;
     let ticket = pg.import(pg.request()).await;
     send(&pg, false, 60).await.unwrap();
@@ -657,34 +876,16 @@ async fn a_ticket_deleted_at_the_scale_is_skipped_by_the_stock_job_and_never_pur
     RemoveTicketUseCase::new(pg.tickets(), pg.sources())
         .handle(
             &owner(pg.company_id()),
-            RemoveTicketRequest { id: ticket.id() },
+            RemoveTicketRequest {
+                id: ticket.id(),
+                reason: "Ticket duplicado".to_string(),
+            },
         )
         .await
         .unwrap();
-    let refused = PurgeTicketUseCase::new(pg.tickets(), pg.sources())
-        .handle(
-            &owner(pg.company_id()),
-            PurgeTicketRequest { id: ticket.id() },
-        )
-        .await;
-    assert!(matches!(
-        refused,
-        Err(UseCaseError::Domain(DomainError::Rule {
-            code: "ticket_has_scale_history",
-            ..
-        }))
-    ));
     let removed = pg.stored(ticket.id()).await;
     assert!(removed.is_removed());
     assert_eq!(removed.scale_removals().len(), 1);
-    let guard = pg
-        .tickets()
-        .purge(
-            &removed,
-            &crate::infra::database::testing::action(ticket.id()),
-        )
-        .await;
-    assert!(matches!(guard, Err(RepositoryError::Conflict(_))));
 }
 
 #[sqlx::test(migrations = false)]

@@ -10,11 +10,14 @@ import {
   CalendarCheck,
   Cctv,
   CalendarClock,
+  ChartColumn,
+  ChartLine,
   ChartNoAxesCombined,
   Clock,
   Coins,
   FileCheck2,
   FileSignature,
+  FileSpreadsheet,
   FileText,
   LayoutDashboard,
   LayoutTemplate,
@@ -38,15 +41,20 @@ import {
   PackagePlus,
   PenLine,
   Percent,
+  PiggyBank,
+  Receipt,
   ReceiptText,
+  Recycle,
   Scale,
   ScanBarcode,
   ShoppingCart,
   SlidersHorizontal,
+  Split,
   SprayCan,
   Sprout,
   Stamp,
   Tags,
+  Tractor,
   TrendingUp,
   Truck,
   UserRoundCog,
@@ -64,7 +72,6 @@ const EVERY_KIND: readonly CompanyKind[] = ["farm", "grain_merchant"];
 export const WEIGHING_KINDS: readonly CompanyKind[] = ["grain_merchant"];
 export const FARMING_KINDS: readonly CompanyKind[] = ["farm"];
 
-export const OWNER_ONLY = "owner";
 export const EMPLOYEE_ONLY = "employee";
 
 export const SUMMARY_HREF = "/painel";
@@ -84,6 +91,7 @@ export const NAV_GROUPS = [
   { id: "tasks", label: "Tarefas", kinds: EVERY_KIND },
   { id: "printable_forms", label: "Fichas e formulários", kinds: EVERY_KIND },
   { id: "team", label: "Equipe", kinds: EVERY_KIND },
+  { id: "payroll", label: "Folha", kinds: EVERY_KIND },
   { id: "monitoring", label: "Monitoramento", kinds: EVERY_KIND },
   { id: "registry", label: "Cadastros", kinds: EVERY_KIND },
   { id: "company", label: "Companhia", kinds: EVERY_KIND },
@@ -99,6 +107,7 @@ export type NavItem = {
   icon: LucideIcon;
   kinds: readonly CompanyKind[];
   requires?: string | readonly string[];
+  alsoRequires?: string;
   hiddenWith?: string;
   landsWith?: string;
   catalog?: string;
@@ -185,6 +194,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     alsoActiveFor: ["/lavoura/propriedades", "/lavoura/plantios"],
   },
   {
+    group: "farming",
+    label: "Máquinas",
+    href: "/lavoura/maquinas",
+    icon: Tractor,
+    kinds: FARMING_KINDS,
+    requires: "field:read",
+  },
+  {
     group: "weighing",
     label: "Tickets",
     href: "/balanca/tickets",
@@ -251,10 +268,26 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "inventory",
+    label: "Saídas na cerealista",
+    href: "/estoque/saidas-na-cerealista",
+    icon: Truck,
+    kinds: FARMING_KINDS,
+    requires: "movement:read",
+  },
+  {
+    group: "inventory",
     label: "Produtos",
     href: "/estoque/produtos",
     icon: Package,
     kinds: EVERY_KIND,
+    requires: "product:read",
+  },
+  {
+    group: "inventory",
+    label: "Resíduo da limpeza",
+    href: "/estoque/residuo-da-limpeza",
+    icon: Recycle,
+    kinds: ["grain_merchant"],
     requires: "product:read",
   },
   {
@@ -328,7 +361,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Retiradas",
     href: "/comercial/retiradas",
     icon: PackageOpen,
-    kinds: ["grain_merchant"],
+    kinds: EVERY_KIND,
     requires: "withdrawal:read",
   },
   {
@@ -362,6 +395,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Landmark,
     kinds: EVERY_KIND,
     requires: "account:read",
+  },
+  {
+    group: "finance",
+    label: "Previsão do caixa",
+    href: "/financeiro/previsao",
+    icon: ChartLine,
+    kinds: EVERY_KIND,
+    requires: "title:read",
+    alsoRequires: "account:read",
   },
   {
     group: "finance",
@@ -413,6 +455,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "finance",
+    label: "Encontros de contas",
+    href: "/financeiro/encontros-de-contas",
+    icon: ArrowLeftRight,
+    kinds: EVERY_KIND,
+    requires: "settlement:read",
+    alsoRequires: "title:read",
+  },
+  {
+    group: "finance",
     label: "Pagamentos a funcionários",
     href: "/financeiro/pagamentos-a-funcionarios",
     icon: WalletCards,
@@ -434,6 +485,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Handshake,
     kinds: ["grain_merchant"],
     requires: "shareholder_account:read",
+    hiddenWith: "partner:read",
+    alsoActiveFor: ["/parceiros"],
   },
   {
     group: "finance",
@@ -481,7 +534,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: "/fiscal/perfil",
     icon: Stamp,
     kinds: EVERY_KIND,
-    requires: OWNER_ONLY,
+    requires: "fiscal_profile:read",
   },
   {
     group: "tasks",
@@ -548,6 +601,62 @@ export const NAV_ITEMS: readonly NavItem[] = [
     requires: "time_punch:read",
   },
   {
+    group: "payroll",
+    label: "Folhas",
+    href: "/folha",
+    icon: FileSpreadsheet,
+    kinds: EVERY_KIND,
+    requires: "payroll:read",
+  },
+  {
+    group: "payroll",
+    label: "Encargos",
+    href: "/folha/encargos",
+    icon: Receipt,
+    kinds: EVERY_KIND,
+    requires: ["payroll:read", "payroll_guide:manage"],
+  },
+  {
+    group: "payroll",
+    label: "Provisões",
+    href: "/folha/provisoes",
+    icon: PiggyBank,
+    kinds: EVERY_KIND,
+    requires: "payroll:read",
+  },
+  {
+    group: "payroll",
+    label: "Conciliação",
+    href: "/folha/conciliacao",
+    icon: Scale,
+    kinds: EVERY_KIND,
+    requires: "payroll:read",
+  },
+  {
+    group: "payroll",
+    label: "Rateio",
+    href: "/folha/rateio",
+    icon: Split,
+    kinds: EVERY_KIND,
+    requires: "payroll:read",
+  },
+  {
+    group: "payroll",
+    label: "Custo por setor",
+    href: "/folha/relatorios/centros-de-custo",
+    icon: ChartColumn,
+    kinds: EVERY_KIND,
+    requires: "payroll:read",
+  },
+  {
+    group: "payroll",
+    label: "Configurações",
+    href: "/folha/configuracoes",
+    icon: SlidersHorizontal,
+    kinds: EVERY_KIND,
+    requires: "payroll:read",
+  },
+  {
     group: "monitoring",
     label: "Câmeras",
     href: "/cameras",
@@ -563,6 +672,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Handshake,
     kinds: EVERY_KIND,
     requires: "partner:read",
+    alsoActiveFor: ["/financeiro/posicao-de-socios"],
   },
   {
     group: "company",
@@ -638,8 +748,8 @@ export function isNavItemVisible(
   }
   if (item.catalog !== undefined && !catalog?.includes(item.catalog)) return false;
   if (item.hiddenWith && hasPermission(membership, item.hiddenWith)) return false;
+  if (item.alsoRequires && !hasPermission(membership, item.alsoRequires)) return false;
   if (!item.requires) return true;
-  if (item.requires === OWNER_ONLY) return membership.role === "owner";
   if (item.requires === EMPLOYEE_ONLY) return isEmployee;
   const anyOf = typeof item.requires === "string" ? [item.requires] : item.requires;
   return anyOf.some((permission) => hasPermission(membership, permission));
@@ -708,7 +818,9 @@ export function isActiveHref(pathname: string, href: string): boolean {
 function matchLength(pathname: string, item: NavItem): number {
   return [item.href, ...(item.alsoActiveFor ?? [])].reduce(
     (longest, prefix) =>
-      isActiveHref(pathname, prefix) && prefix.length > longest ? prefix.length : longest,
+      isActiveHref(pathname, prefix)
+        ? Math.max(longest, prefix.length * 2 + (prefix === item.href ? 1 : 0))
+        : longest,
     0,
   );
 }

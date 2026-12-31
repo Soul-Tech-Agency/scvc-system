@@ -57,11 +57,14 @@ impl SalaryLaunchStatus {
 
 /// The rejection code finance answers when a registered manual Salário of the month exists.
 pub const PAID_BY_HAND: &str = "paid_by_hand";
+/// The code finance answers while the reference month is closed.
+pub const PERIOD_CLOSED: &str = "period_closed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WithdrawalReason {
     Terminated,
     Removed,
+    Stopped,
 }
 
 impl WithdrawalReason {
@@ -69,9 +72,19 @@ impl WithdrawalReason {
         match self {
             Self::Terminated => "terminated",
             Self::Removed => "removed",
+            Self::Stopped => "stopped",
         }
     }
 }
+
+/// The month waits for finance to cancel the salary of another record of the same person.
+pub const WAITING_CANCELLATION: &str = "waiting_cancellation";
+/// Another salary of the person in the month has a payment: launching this one would pay twice.
+pub const ANOTHER_SALARY_PAID: &str = "another_salary_paid";
+/// Finance has the month's salary of another record of the person, open or paid, and nobody asked
+/// to cancel it: this one is never asked by itself while it is there. Finance refuses with the
+/// same code when both were asked.
+pub const OTHER_RECORD_SALARY: &str = "other_record_salary";
 
 /// What a withdrawal did to a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +129,17 @@ pub struct SalaryLaunch {
     /// have, and the id of the request that its answer must carry.
     pending_amount: Option<i64>,
     amount_change_id: Option<Uuid>,
+    /// The days of the reference month it pays; `None` on a month launched before the
+    /// proportional admission month, which keeps the full amount (FOL F2).
+    worked_days: Option<i16>,
+    /// The recounted days, which become `worked_days` only with the amount that pays them
+    /// (FOL F2).
+    pending_worked_days: Option<i16>,
+    /// What the salary gives for a month whose amount was edited by hand; a raise updates it
+    /// and leaves the amount. `None`: not edited (FOL F2).
+    scheduled_amount: Option<i64>,
+    /// The withdrawal came from a member's stop (FOL F7).
+    stopped: bool,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -138,6 +162,10 @@ pub struct SalaryLaunchRecord {
     pub withdrawal_requested_at: Option<DateTime<Utc>>,
     pub pending_amount: Option<i64>,
     pub amount_change_id: Option<Uuid>,
+    pub worked_days: Option<i16>,
+    pub pending_worked_days: Option<i16>,
+    pub scheduled_amount: Option<i64>,
+    pub stopped: bool,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -146,6 +174,20 @@ fn corrupt(message: &str) -> DomainError {
     DomainError::Invalid {
         field: "salary_launch",
         message: message.to_string(),
+    }
+}
+
+pub fn launch_pending() -> DomainError {
+    DomainError::Rule {
+        code: "salary_launch_pending",
+        message: "Os meses ainda estão sendo lançados. Tente de novo em instantes.".to_string(),
+    }
+}
+
+pub fn launch_not_editable() -> DomainError {
+    DomainError::Rule {
+        code: "salary_launch_not_editable",
+        message: "O valor deste mês não pode mais ser alterado: ele foi cancelado ou não está em Contas a pagar.".to_string(),
     }
 }
 
@@ -175,6 +217,10 @@ impl SalaryLaunch {
             withdrawal_requested_at: None,
             pending_amount: None,
             amount_change_id: None,
+            worked_days: None,
+            pending_worked_days: None,
+            scheduled_amount: None,
+            stopped: false,
             version: 1,
             created_at: now,
         }
@@ -221,6 +267,10 @@ impl SalaryLaunch {
             withdrawal_requested_at: record.withdrawal_requested_at,
             pending_amount: record.pending_amount,
             amount_change_id: record.amount_change_id,
+            worked_days: record.worked_days,
+            pending_worked_days: record.pending_worked_days,
+            scheduled_amount: record.scheduled_amount,
+            stopped: record.stopped,
             version: record.version,
             created_at: record.created_at,
         })
@@ -290,6 +340,105 @@ impl SalaryLaunch {
         self.amount_change_id
     }
 
+    pub fn worked_days(&self) -> Option<i16> {
+        self.worked_days
+    }
+
+    /// The launch paying `days` of its reference month.
+    pub fn paying_days(self, days: i16) -> Self {
+        Self {
+            worked_days: Some(days),
+            ..self
+        }
+    }
+
+    pub fn pending_worked_days(&self) -> Option<i16> {
+        self.pending_worked_days
+    }
+
+    /// The days the next amount of the month pays: the recounted ones, else the current.
+    pub fn days_to_pay(&self) -> Option<i16> {
+        self.pending_worked_days.or(self.worked_days)
+    }
+
+    /// The admission or the termination changed the days: they wait for the new amount.
+    /// `false` when they are the same, on a month launched before they were kept, or on one
+    /// whose amount can't change anymore.
+    pub fn recount_days(&mut self, days: i16) -> bool {
+        if !matches!(
+            self.status,
+            SalaryLaunchStatus::Requested
+                | SalaryLaunchStatus::Launched
+                | SalaryLaunchStatus::Rejected
+        ) || self.days_to_pay().is_none_or(|current| current == days)
+        {
+            return false;
+        }
+        self.pending_worked_days = Some(days);
+        true
+    }
+
+    fn take_pending_days(&mut self) {
+        self.worked_days = self.days_to_pay();
+        self.pending_worked_days = None;
+    }
+
+    /// A month launched before the days were kept.
+    #[cfg(test)]
+    pub fn without_days(&mut self) {
+        self.worked_days = None;
+    }
+
+    pub fn scheduled_amount(&self) -> Option<i64> {
+        self.scheduled_amount
+    }
+
+    /// Edits the amount by hand: finance is asked to change it, and `scheduled` keeps what the
+    /// salary gives. Only a `launched` month with no change waiting for finance.
+    pub fn edit_amount(
+        &mut self,
+        amount: i64,
+        scheduled: i64,
+        change_id: Uuid,
+    ) -> Result<(), DomainError> {
+        if self.status == SalaryLaunchStatus::Requested
+            || (self.pending_amount.is_some() && !self.is_held())
+        {
+            return Err(launch_pending());
+        }
+        if self.status != SalaryLaunchStatus::Launched {
+            return Err(launch_not_editable());
+        }
+        if !self.request_amount_change(amount, change_id) {
+            return Err(DomainError::Invalid {
+                field: "amount",
+                message: "O valor informado já é o valor deste mês.".to_string(),
+            });
+        }
+        self.scheduled_amount = Some(scheduled);
+        Ok(())
+    }
+
+    /// The salary now gives `amount` for an edited month, which keeps its own. `false` on a
+    /// month that isn't edited.
+    pub fn reschedule(&mut self, amount: i64) -> bool {
+        if self.scheduled_amount.is_none() {
+            return false;
+        }
+        self.scheduled_amount = Some(amount);
+        self.take_pending_days();
+        if self.pending_amount.is_none() {
+            self.forget_matching_edit();
+        }
+        true
+    }
+
+    fn forget_matching_edit(&mut self) {
+        if self.scheduled_amount == Some(self.amount) {
+            self.scheduled_amount = None;
+        }
+    }
+
     pub fn withdrawal_requested_at(&self) -> Option<DateTime<Utc>> {
         self.withdrawal_requested_at
     }
@@ -316,10 +465,38 @@ impl SalaryLaunch {
         self.status == SalaryLaunchStatus::Requested && self.withdrawal_requested_at.is_some()
     }
 
+    /// Asked to be withdrawn, and finance hasn't confirmed: it may still be paid.
+    pub fn withdrawal_unanswered(&self) -> bool {
+        self.status == SalaryLaunchStatus::Withdrawing || self.awaits_withdrawal()
+    }
+
+    /// Held by a salary of another record that finance may still cancel.
+    pub fn waits_for_cancellation(&self) -> bool {
+        self.status == SalaryLaunchStatus::Rejected
+            && matches!(
+                self.rejection_code.as_deref(),
+                Some(WAITING_CANCELLATION | OTHER_RECORD_SALARY)
+            )
+    }
+
+    /// Finance isn't asked for this month because of another record of the person; `code` says
+    /// why. `false` when it already says so.
+    pub fn hold(&mut self, code: &str) -> bool {
+        if self.status == SalaryLaunchStatus::Rejected
+            && self.rejection_code.as_deref() == Some(code)
+        {
+            return false;
+        }
+        self.status = SalaryLaunchStatus::Rejected;
+        self.rejection_code = Some(code.to_string());
+        true
+    }
+
     /// Stop this month (termination after it, or removal).
     pub fn withdraw(&mut self, now: DateTime<Utc>) -> Withdrawal {
         match self.status {
             SalaryLaunchStatus::Launched => {
+                self.rejection_code = None;
                 self.status = SalaryLaunchStatus::Withdrawing;
                 self.withdrawal_requested_at = Some(now);
                 Withdrawal::Started
@@ -337,14 +514,34 @@ impl SalaryLaunch {
         }
     }
 
-    /// A termination undone before finance answered: the month stays.
-    pub fn keep_requested(&mut self) -> bool {
-        if self.awaits_withdrawal() {
-            self.withdrawal_requested_at = None;
-            true
-        } else {
-            false
+    /// Stop this month because a member stopped the launches (FOL F7).
+    pub fn stop(&mut self, now: DateTime<Utc>) -> Withdrawal {
+        let outcome = self.withdraw(now);
+        if outcome != Withdrawal::None {
+            self.stopped = true;
         }
+        outcome
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// A termination or a stop undone before finance answered, or while a closed month refuses
+    /// the withdrawal: the month stays, with its amount. A new amount still pending stays held,
+    /// so the daily job asks it again.
+    pub fn keep_requested(&mut self) -> bool {
+        if self.status == SalaryLaunchStatus::Withdrawing && self.is_held() {
+            self.status = SalaryLaunchStatus::Launched;
+            if self.pending_amount.is_none() {
+                self.rejection_code = None;
+            }
+        } else if !self.awaits_withdrawal() {
+            return false;
+        }
+        self.withdrawal_requested_at = None;
+        self.stopped = false;
+        true
     }
 
     /// Ask again: a `Rejected` month with the current terms (Decision 4), or a month
@@ -359,6 +556,7 @@ impl SalaryLaunch {
             SalaryLaunchStatus::Rejected => {
                 self.status = SalaryLaunchStatus::Requested;
                 self.amount = terms.amount();
+                self.take_pending_days();
                 self.category_id = terms.category_id();
                 self.due_on = due_on;
             }
@@ -371,9 +569,13 @@ impl SalaryLaunch {
     }
 
     /// Re-send a month still `requested` with the same content (E1-L4), whatever the
-    /// employee's state: removed, terminated, without terms. Never a withdrawal (E2-3).
+    /// employee's state: removed, terminated, without terms. A month `withdrawing` has its
+    /// withdrawal sent again instead.
     pub fn resend(&mut self, now: DateTime<Utc>) -> bool {
-        if self.status != SalaryLaunchStatus::Requested {
+        if !matches!(
+            self.status,
+            SalaryLaunchStatus::Requested | SalaryLaunchStatus::Withdrawing
+        ) {
             return false;
         }
         self.attempts += 1;
@@ -425,11 +627,14 @@ impl SalaryLaunch {
     /// and payable to `amount`. Only a `launched` row changes; a second request replaces the
     /// first (its answer is then ignored by `change_id`). `false` when nothing needs asking.
     pub fn request_amount_change(&mut self, amount: i64, change_id: Uuid) -> bool {
-        if self.status != SalaryLaunchStatus::Launched
-            || (self.amount == amount && self.pending_amount.is_none())
-        {
+        if self.status != SalaryLaunchStatus::Launched {
             return false;
         }
+        if self.amount == amount && self.pending_amount.is_none() {
+            self.take_pending_days();
+            return false;
+        }
+        self.rejection_code = None;
         self.pending_amount = Some(amount);
         self.amount_change_id = Some(change_id);
         true
@@ -441,8 +646,11 @@ impl SalaryLaunch {
         match (self.amount_change_id, self.pending_amount) {
             (Some(id), Some(amount)) if id == change_id => {
                 self.amount = amount;
+                self.take_pending_days();
+                self.rejection_code = None;
                 self.pending_amount = None;
                 self.amount_change_id = None;
+                self.forget_matching_edit();
                 true
             }
             _ => false,
@@ -465,11 +673,13 @@ impl SalaryLaunch {
         Some(target)
     }
 
-    /// Finance refused the change: the amount stays, the pending change goes.
+    /// Finance refused the change: the amount and the days stay, the pending change goes.
     pub fn amount_change_refused(&mut self, change_id: Uuid) -> bool {
         if self.amount_change_id == Some(change_id) {
             self.pending_amount = None;
+            self.pending_worked_days = None;
             self.amount_change_id = None;
+            self.forget_matching_edit();
             true
         } else {
             false
@@ -491,6 +701,7 @@ impl SalaryLaunch {
                 self.status = SalaryLaunchStatus::Withdrawn;
                 self.withdrawal_requested_at = None;
                 self.pending_amount = None;
+                self.pending_worked_days = None;
                 self.amount_change_id = None;
                 true
             }
@@ -498,12 +709,16 @@ impl SalaryLaunch {
         }
     }
 
-    /// Why a `withdrawn` or withdrawing row stopped, as the list says it: `terminated` once a
-    /// withdrawal was asked, `replaced_by_manual` for a withdrawn row nobody asked to
+    /// Why a `withdrawn` or withdrawing row stopped, as the list says it: `stopped` or
+    /// `terminated` once a withdrawal was asked, `replaced_by_manual` for a withdrawn row nobody asked to
     /// withdraw (the S1b transitions are the only way there), none otherwise.
     pub fn cancel_reason(&self) -> Option<&'static str> {
         if self.withdrawal_requested_at.is_some() {
-            Some("terminated")
+            Some(if self.stopped {
+                "stopped"
+            } else {
+                "terminated"
+            })
         } else if self.status == SalaryLaunchStatus::Withdrawn {
             Some("replaced_by_manual")
         } else {
@@ -516,13 +731,35 @@ impl SalaryLaunch {
         self.rejected(code, Utc::now() + chrono::Duration::days(36_500))
     }
 
+    /// Finance only cancels what was asked: a `launched` row here is a withdrawal undone while
+    /// finance was taking it, and the next daily job launches the month again.
     pub fn canceled(&mut self) -> bool {
+        if self.status == SalaryLaunchStatus::Launched {
+            self.withdrawal_requested_at = Some(self.last_requested_at);
+            self.status = SalaryLaunchStatus::Withdrawing;
+        }
         self.finish_withdrawal(SalaryLaunchStatus::Withdrawn)
     }
 
     /// Finance kept the payable (it has settlements, AC-16).
     pub fn cancel_refused(&mut self) -> bool {
         self.finish_withdrawal(SalaryLaunchStatus::Kept)
+    }
+
+    /// A closed month refused the withdrawal or the new amount: it stays asked, and the daily
+    /// job asks again until finance takes it. `false` when it was already held.
+    pub fn hold_for_reopen(&mut self) -> bool {
+        if self.is_held() {
+            return false;
+        }
+        self.rejection_code = Some(PERIOD_CLOSED.to_string());
+        self.is_held()
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.rejection_code.as_deref() == Some(PERIOD_CLOSED)
+            && (self.status == SalaryLaunchStatus::Withdrawing
+                || (self.status == SalaryLaunchStatus::Launched && self.pending_amount.is_some()))
     }
 
     fn finish_withdrawal(&mut self, status: SalaryLaunchStatus) -> bool {
@@ -575,6 +812,144 @@ mod tests {
         let mut launch = december();
         launch.registered(Uuid::now_v7(), Uuid::now_v7());
         launch
+    }
+
+    #[test]
+    fn an_edited_month_keeps_its_amount_and_follows_what_the_salary_gives() {
+        let mut row = launched();
+        let change = Uuid::now_v7();
+
+        row.edit_amount(200_000, 250_000, change).unwrap();
+        assert!(row.amount_changed(change));
+        assert_eq!(
+            (row.amount(), row.scheduled_amount()),
+            (200_000, Some(250_000))
+        );
+
+        assert!(row.reschedule(270_000));
+        assert_eq!(
+            (row.amount(), row.scheduled_amount()),
+            (200_000, Some(270_000))
+        );
+        assert_eq!(row.pending_amount(), None);
+
+        let back = Uuid::now_v7();
+        row.edit_amount(270_000, 270_000, back).unwrap();
+        assert!(row.amount_changed(back));
+        assert_eq!((row.amount(), row.scheduled_amount()), (270_000, None));
+        assert!(!row.reschedule(300_000));
+    }
+
+    #[test]
+    fn recounted_days_wait_for_the_amount_that_pays_them() {
+        let days = |row: &SalaryLaunch| (row.worked_days(), row.pending_worked_days());
+        let recounted = || {
+            let mut row = launched().paying_days(11);
+            let change = Uuid::now_v7();
+            assert!(row.recount_days(15));
+            assert!(row.request_amount_change(150_000, change));
+            assert_eq!(days(&row), (Some(11), Some(15)));
+            (row, change)
+        };
+
+        let (mut accepted, change) = recounted();
+        assert!(!accepted.recount_days(15));
+        assert!(accepted.amount_changed(change));
+        assert_eq!(
+            (accepted.amount(), days(&accepted)),
+            (150_000, (Some(15), None))
+        );
+
+        let (mut refused, change) = recounted();
+        assert!(refused.amount_change_refused(change));
+        assert_eq!(
+            (refused.amount(), days(&refused)),
+            (250_000, (Some(11), None))
+        );
+        assert!(refused.recount_days(15), "asked again by a later save");
+
+        let mut same_amount = launched().paying_days(11);
+        same_amount.recount_days(15);
+        assert!(!same_amount.request_amount_change(250_000, Uuid::now_v7()));
+        assert_eq!(days(&same_amount), (Some(15), None));
+    }
+
+    #[test]
+    fn an_edited_month_takes_the_recounted_days_with_what_the_salary_gives() {
+        let mut row = launched().paying_days(11);
+        let change = Uuid::now_v7();
+        row.edit_amount(200_000, 250_000, change).unwrap();
+        row.amount_changed(change);
+
+        row.recount_days(15);
+        assert!(row.reschedule(340_000));
+
+        assert_eq!(
+            (row.worked_days(), row.pending_worked_days()),
+            (Some(15), None)
+        );
+        assert_eq!(
+            (row.amount(), row.scheduled_amount()),
+            (200_000, Some(340_000))
+        );
+    }
+
+    #[test]
+    fn a_month_whose_amount_cannot_change_is_not_recounted() {
+        let mut kept = launched().paying_days(11);
+        kept.withdraw(Utc::now());
+        assert!(!kept.recount_days(15));
+        kept.cancel_refused();
+        assert!(!kept.recount_days(15));
+        assert!(
+            !launched().recount_days(15),
+            "launched before the days were kept"
+        );
+    }
+
+    #[test]
+    fn a_refused_first_edit_leaves_the_month_as_not_edited() {
+        let mut row = launched();
+        let change = Uuid::now_v7();
+        row.edit_amount(200_000, 250_000, change).unwrap();
+
+        assert!(row.amount_change_refused(change));
+
+        assert_eq!((row.amount(), row.scheduled_amount()), (250_000, None));
+    }
+
+    #[test]
+    fn only_a_launched_month_with_no_change_waiting_is_edited() {
+        let code = |result: Result<(), DomainError>| match result {
+            Err(DomainError::Rule { code, .. }) => code,
+            other => panic!("expected a rule, got {other:?}"),
+        };
+        let mut waiting = launched();
+        waiting
+            .edit_amount(200_000, 250_000, Uuid::now_v7())
+            .unwrap();
+        let mut withdrawing = launched();
+        withdrawing.withdraw(Utc::now());
+
+        assert_eq!(
+            code(december().edit_amount(1, 2, Uuid::now_v7())),
+            "salary_launch_pending"
+        );
+        assert_eq!(
+            code(waiting.edit_amount(1, 2, Uuid::now_v7())),
+            "salary_launch_pending"
+        );
+        assert_eq!(
+            code(withdrawing.edit_amount(1, 2, Uuid::now_v7())),
+            "salary_launch_not_editable"
+        );
+        assert!(matches!(
+            launched().edit_amount(250_000, 250_000, Uuid::now_v7()),
+            Err(DomainError::Invalid {
+                field: "amount",
+                ..
+            })
+        ));
     }
 
     /// ADR 0015 Delta A.2: `withdrawn` with no `withdrawal_requested_at` is reachable only
@@ -708,6 +1083,42 @@ mod tests {
             undone.registered(Uuid::now_v7(), Uuid::now_v7()),
             Registration::Launched
         );
+    }
+
+    #[test]
+    fn a_held_withdrawal_undone_is_launched_again_and_a_pending_amount_stays_held() {
+        let mut undone = launched();
+        undone.stop(Utc::now());
+        assert!(!undone.keep_requested(), "finance may be canceling it");
+        assert!(undone.hold_for_reopen());
+
+        assert!(undone.keep_requested());
+
+        assert_eq!(undone.status(), SalaryLaunchStatus::Launched);
+        assert_eq!(undone.rejection_code(), None);
+        assert_eq!(undone.cancel_reason(), None);
+        assert!(!undone.stopped());
+
+        let mut raised = launched();
+        assert!(raised.request_amount_change(270_000, Uuid::now_v7()));
+        raised.withdraw(Utc::now());
+        raised.hold_for_reopen();
+        assert!(raised.keep_requested());
+        assert_eq!(raised.status(), SalaryLaunchStatus::Launched);
+        assert!(raised.is_held());
+    }
+
+    #[test]
+    fn a_withdrawal_undone_too_late_ends_withdrawn() {
+        let mut launch = launched();
+        launch.withdraw(Utc::now());
+        launch.hold_for_reopen();
+        launch.keep_requested();
+
+        assert!(launch.canceled());
+
+        assert_eq!(launch.status(), SalaryLaunchStatus::Withdrawn);
+        assert_eq!(launch.cancel_reason(), Some("terminated"));
     }
 
     #[test]

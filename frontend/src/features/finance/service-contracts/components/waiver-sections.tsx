@@ -63,7 +63,7 @@ export const WAIVER_SECTION_ID = "isencao";
 export const CHARGES_SECTION_ID = "cobrancas";
 
 export const WAIVER_TEXTS = {
-  title: "Isenção da taxa de retirada",
+  title: "Isenção da taxa de secagem e limpeza",
   measured: "Sacas medidas",
   measuredHelp: "Peso final dos tickets vinculados, depois dos descontos.",
   waived: "Sacas retiradas isentas",
@@ -287,10 +287,10 @@ function SituationCell({ charge }: { charge: ShortfallCharge }) {
             <span className="flex flex-wrap gap-1">
               {canTitles ? (
                 <TextLink href={receivablePath(charge.title_id)}>
-                  <TitleStatusBadge status={charge.title_status} kind="receivable" />
+                  <TitleStatusBadge status={charge.title_status} kind="receivable" offsetOnly={charge.title_offset_only} offsetAmount={charge.title_encontro_amount} />
                 </TextLink>
               ) : (
-                <TitleStatusBadge status={charge.title_status} kind="receivable" />
+                <TitleStatusBadge status={charge.title_status} kind="receivable" offsetOnly={charge.title_offset_only} offsetAmount={charge.title_encontro_amount} />
               )}
               {charge.title_overdue ? <OverdueBadge /> : null}
             </span>

@@ -39,11 +39,16 @@ Contact change, audit, and stock (backlog #2, #4, #5):
 | Movimentos | `/estoque/movimentos` | `screens/inventory/movements.md` |
 | Registrar movimento | `/estoque/movimentos/novo` | `screens/inventory/movement-form.md` |
 | Um movimento (com o estorno) | `/estoque/movimentos/{id}` | `screens/inventory/movement.md` |
+| Saídas na cerealista (farm) | `/estoque/saidas-na-cerealista` | `screens/inventory/farm-exits.md` |
 | Produtos | `/estoque/produtos` | `screens/inventory/products.md` |
 | Cadastrar ou editar produto | `/estoque/produtos/novo`, `/estoque/produtos/{id}` | `screens/inventory/product-form.md` |
 | Safras | `/estoque/safras` | `screens/inventory/harvests.md` |
 | Cadastrar ou editar safra | `/estoque/safras/nova`, `/estoque/safras/{id}` | `screens/inventory/harvest-form.md` |
 | Custos da safra | `/estoque/safras/{id}/custos` | `screens/inventory/harvest-costs.md` |
+| Saídas antigas e a safra (the owner of a grain merchant) | `/estoque/safras/saidas-antigas` | `screens/inventory/old-exits.md` |
+| Resíduo da limpeza | `/estoque/residuo-da-limpeza` | `screens/inventory/residue-settings.md` |
+| Movimento do resíduo (the report below that form) | `/estoque/residuo-da-limpeza` | `screens/inventory/residue-report.md` |
+| Dívidas de grão: what changes when quirera is owed ("Doação", "Cobrar") | `/estoque/dividas-de-grao` | `screens/inventory/residue-debt-money.md` |
 
 The scale (backlog #6, #7, #8), grain merchants only:
 
@@ -51,6 +56,8 @@ The scale (backlog #6, #7, #8), grain merchants only:
 |---|---|---|
 | Tickets | `/balanca/tickets` | `screens/weighing/tickets.md` |
 | Um ticket (com o relançamento, o desfazer e a remoção) | `/balanca/tickets/{id}` | `screens/weighing/ticket.md` |
+| Desfazer uma entrada já usada | `/balanca/tickets/{id}/desfazer` | `screens/weighing/undo-used-entry.md` |
+| Cargas recusadas pelo estoque | `/balanca/tickets/recusados` | `screens/weighing/refused-loads.md` |
 | "Não lançar" (dialogs, the mark, the waiting ticket, the filter) | `/balanca/tickets`, `/balanca/tickets/{id}` | `screens/weighing/ticket-do-not-post.md` |
 | Corrigir ticket | `/balanca/tickets/{id}/corrigir` | `screens/weighing/ticket-correction.md` |
 | Marcar ou desmarcar pesagem avulsa (a dialog opened from the list and the detail) | none | `screens/weighing/third-party-dialog.md` |
@@ -60,9 +67,10 @@ The scale (backlog #6, #7, #8), grain merchants only:
 | Descontos da balança | `/balanca/codigos/descontos` | `screens/weighing/discount-aliases.md` |
 | Balança: para revisar (the queue of tickets deleted or changed at the scale, with the decisions) | `/balanca/revisao` (`?aba=exclusoes\|alteracoes`, `balanca`, `mostrar=revisar\|sem-motivo`, `busca`, `pagina`) | `screens/weighing/scale-review.md` |
 | Motivo da exclusão (a dialog and a group of fields; no route) | none | `screens/weighing/scale-removal-reason.md` |
-| Aviso da balança (two banners in the shell and the counter of "Para revisar"; no route) | none | `screens/weighing/scale-review-banner.md` |
+| Avisos da balança e dos tickets (four notices in the bell of the header and the counter of "Para revisar"; no route) | none | `screens/weighing/scale-review-banner.md` |
 | O que a balança fez com o ticket (the scale block, the redo link, the history, "Transporte"; the marks and the filter "Na balança" of the list) | `/balanca/tickets/{id}`, `/balanca/tickets` (`balanca_status`) | `screens/weighing/ticket-scale-status.md` |
-| Estorno automático (a section of the scale's page; no route of its own) | `/balanca/balancas/{id}` | `screens/weighing/scale-auto-reversal.md` |
+| Tickets em andamento (a block at the top of the tickets list; no route) | none | `screens/weighing/tickets-in-progress.md` |
+| Estorno automático (removed, user 2026-12-29) | none | `screens/weighing/scale-auto-reversal.md` |
 | Balanças | `/balanca/balancas` | `screens/weighing/scales.md` |
 | Cadastrar ou editar balança | `/balanca/balancas/nova`, `/balanca/balancas/{id}` | `screens/weighing/scale-form.md` |
 | Baixar o programa da balança (a dialog opened from the scales list; no route) | none | `screens/weighing/scale-program-download.md` |
@@ -83,12 +91,15 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Totais dos contratos (block of the list: sale, purchase, and situation per safra and product; farm: sale only; #70 slice 1) | `/comercial/contratos` | `screens/finance/contracts-totals.md` |
 | Card "Contratos: compra e venda" on the Dashboard (what is still to deliver and receive per safra and product; #70 slice 2) | `/` | `screens/finance/contracts-totals-home-card.md` |
 | Vias assinadas do contrato (section of the contract, mark and filter of the list, "Dashboard" page with the counter, menu entry Dashboard in group Geral; #68 slice 6) | `/comercial/contratos/{id}`, `/comercial/contratos?assinado=nao`, `/` | `screens/finance/contract-signed-copies.md` |
+| Adiantamentos do contrato (block of the contract with "Registrar adiantamento" and "Estornar", mark of the list, hint of the lançamentos; slice 3 built, registering switched off) | `/comercial/contratos/{id}`, `/comercial/contratos`, `/financeiro/lancamentos` | `screens/finance/contract-advances.md` |
 | Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |
 | Compras de grão (the first tab of Compras, with the tab "Pedidos de compra") | `/comercial/compras` | `screens/finance/purchases.md` |
 | Registrar compra (also a fixação of a purchase contract) | `/comercial/compras/nova` | `screens/finance/purchase-form.md` |
 | Uma compra (with "Definir preço") | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
+| Prazo padrão da compra e da venda sem contrato (the field "Vencimento" of the purchase form and of the two price dialogs, the split page, and the section "Prazos de pagamento"; FIN-02) | the routes of those screens | `screens/finance/default-term.md` |
 | Vendas | `/comercial/vendas` | `screens/finance/sales.md` |
 | Uma venda (with "Definir comprador e preço" and "Cancelar venda") | `/comercial/vendas/{id}` | `screens/finance/sale.md` |
+| Retiradas da companhia (the second tab of Vendas: company grain that left without a sale, its reason and its cost; #156 slice 2) | `/comercial/vendas/retiradas` | `screens/finance/company-withdrawals.md` |
 | Dividir a venda entre contratos (the split editor; and "Dividir ticket", a dialog opened from a sale contract; #121) | `/comercial/vendas/{id}/dividir` (`?contrato=&voltar=contrato` from a contract) | `screens/finance/sale-split.md` |
 | Retiradas | `/comercial/retiradas` | `screens/finance/withdrawals.md` |
 | Uma retirada (with "Definir taxa" and "Não cobrar") | `/comercial/retiradas/{id}` | `screens/finance/withdrawal.md` |
@@ -103,8 +114,8 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Gerar medição (choose, preview, confirm) | `/comercial/contratos/servico/{id}/medicoes/nova` | `screens/finance/service-statement-form.md` |
 | Uma medição (and its estorno) | `/comercial/contratos/servico/{id}/medicoes/{medicao}` | `screens/finance/service-statement.md` |
 | Contratos de serviço: every error text, the provisional register, the API additions the screens need | none | `screens/finance/service-contract-messages.md` |
-| Retiradas de sócios sem taxa (the Settings switch, the sócio badges, the filter and the worklist "Sócios com taxa", the withdrawal's block and fee note; #123) | `/financeiro/configuracoes#socios`, `/comercial/retiradas` | `screens/finance/shareholder-withdrawal-exemption.md` |
-| Isenção da taxa de retirada por sacas medidas (the balance block and the shortfall charges on a service contract, approve and dismiss, the unlink warning, the withdrawal's waived and charged sacas; #84 W1) | `/comercial/contratos/servico/{id}#isencao`, `#cobrancas` | `screens/finance/service-contract-waiver.md` |
+| Retiradas de sócios sem taxa (the sentence in Settings, the sócio badges, the filter and the worklist "Sócios com taxa", the withdrawal's block and fee note; #123) | `/financeiro/configuracoes#socios`, `/comercial/retiradas` | `screens/finance/shareholder-withdrawal-exemption.md` |
+| Isenção da taxa de secagem e limpeza por sacas medidas (the balance block and the shortfall charges on a service contract, approve and dismiss, the unlink warning, the withdrawal's waived and charged sacas; #84 W1) | `/comercial/contratos/servico/{id}#isencao`, `#cobrancas` | `screens/finance/service-contract-waiver.md` |
 
 Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 
@@ -114,11 +125,12 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Uma conta (parcelas e baixas) | `/financeiro/{tipo}/{id}` | `screens/finance/title.md` |
 | Registrar ou editar conta | `/financeiro/{tipo}/nova`, `/financeiro/{tipo}/{id}/editar` | `screens/finance/title-form.md` |
 | Dar baixa e estornar a baixa (dialogs opened from the lists and the conta) | none | `screens/finance/settlement-dialog.md` |
-| Editar a baixa (dialog opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
+| Estornar e lançar de novo (dialogs opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
 | Anexar pelo assistente (the page of the assistant's link: contas, baixas, via assinada) | `/anexar` | `screens/finance/assistant-attach.md` |
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
 | Não cobrar uma conta (dialog with preview, "Não cobrado" section, selo, filter, estorno with reason; #140 N1) | none (changes the conta's page and the lists) | `screens/finance/not-charged-dialog.md` |
 | Não cobrar entre companhias (dialog with both sides, estorno in both; #140 N2) | none (changes the conta's page and the lists of an inter-company conta) | `screens/finance/not-charged-pair.md` |
+| Baixar o acerto nas duas companhias (dialog, estorno in both, list of differing balances; SOC-22) | none (changes the conta's page and "Contas entre companhias") | `screens/finance/settle-both-sides.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária, caixa ou cartão | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
 | Contas removidas (lista e restaurar) | `/financeiro/contas/removidas` | `screens/finance/removed-accounts.md` |
@@ -130,6 +142,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Pagar com a conta de outra companhia (picker, aviso, rótulos, estorno nos dois lados, permissão; #78) | none (changes the settlement dialog, the conta, the lists and the extrato) | `screens/finance/intercompany-payment.md` |
 | Pagar com o cartão de crédito de outra companhia, reembolsar e estornar (#146) | none (changes the settlement dialog, the conta, the card's bill and the extrato) | `screens/finance/intercompany-card.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
+| Previsão do caixa (FIN-S4) | `/financeiro/previsao` | `screens/finance/cash-forecast.md` |
 | Fechamento: lista dos meses (#129) | `/financeiro/fechamento` | `screens/finance/period-close-months.md` |
 | Fechamento de um mês (contas, trava, histórico) | `/financeiro/fechamento/{aaaa-mm}` | `screens/finance/period-close-month.md` |
 | Conciliação de uma conta num mês (extrato OFX, listas, fechar) | `/financeiro/fechamento/{aaaa-mm}/{conta_id}` | `screens/finance/reconciliation.md` |
@@ -166,7 +179,7 @@ Fiscal (backlog #11 to #13), both company kinds. The group is Fiscal, and the pr
 | Dados fiscais dos produtos (the products joined with their fiscal data, and the dialog to edit) | `/fiscal/produtos` | `screens/fiscal/product-taxes.md` |
 | Perfil fiscal (dados do emitente, certificado e ambiente) | `/fiscal/perfil` | `screens/fiscal/profile.md` |
 | Enviar certificado digital (a dialog opened from the profile and by `?certificado=enviar`) | none | `screens/fiscal/certificate-dialog.md` |
-| Aviso de certificado a vencer (a banner in the shell) | none | `screens/fiscal/certificate-expiry-notice.md` |
+| Aviso de certificado a vencer (a notice in the bell of the header) | none | `screens/fiscal/certificate-expiry-notice.md` |
 
 The company purge and the data export (backlog #14 and #22). The pages about companies that are gone use the Bare layout (3.7); the banner is in the shell (3.4). Their routes are the API as built (`party_company_request_purge`, `party_company_cancel_purge`, `party_company_request_purge_removed`, `party_company_cancel_purge_removed`, `auth_login_code_confirm_company_purge`, `data_export_company_export_list`, `data_export_company_export_download`); they are in `openapi.json` now:
 
@@ -183,9 +196,10 @@ Batch 1 (backlog #26 to #29): taxes withheld from grain purchases, a broker on c
 | Screen | Route | Spec |
 |---|---|---|
 | Impostos retidos (the withheld amounts of a period, with the totals per tax) | `/financeiro/impostos-retidos` | `screens/finance/withholdings.md` |
+| Compras à espera de nota (block of Impostos retidos, notices on the guide's conta and on the purchase; #155, F3) | `/financeiro/impostos-retidos`, `/financeiro/contas-a-pagar/{id}`, `/comercial/compras/{id}` | `screens/finance/missing-notes.md` |
 | Impostos cadastrados (the registry of withheld taxes) | `/financeiro/impostos-retidos/impostos` | `screens/finance/withholding-taxes.md` |
 | Cadastrar ou editar imposto retido | `/financeiro/impostos-retidos/impostos/novo`, `/financeiro/impostos-retidos/impostos/{id}` | `screens/finance/withholding-tax-form.md` |
-| Mudar os impostos retidos de uma compra | `/comercial/compras/{id}/impostos` | `screens/finance/purchase-withholding-form.md` |
+| Nota do produtor e impostos de uma compra | `/comercial/compras/{id}/impostos` | `screens/finance/purchase-withholding-form.md` |
 | Impostos retidos de um parceiro (how each tax is withheld from a producer) | `/parceiros/{id}/impostos-retidos` | `screens/party/producer-withholdings.md` |
 | Comissões (the brokers' commissions, with the totals) | `/financeiro/comissoes` | `screens/finance/commissions.md` |
 | Definir a data de pagamento ao corretor (a dialog opened from a contract and from the commissions) | none | `screens/finance/broker-due-date-dialog.md` |
@@ -230,14 +244,17 @@ Employees, the time clock, and employee pay (backlog #34, #36, #37), both compan
 | Funcionários | `/funcionarios` | `screens/staff/employees.md` |
 | Um funcionário | `/funcionarios/{id}` | `screens/staff/employee.md` |
 | Cadastrar (in steps) ou editar funcionário | `/funcionarios/novo`, `/funcionarios/{id}/editar` | `screens/staff/employee-form.md` |
+| Convidar para bater o ponto; Liberar o ponto (a section and two dialogs of the employee's page) | none | `screens/staff/time-clock-invite.md` |
 | Dar acesso (a dialog opened from the list and the page) | none | `screens/staff/employee-access-dialog.md` |
 | Desligar (a dialog that says when the access ends) | none | `screens/staff/employee-terminate-dialog.md` |
+| Horário previsto; Registrar ausência (two dialogs) | none | `screens/staff/expected-hours-dialogs.md` |
 | Ponto (the day of everyone) | `/ponto` | `screens/staff/time-clock-day.md` |
 | Ponto de um funcionário (the month, with the cycle print, sign, close) | `/funcionarios/{id}/ponto` | `screens/staff/employee-time-sheet.md` |
 | Marcações de um dia e ajustes (a sheet and three dialogs) | none | `screens/staff/punch-adjustments.md` |
 | Fechar e reabrir o mês (dialogs) | none | `screens/staff/time-sheet-closing-dialogs.md` |
 | Folha de ponto (the A4 page to print, 6.23) | `/funcionarios/{id}/ponto/{yyyy-MM}/folha` | `screens/staff/time-sheet-print.md` |
 | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` | `screens/finance/employee-payments.md` |
+| Salários do mês | `/financeiro/pagamentos-a-funcionarios/salarios` | `screens/finance/month-salaries.md` |
 | Resumo dos pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios/resumo` | `screens/finance/employee-payments-summary.md` |
 | Registrar (in steps) pagamento a funcionário | `/financeiro/pagamentos-a-funcionarios/novo` | `screens/finance/employee-payment-form.md` |
 | Um pagamento a funcionário (with the cancel) | `/financeiro/pagamentos-a-funcionarios/{id}` | `screens/finance/employee-payment.md` |
@@ -281,6 +298,7 @@ Farming (backlog #39), **farms only**. The routes and bodies are the modules' do
 | Talhões | `/lavoura/talhoes` | `screens/farming/fields.md` |
 | Cadastrar ou editar talhão (with the talhão's plantios) | `/lavoura/talhoes/novo`, `/lavoura/talhoes/{id}` | `screens/farming/field-form.md` |
 | Propriedades (with the dialog to create and rename) | `/lavoura/propriedades` | `screens/farming/properties.md` |
+| Máquinas (with the dialog to create and edit) | `/lavoura/maquinas` | `screens/farming/machines.md` |
 | Adicionar, editar e remover plantio (dialogs opened from the talhão, the comparison, and the plantio) | none | `screens/farming/planting-dialog.md` |
 | Um plantio (costs, applications with their dates, expenses, colheitas) | `/lavoura/plantios/{id}` | `screens/farming/planting.md` |
 | Aplicações | `/lavoura/aplicacoes` | `screens/farming/applications.md` |
@@ -316,7 +334,7 @@ The admin parameters: `busca`, `tipo` (`farm`, `grain_merchant`), `situacao` (`a
 
 Not specified yet: the platform admin's slices 2 to 4 (support requests, account recovery, and the document dispute). Fiscal Pending items (the exact fields of a rule's taxes, the note of a sale a fixar, CC-e, inutilização, contingency) are not designed.
 
-**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo` (with `mes-passado`, Q115), `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock, audit, and weighing parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, `balanca`, `sentido`, `situacao`, `avulsa`, `corrigido`, `parceiro`, `papel`, `participante`, `produto_balanca`, `vinculado`, and so on) are in each list's spec; a yes-or-no filter keeps the API's `true` or `false`. In the stock lists one control can mean three things, so the URL keeps the screen's words and the call sends the API's booleans: `dono=companhia` is `company_stock=true`, `safra=sem-safra` is `without_harvest=true`, and `zerados=true` is `include_zero=true` (balances only). The finance parameters (each list's spec has its own table; the finance lists send `from` and `to` as dates, 6.2): `conta` (an account's id), `contrato`, `produtor`, `comprador`, `fornecedor`, `transportadora`, `parceiro`, `categoria` (in finance, a category's id), `produto`, `safra`, `situacao`, `tipo` (a contract's kind, `purchase` or `sale`; a category's, `expense` or `income`), `pagamento` (a modality: `term`, `on_fixation`, `on_delivery`), `sentido` (`in` or `out`), `origem` and `origem_id` (where a conta came from), `ticket` (a ticket's id), and `periodo`, `de`, `ate` with the due-date presets of 6.2. Batch 1 adds: `imposto` (a withheld tax's id, `withholdings.md`), `corretor` (a broker's partner id, in the commissions and the contracts), `corretagem` (a brokerage's id, a chip in the commissions), `ativo` (`true` or `false`, in the registry of taxes), `numero` (a contract's whole number, in the contracts list), and `etapa` (6.20); `contrato` also filters the commissions, and `tipo` (an API value of a partner type, `broker`) is read by the partner form to check that type when it opens.
+**URLs:** paths and query parameter names are in pt-BR; values that come from the API are kept as the API sends them. Parameters used so far: `busca`, `tipo`, `pagina`, `por_pagina` (lists; `tipo` means the filter named "Tipo" on that screen), `periodo` (with `mes-passado`, Q115), `de`, `ate` (6.2), `retorno` (the relative path to return to after signing in; any value that is not a relative path starting with a single `/` is ignored), `motivo` (`sessao` after a 401, `conta-removida` after the person removed their account). The stock, audit, and weighing parameters (`produto`, `dono`, `safra`, `categoria`, `cultura`, `entidade`, `registro`, `requisicao`, `quem`, `balanca`, `sentido`, `situacao`, `avulsa`, `corrigido`, `parceiro`, `papel`, `participante`, `produto_balanca`, `vinculado`, and so on) are in each list's spec; a yes-or-no filter keeps the API's `true` or `false`. In the stock lists one control can mean three things, so the URL keeps the screen's words and the call sends the API's booleans: `dono=companhia` is `company_stock=true`, `safra=sem-safra` is `without_harvest=true`, and `zerados=true` is `include_zero=true` (balances only). The finance parameters (each list's spec has its own table; the finance lists send `from` and `to` as dates, 6.2): `conta` (an account's id), `contrato`, `produtor`, `comprador`, `fornecedor`, `transportadora`, `parceiro`, `categoria` (in finance, a category's id), `produto`, `safra`, `situacao`, `tipo` (a contract's kind, `purchase` or `sale`; a category's, `expense` or `income`), `pagamento` (a modality: `term`, `on_fixation`, `on_delivery`), `sentido` (`in` or `out`), `origem` and `origem_id` (where a conta came from), `ticket` (a ticket's id), and `periodo`, `de`, `ate` with the due-date presets of 6.2. Batch 1 adds: `imposto` (a withheld tax's id, `withholdings.md`), `nota_guias`, `nota_mes`, `nota_guia` (the block of `missing-notes.md`), `nota` (`sim`, on a purchase's taxes page: its note arrived late, `missing-notes.md`), `corretor` (a broker's partner id, in the commissions and the contracts), `corretagem` (a brokerage's id, a chip in the commissions), `ativo` (`true` or `false`, in the registry of taxes), `numero` (a contract's whole number, in the contracts list), and `etapa` (6.20); `contrato` also filters the commissions, and `tipo` (an API value of a partner type, `broker`) is read by the partner form to check that type when it opens.
 
 The fiscal parameters (each list's spec has its own table): `operacao=none` on `/fiscal/notas` (the notes "Sem operação"), `lote` and `arquivo` on `/parceiros/novo` (the import batch and file whose partner draft pre-fills the form; ids only, never a document in the URL), `sentido` (`issued` or `received`), `especie` (`nfe`, `cte`, `other`), `situacao` (`processing`, `authorized`, `rejected`, `denied`, `canceled`), `documento` (a CPF or CNPJ without punctuation), `operacao` and `operacao_id` (the operation a note belongs to; in the tax rules, `operacao` is the operation of the rule), `perfil` (a tax profile's id) and `destino` (`in_state` or `out_of_state`) in the rules, `origem` (`derived` or `set`) and `perfil` in the partners' profiles, `fiscal` (`true` or `false`) in the products' fiscal data, `retorno` also in the attach form, and `certificado=enviar` on `/fiscal/perfil` (opens the certificate dialog). The purge pages use `pedido` (the id of the purge request awaiting its code) on `/companhia/apagar`.
 

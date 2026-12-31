@@ -1,5 +1,6 @@
 pub mod get;
 pub mod list;
+pub mod received_tickets;
 pub mod update;
 
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ fn alias_json(alias: &DiscountAlias) -> Value {
         "external_id": alias.external_id(),
         "name": alias.name(),
         "moisture": alias.moisture(),
+        "impurity": alias.impurity(),
         "created_at": alias.created_at(),
     })
 }

@@ -163,25 +163,27 @@ async fn s1b_register_reverse_and_the_live_shared_owner_through_the_real_party_a
         before
     );
     // c's owner cannot reverse (a use of the offered account) ...
-    let (status, body) = send(
-        api,
-        "DELETE",
-        &format!("/intercompany-payments/{payment}"),
-        &w.ana.token,
-        &w.c,
-    )
-    .await;
+    let (status, _, body) = api
+        .call(
+            "DELETE",
+            &format!("/intercompany-payments/{payment}"),
+            Some(&w.ana.token),
+            Some(&w.c),
+            Some(json!({ "reason": "Lançada em duplicidade." })),
+        )
+        .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(error_of(&body).0, "account_not_offered");
     // ... a's owner can, with no shared owner left (AC-30): everything goes together
-    let (status, body) = send(
-        api,
-        "DELETE",
-        &format!("/intercompany-payments/{payment}"),
-        &w.dora.token,
-        &w.a,
-    )
-    .await;
+    let (status, _, body) = api
+        .call(
+            "DELETE",
+            &format!("/intercompany-payments/{payment}"),
+            Some(&w.dora.token),
+            Some(&w.a),
+            Some(json!({ "reason": "Lançada em duplicidade." })),
+        )
+        .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(
         count(

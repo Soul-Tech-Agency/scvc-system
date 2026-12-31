@@ -7,7 +7,9 @@ use crate::application::ports::finance_directory::{FinanceDirectory, PlantingExp
 use crate::application::repositories::traits::harvest_record_repository::HarvestRecordRepository;
 use crate::application::usecases::application::{ApplicationDeps, ApplicationDetails};
 use crate::application::usecases::figures::{Figures, checked};
-use crate::application::usecases::{Lookups, PlantingDetails, planting_details};
+use crate::application::usecases::{
+    Lookups, PlantingDetails, planting_details, readable_expenses, sees_payroll,
+};
 
 pub struct PlantingCostsRequest {
     pub id: Uuid,
@@ -20,6 +22,8 @@ pub struct PlantingCosts {
     pub expenses: Vec<PlantingExpense>,
     pub applications_total: i64,
     pub expenses_total: i64,
+    pub interest_total: i64,
+    pub payroll_hidden: bool,
     pub figures: Figures,
 }
 
@@ -68,10 +72,12 @@ impl PlantingCostsUseCase {
             .posted(company_id, &[planting.id()])
             .await?;
         let applications = self.deps.details(company_id, applications).await?;
-        let mut expenses = self
-            .finance
-            .planting_expenses(company_id, &[planting.id()])
-            .await?;
+        let mut expenses = readable_expenses(
+            actor,
+            self.finance
+                .planting_expenses(company_id, &[planting.id()])
+                .await?,
+        );
         expenses.sort_by_key(|expense| (expense.date, expense.id));
         let harvested = self
             .harvest_records
@@ -99,6 +105,11 @@ impl PlantingCostsUseCase {
                 .iter()
                 .try_fold(0_i64, |total, expense| total.checked_add(expense.amount)),
         )?;
+        let interest_total = checked(
+            expenses
+                .iter()
+                .try_fold(0_i64, |total, expense| total.checked_add(expense.interest)),
+        )?;
         let total = checked(applications_total.checked_add(expenses_total))?;
 
         Ok(PlantingCostsResponse {
@@ -108,6 +119,8 @@ impl PlantingCostsUseCase {
                 expenses,
                 applications_total,
                 expenses_total,
+                interest_total,
+                payroll_hidden: !sees_payroll(actor),
                 figures: Figures::new(planted_area_m2, total, harvested)?,
             },
         })
@@ -140,6 +153,7 @@ mod tests {
                 properties: world.store.clone(),
                 fields: world.store.clone(),
                 plantings: world.store.clone(),
+                machines: world.store.clone(),
                 applications: world.store.clone(),
                 harvests: world.harvests.clone(),
                 products: Arc::new(FakeProductCatalog::default()),
@@ -182,6 +196,7 @@ mod tests {
             applied_area_m2: None,
             area_per_pump_m2: None,
             operation: None,
+            machine: None,
             notes: None,
             items: &[NewItem {
                 product_id,
@@ -278,6 +293,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn payroll_is_out_of_the_expenses_and_the_totals_of_who_cannot_read_it() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", ALQUEIRE);
+        let planting = world.planting(&field, &world.soybean());
+        world.finance.add(world.company_id, planting.id(), 1_000);
+        world
+            .finance
+            .add_payroll(world.company_id, planting.id(), 90_000, 400);
+
+        let reader = world.member(&["field_cost:read", "payroll:read"]);
+        let through_the_assistant =
+            |actor: &Actor| actor.clone().with_assistant_connection(Uuid::now_v7());
+
+        for (actor, total, interest, listed, hidden) in [
+            (world.member(&["field_cost:read"]), 1_000, 0, 1, true),
+            (through_the_assistant(&reader), 1_000, 0, 1, true),
+            (through_the_assistant(&world.owner()), 1_000, 0, 1, true),
+            (reader, 91_000, 400, 2, false),
+            (world.owner(), 91_000, 400, 2, false),
+        ] {
+            let costs = usecase(&world)
+                .handle(&actor, PlantingCostsRequest { id: planting.id() })
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(costs.expenses.len(), listed);
+            assert_eq!(costs.expenses_total, total);
+            assert_eq!(costs.interest_total, interest);
+            assert_eq!(costs.figures.total, total);
+            assert_eq!(costs.payroll_hidden, hidden);
+        }
+    }
+
+    #[tokio::test]
+    async fn interest_is_summed_apart_and_never_enters_the_cost() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", ALQUEIRE);
+        let planting = world.planting(&field, &world.soybean());
+        world.harvest_record(&planting, 6_000_000, 6_000_000);
+        world
+            .finance
+            .add_with_interest(world.company_id, planting.id(), 950_000, 12_000);
+        world
+            .finance
+            .add_with_interest(world.company_id, planting.id(), 50_000, 3_000);
+        world
+            .finance
+            .add_with_interest(Uuid::now_v7(), planting.id(), 70_000, 9_000);
+
+        let costs = usecase(&world)
+            .handle(
+                &world.member(&["field_cost:read"]),
+                PlantingCostsRequest { id: planting.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(costs.expenses_total, 1_000_000);
+        assert_eq!(costs.interest_total, 15_000);
+        assert_eq!(costs.figures.total, 1_000_000);
+        assert_eq!(costs.figures.cost_per_sack, Some(10_000));
+        assert_eq!(
+            costs.figures.cost_per_area.alqueire_paulista,
+            Some(1_000_000)
+        );
+    }
+
+    #[tokio::test]
     async fn a_total_that_does_not_fit_is_refused() {
         async fn overflow(world: &World, planting: &Planting) {
             let result = usecase(world)
@@ -307,6 +392,16 @@ mod tests {
         let planting = world.planting(&field, &world.soybean());
         world.finance.add(world.company_id, planting.id(), i64::MAX);
         world.finance.add(world.company_id, planting.id(), i64::MAX);
+        overflow(&world, &planting).await;
+
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 100 * ALQUEIRE);
+        let planting = world.planting(&field, &world.soybean());
+        for _ in 0..2 {
+            world
+                .finance
+                .add_with_interest(world.company_id, planting.id(), 1, i64::MAX);
+        }
         overflow(&world, &planting).await;
     }
 

@@ -155,7 +155,7 @@ mod tests {
         let other = payable(TitleOrigin::EmployeePayment(Uuid::now_v7()), 300);
         title.settle(1, 300).unwrap();
         let mut removed = settlement(&title, 50, "2026-11-20");
-        removed.remove();
+        removed.remove("Lançada em duplicidade.");
         let changes = Changes {
             settlements: vec![
                 Stored::New(settlement(&title, 100, "2026-11-05")),
@@ -357,6 +357,7 @@ mod flow_tests {
                 &kit.owner(),
                 RemoveSettlementRequest {
                     id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
                 },
             )
             .await

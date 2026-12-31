@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import {
+  NEGATIVE_COUNT_PARAMS,
   stockBalanceListQueryOptions,
   type StockBalance,
   type StockBalanceListParams,
@@ -13,12 +14,6 @@ export const OWNER_BALANCES_PAGE_SIZE = 100;
 export function useStockBalances(params: StockBalanceListParams) {
   return useQuery({ ...stockBalanceListQueryOptions(params), placeholderData: keepPreviousData });
 }
-
-export const NEGATIVE_COUNT_PARAMS: StockBalanceListParams = {
-  negative: true,
-  exclude_closed_harvests: true,
-  per_page: 1,
-};
 
 export function useNegativeBalanceCount() {
   return useQuery({

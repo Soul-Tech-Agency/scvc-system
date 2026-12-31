@@ -31,6 +31,10 @@ const METRICS: Readonly<Record<string, MetricInfo>> = {
   "finance.receivable_overdue": { name: "Vencidos a receber", group: "money", params: [] },
   "finance.payable_overdue": { name: "Vencidos a pagar", group: "money", params: [] },
   "finance.cards_owed": { name: "Total devido nos cartões", group: "money", params: [] },
+  "finance.interest_paid": { name: "Juros e multas pagos no mês", group: "money", params: [] },
+  "finance.interest_received": { name: "Juros e multas recebidos no mês", group: "money", params: [] },
+  "finance.discount_obtained": { name: "Descontos obtidos no mês", group: "money", params: [] },
+  "finance.discount_given": { name: "Descontos dados no mês", group: "money", params: [] },
   "inventory.stock": {
     name: "Estoque",
     group: "stock",
