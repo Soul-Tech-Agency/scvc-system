@@ -33,6 +33,7 @@ import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useWaitWindow, type WaitWindow } from "@/lib/wait-window";
 
+import { useHasCompanyWithdrawal } from "../api/company-withdrawals";
 import { saleKeys } from "../api/keys";
 import { saleQueryOptions, type Sale, type SaleItem } from "../api/sales";
 import {
@@ -49,6 +50,7 @@ import {
   ticketText,
   type FixationReceivable,
 } from "../lib/commercial";
+import { COMPANY_WITHDRAWAL_TEXTS } from "../lib/company-withdrawals";
 import { TO_BE_FIXED_LABEL, contractTitle } from "../lib/contracts";
 import { BY_VALUE_TEXTS, contractTermsText } from "../lib/contracts-by-value";
 import { DELIVERY_COMMISSION_LABEL, DeliveryCommissionValue } from "./contract-brokerage-section";
@@ -58,6 +60,7 @@ import {
   GRAIN_DEBT_HISTORY_PATH,
   contractPath,
   historyPath,
+  movementCompanyWithdrawalPath,
   movementPath,
   saleSplitPath,
   ticketPath,
@@ -137,6 +140,10 @@ export const SALE_TEXTS = {
     "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda.",
   fixPendingAsk:
     "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), peça para cancelar a venda: ela não gera cobrança e o estoque não muda.",
+  fixPendingExit:
+    "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), cancele a venda e diga o motivo.",
+  fixPendingExitAsk:
+    "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), peça para cancelar a venda, com o motivo.",
   fixTicket:
     "Esta venda veio de um ticket. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
   fixTransfer:
@@ -395,9 +402,19 @@ function SaleStatus({
       </StatusBlock>
     );
   }
+  return <CanceledStatus sale={sale} headingRef={headingRef} />;
+}
+
+function CanceledStatus({ sale, headingRef }: { sale: Sale; headingRef: RefObject<HTMLHeadingElement | null> }) {
+  const withdrawn = useHasCompanyWithdrawal(sale.movement_id, { enabled: sale.movement_kind === "exit" });
   return (
     <StatusBlock variant="default" icon={Ban} title={commercialStatusLabel("canceled", "sale")} headingRef={headingRef}>
       <p>{SALE_TEXTS.canceledText}</p>
+      {withdrawn ? (
+        <StatusLinks
+          links={[{ href: movementCompanyWithdrawalPath(sale.movement_id), label: COMPANY_WITHDRAWAL_TEXTS.seeOne }]}
+        />
+      ) : null}
     </StatusBlock>
   );
 }
@@ -624,9 +641,13 @@ function FixSection({
   const origin = saleOrigin(sale);
   let body: ReactNode;
   if (sale.status === "pending") {
+    const [text, askText] =
+      sale.movement_kind === "exit"
+        ? [SALE_TEXTS.fixPendingExit, SALE_TEXTS.fixPendingExitAsk]
+        : [SALE_TEXTS.fixPending, SALE_TEXTS.fixPendingAsk];
     body = (
       <>
-        <p className="max-w-prose text-sm">{canUpdate ? SALE_TEXTS.fixPending : SALE_TEXTS.fixPendingAsk}</p>
+        <p className="max-w-prose text-sm">{canUpdate ? text : askText}</p>
         {canUpdate ? (
           <div className="flex flex-wrap gap-3">
             <Button type="button" variant="outline" onClick={onDefine} className="max-sm:w-full">

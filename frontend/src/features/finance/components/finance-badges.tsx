@@ -38,6 +38,7 @@ import {
   TO_BE_FIXED_LABEL,
   kindOfContract,
 } from "../lib/contracts";
+import { COMPANY_WITHDRAWAL_STATUS_TEXTS } from "../lib/company-withdrawals";
 import { byEncontro } from "../lib/encontro-texts";
 import { ALLOCATION_STATUS_TEXTS, type AllocationStatus } from "../lib/sale-split";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
@@ -359,6 +360,18 @@ export function CommercialStatusBadge({
 export function WithdrawalStatusBadge({ status }: { status: string }) {
   const isFarm = useActiveCompany()?.company.kind === "farm";
   return isFarm ? <InputPurchaseStatusBadge status={status} /> : <CommercialStatusBadge status={status} record="withdrawal" />;
+}
+
+export function CompanyWithdrawalStatusBadge({ status }: { status: string }) {
+  if (status === "answered") return null;
+  if (status === "waiting") {
+    return <StatusBadge variant="warning" icon={TriangleAlert} label={COMPANY_WITHDRAWAL_STATUS_TEXTS.waiting} />;
+  }
+  if (status === "sold") {
+    return <StatusBadge variant="outline" icon={BadgeDollarSign} label={COMPANY_WITHDRAWAL_STATUS_TEXTS.sold} />;
+  }
+  if (status === "undone") return <RevertedBadge />;
+  return <StatusBadge variant="outline" icon={CircleDashed} label={status} />;
 }
 
 export function ShareholderBadge({ withdrawal }: { withdrawal: Pick<Withdrawal, "fee_exemption" | "charge"> }) {

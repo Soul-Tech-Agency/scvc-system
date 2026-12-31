@@ -65,8 +65,11 @@ pub async fn find_exit_tickets(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<(Uuid, String, bool, bool)> = sqlx::query_as(
-        "SELECT t.id, t.scale_code, s.harvest_id IS NOT NULL, s.stock_status = 'posted'
+    let rows: Vec<(Uuid, String, bool, bool, bool)> = sqlx::query_as(
+        "SELECT t.id, t.scale_code, s.harvest_id IS NOT NULL,
+                EXISTS (SELECT 1 FROM weighing.ticket_scale_changes c
+                        WHERE c.ticket_id = t.id AND c.status = 'applied'),
+                s.stock_status = 'posted'
          FROM weighing.tickets t
          JOIN weighing.ticket_stock s ON s.ticket_id = t.id
          WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL",
@@ -78,10 +81,11 @@ pub async fn find_exit_tickets(
     Ok(rows
         .into_iter()
         .map(
-            |(id, scale_code, harvest_chosen, posted)| ExitTicketSummary {
+            |(id, scale_code, harvest_chosen, redone_by_scale, posted)| ExitTicketSummary {
                 id,
                 scale_code,
                 harvest_chosen,
+                redone_by_scale,
                 posted,
             },
         )

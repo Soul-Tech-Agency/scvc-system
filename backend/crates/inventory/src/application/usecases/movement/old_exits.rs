@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -97,7 +97,7 @@ impl ListOldExitsUseCase {
             .tickets
             .exit_tickets(company_id, &ticket_ids)
             .await?;
-        tickets.retain(|_, ticket| !ticket.harvest_chosen);
+        tickets.retain(|_, ticket| !ticket.harvest_chosen || ticket.redone_by_scale);
         exits.retain(|exit| tickets.contains_key(&exit.ticket_id));
         let movement_ids: Vec<Uuid> = exits.iter().map(|exit| exit.movement_id).collect();
         let contracts = self
@@ -162,12 +162,13 @@ impl ListOldExitsUseCase {
     ) -> Result<Obstacles, UseCaseError> {
         let months: BTreeSet<NaiveDate> = exits.iter().map(OldExit::month).collect();
         let months: Vec<NaiveDate> = months.into_iter().collect();
+        let those = |are: fn(&ExitTicket) -> bool| -> HashSet<Uuid> {
+            let found = tickets.iter().filter(|(_, ticket)| are(ticket));
+            found.map(|(ticket_id, _)| *ticket_id).collect()
+        };
         Ok(Obstacles {
-            working: tickets
-                .iter()
-                .filter(|(_, ticket)| ticket.stock_working)
-                .map(|(ticket_id, _)| *ticket_id)
-                .collect(),
+            working: those(|ticket| ticket.stock_working),
+            harvest_fixed: those(|ticket| ticket.harvest_chosen),
             in_contract: contracts.keys().copied().collect(),
             closed_harvests: self
                 .directories
@@ -319,11 +320,14 @@ mod tests {
         }
 
         fn stock(&self) -> OldExitStock {
-            let place = |harvest: &Harvest, day: &str, sacks: i64| Place {
-                harvest_id: Some(harvest.id()),
-                starts_on: Some(harvest.starts_on()),
-                balance: sacks * SACK,
-                days: vec![(date(day), sacks * SACK)],
+            let place = |harvest: &Harvest, day: &str, sacks: i64| {
+                let held = sacks * SACK;
+                Place::new(
+                    Some(harvest.id()),
+                    Some(harvest.starts_on()),
+                    held,
+                    &[(date(day), held)],
+                )
             };
             let held = |old: i64, current: i64| {
                 vec![
@@ -430,6 +434,27 @@ mod tests {
 
         assert_eq!(codes(&list.changes), [("48101", None), ("48120", None)]);
         assert_eq!(codes(&list.kept), [("48130", Some(KeptReason::Contract))]);
+    }
+
+    #[tokio::test]
+    async fn a_harvest_fixed_by_a_correction_at_the_scale_is_shown_and_takes_no_grain() {
+        let mut world = World::new().with_the_example();
+        world.change_ticket(1, |ticket| {
+            ticket.harvest_chosen = true;
+            ticket.redone_by_scale = true;
+        });
+        world.change_ticket(0, |ticket| ticket.redone_by_scale = true);
+
+        let list = world.list().await;
+
+        assert_eq!(codes(&list.changes), [("48101", None), ("48120", None)]);
+        assert_eq!(
+            codes(&list.kept),
+            [
+                ("48115", Some(KeptReason::HarvestFixed)),
+                ("48130", Some(KeptReason::Contract)),
+            ]
+        );
     }
 
     #[tokio::test]

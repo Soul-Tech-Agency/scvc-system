@@ -1054,6 +1054,36 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
   };
 }
 
+type CompanyWithdrawalData = components["schemas"]["CompanyWithdrawalData"];
+
+export const COMPANY_WITHDRAWAL_ID = "01960000-0000-7000-8000-0000000003c1";
+
+export function aCompanyWithdrawal(overrides: Partial<CompanyWithdrawalData> = {}): CompanyWithdrawalData {
+  return {
+    id: COMPANY_WITHDRAWAL_ID,
+    movement_id: MOVEMENT_ID,
+    ticket_id: TICKET_ID,
+    ticket_scale_code: "48213",
+    product_id: CORN_ID,
+    product_name: "Milho",
+    harvest_id: HARVEST_ID,
+    harvest_name: "Milho 2026",
+    quantity: sacks(40),
+    withdrawn_on: "2026-10-05",
+    status: "answered",
+    purpose: "donation",
+    reason: "Festa da comunidade",
+    recipient_id: PRODUCER_ID,
+    recipient_name: "Maria",
+    answered_by_name: "Ana",
+    answered_at: "2026-10-06T13:00:00Z",
+    can_become_sale: false,
+    cost: 472_000,
+    version: 3,
+    ...overrides,
+  };
+}
+
 type PlantingData = components["schemas"]["PlantingData"];
 
 export const PLANTING_ID = "01960000-0000-7000-8000-0000000007a1";

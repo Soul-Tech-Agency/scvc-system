@@ -651,6 +651,7 @@ pub fn withholdings_router(
             "/purchase-withholdings/recompute-competence",
             post(withholding::recompute_competence),
         )
+        .route("/purchase-withholdings/guides", get(withholding::guides))
         .route(
             "/purchase-withholdings/waiting-for-note",
             get(withholding::guides_waiting),
@@ -1189,6 +1190,7 @@ pub struct StatementsApiDoc;
         withholding::producer_update,
         withholding::purchase_list,
         withholding::recompute_competence,
+        withholding::guides,
         withholding::guides_waiting,
         withholding::purchases_waiting,
         commission::list,
@@ -1623,6 +1625,9 @@ pub struct StatementsApiDoc;
         withholding::RecomputeSummaryData,
         withholding::RecomputeCompetenceData,
         withholding::RecomputeCompetenceResultBody,
+        withholding::WithholdingGuideData,
+        withholding::WithholdingGuideListMeta,
+        withholding::WithholdingGuideListBody,
         withholding::GuideWaitingForNoteData,
         withholding::GuideWaitingForNoteListMeta,
         withholding::GuideWaitingForNoteListBody,

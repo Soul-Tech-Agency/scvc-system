@@ -131,7 +131,7 @@ describe("SalesPage", () => {
       "Cancelar venda",
     ]);
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Cancelar venda" }));
-    expect(await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Cancelar esta venda?" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Ações da venda de 12/03/2026 para João da Silva" }));
@@ -169,5 +169,9 @@ describe("SalesPage", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver venda"]);
     await userEvent.keyboard("{Escape}");
     expect(plain(screen.getByRole("heading", { level: 1 }))).toBe("Vendas");
+    expect(screen.getByRole("link", { name: "Retiradas da companhia" })).toHaveAttribute(
+      "href",
+      "/comercial/vendas/retiradas",
+    );
   });
 });

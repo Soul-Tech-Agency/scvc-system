@@ -69,6 +69,7 @@ impl UpdateMemberUseCase {
             None => current.permissions().clone(),
         };
         ensure_can_grant(actor, permissions.difference(current.permissions()))?;
+        actor.require_pay_to_open(Some(current.permissions()), &permissions)?;
 
         let member = company
             .change_member_access(request.id, role, permissions)?
@@ -286,6 +287,49 @@ mod tests {
             .unwrap()
             .data;
         assert_eq!(narrowed.permissions(), &permissions(&["ticket:read"]));
+    }
+
+    #[tokio::test]
+    async fn who_does_not_see_the_pay_does_not_open_it_to_herself() {
+        const HERS: &[&str] = &[
+            "member:update",
+            "settlement:read",
+            "title_without_salary:read",
+        ];
+        let (owner_id, carla_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut company = company_owned_by(owner_id);
+        let granted = HERS
+            .iter()
+            .map(|code| Permission::new(code, HERS).unwrap())
+            .collect();
+        let member_id = company
+            .add_member(carla_id, Role::Restricted, granted)
+            .unwrap()
+            .id();
+        let companies = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
+        let usecase = UpdateMemberUseCase::new(companies.clone(), HERS.into());
+        let without_the_bills =
+            || request(member_id, None, Some(&["member:update", "settlement:read"]));
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &restricted_in(&company, carla_id, HERS),
+                    without_the_bills()
+                )
+                .await,
+            Err(UseCaseError::ForbiddenBecause {
+                permission: "salary:read",
+                ..
+            })
+        ));
+        assert!(companies.actions().is_empty());
+        assert!(
+            usecase
+                .handle(&owner_of(&company, owner_id), without_the_bills())
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

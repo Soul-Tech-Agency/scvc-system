@@ -100,6 +100,21 @@ describe("WithdrawalsPage", () => {
     expect(await screen.findByText("Nenhuma retirada está sem taxa.")).toBeInTheDocument();
   });
 
+  it("points to the company's own grain only for who may see the sales", async () => {
+    serveSettingsOf(300);
+    serveWithdrawals(() => []);
+    const first = renderPage(<WithdrawalsPage />);
+    expect(await screen.findByRole("link", { name: "Ver retiradas da companhia" })).toHaveAttribute(
+      "href",
+      "/comercial/vendas/retiradas",
+    );
+    first.unmount();
+
+    renderPage(<WithdrawalsPage />, { membership: restrictedTo("withdrawal:read") });
+    expect(await screen.findByRole("heading", { name: "Nenhuma retirada neste período" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver retiradas da companhia" })).not.toBeInTheDocument();
+  });
+
   it("disables the fee and the não cobrar of a withdrawal whose conta has a baixa", async () => {
     serveSettingsOf(300);
     serveWithdrawals((query) =>

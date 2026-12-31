@@ -145,6 +145,7 @@ async fn an_answer_ends_the_wait_and_its_correction_keeps_the_old_one_in_the_his
     );
     let corrected = &kit.store.actions()[1];
     assert_typed_text_is_personal(corrected, &[WHY, "Prova da carga"]);
+    assert_eq!(corrected.read_permission.as_deref(), Some("sale:read"));
     assert_eq!(corrected.before.as_ref().unwrap()["purpose"], "donation");
     assert_eq!(corrected.after.as_ref().unwrap()["purpose"], "sample");
     assert_eq!(corrected.subject_ids, [kit.producer]);

@@ -713,15 +713,16 @@ export function HarvestRecordCreatePage() {
 }
 
 function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): UpdateHarvestRecordBody {
+  const chosen = Boolean(valid.ticket?.id);
   return {
-    ...(valid.harvested_on !== record.harvested_on ? { harvested_on: valid.harvested_on } : {}),
+    ...(chosen || valid.harvested_on !== record.harvested_on ? { harvested_on: valid.harvested_on } : {}),
     ...(valid.destination_id !== record.destination_id ? { destination_id: valid.destination_id } : {}),
-    ...(valid.ticket_code !== record.ticket_code ? { ticket_code: valid.ticket_code } : {}),
-    ...(valid.ticket?.id || (!valid.ticket && record.ticket)
+    ...(chosen || valid.ticket_code !== record.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+    ...(chosen || (!valid.ticket && record.ticket)
       ? { ticket: valid.ticket ? ticketBody(valid.ticket) : null }
       : {}),
-    ...(valid.net_grams !== record.net_grams ? { net_grams: valid.net_grams } : {}),
-    ...(valid.final_grams !== record.final_grams ? { final_grams: valid.final_grams } : {}),
+    ...(chosen || valid.net_grams !== record.net_grams ? { net_grams: valid.net_grams } : {}),
+    ...(chosen || valid.final_grams !== record.final_grams ? { final_grams: valid.final_grams } : {}),
     ...(valid.notes !== record.notes ? { notes: valid.notes } : {}),
   };
 }

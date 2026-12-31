@@ -8,6 +8,7 @@ import { FieldLabelText, FormField } from "@/components/shared/form-field";
 import { PARTNER_CREATE_HREF, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
+import { useActiveCompany } from "@/lib/account/active-company-context";
 
 import { BILL_FIELDS, type BillValues } from "../schemas/procurement-schemas";
 
@@ -23,6 +24,7 @@ export type RenderCategory = (field: {
 export function BillFields({ storeName, renderCategory }: { storeName: string; renderCategory: RenderCategory }) {
   const form = useFormContext<BillValues>();
   const hintId = useId();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const isFilled = useWatch({ control: form.control, name: BILL_FIELDS }).some((value) => value !== "");
 
   const recheck = () => {
@@ -40,7 +42,8 @@ export function BillFields({ storeName, renderCategory }: { storeName: string; r
         <FieldLabelText label="Conta a pagar" optional />
       </FieldLegend>
       <FieldDescription id={hintId}>
-        Com os três preenchidos, a conta é criada junto. Sem eles, o financeiro é avisado para lançar.
+        Com os três preenchidos, a conta é criada junto. Sem eles, o financeiro é avisado para lançar. Se o item entra no estoque
+        {isFarm ? ", ou a despesa é só de um talhão" : ""}, deixe os três em branco e, depois de marcar, use “Lançar despesa”.
       </FieldDescription>
       <FormField
         control={form.control}

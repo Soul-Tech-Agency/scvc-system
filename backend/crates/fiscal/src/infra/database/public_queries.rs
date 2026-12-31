@@ -165,6 +165,25 @@ pub async fn find_note_reading(
     .map_err(|error| UseCaseError::Repository(RepositoryError::Unexpected(Box::new(error))))
 }
 
+/// The id and the number of the received note tied to the ticket.
+pub async fn find_note_of_ticket(
+    pool: &PgPool,
+    company_id: Uuid,
+    ticket_id: Uuid,
+) -> Result<Option<(Uuid, String)>, UseCaseError> {
+    Ok(sqlx::query_as(
+        "SELECT i.id, i.number
+         FROM fiscal.invoice_tickets t
+         JOIN fiscal.invoices i ON i.id = t.invoice_id
+         WHERE t.company_id = $1 AND t.ticket_id = $2 AND i.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(ticket_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(RepositoryError::from)?)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveIssuedInvoice {
     pub invoice_id: Uuid,

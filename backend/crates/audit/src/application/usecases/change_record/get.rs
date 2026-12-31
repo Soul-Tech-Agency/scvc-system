@@ -283,6 +283,86 @@ mod tests {
         assert_eq!(shown, record);
     }
 
+    /// A person reads the harvest record's ticket and the company withdrawal's answer as stored;
+    /// `reader` gets each of them hidden, and everything else.
+    async fn reads_all_but_what_is_for_people(reader: &Actor) {
+        let company_id = reader.company_id();
+        let answer = serde_json::json!({
+            "status": "answered",
+            "purpose": "donation",
+            "reason": "Festa da comunidade",
+            "recipient_id": Uuid::now_v7(),
+            "answered_by": Uuid::now_v7()
+        });
+        let ticket = serde_json::json!({
+            "company_id": Uuid::now_v7(), "code": "1042", "weighed_on": "2026-10-14",
+            "net_grams": 30_000_000, "final_grams": 29_500_000
+        });
+        for (action, state, paths) in [
+            (
+                "farming.harvest_record.update",
+                serde_json::json!({ "ticket_code": "1042", "ticket": ticket }),
+                &["/ticket"][..],
+            ),
+            (
+                "finance.company_withdrawal.update",
+                answer.clone(),
+                &["/reason", "/recipient_id", "/answered_by"],
+            ),
+            (
+                "finance.sale.cancel",
+                serde_json::json!({ "status": "canceled", "company_withdrawal": answer }),
+                &[
+                    "/company_withdrawal/reason",
+                    "/company_withdrawal/recipient_id",
+                    "/company_withdrawal/answered_by",
+                ],
+            ),
+        ] {
+            let mut fields = change_record_fields(
+                Some(company_id),
+                CallerKind::User(Uuid::now_v7()),
+                minutes_ago(1),
+            );
+            fields.action = action.to_string();
+            fields.before = Some(state.clone());
+            fields.after = Some(state.clone());
+            fields.personal_fields = Vec::new();
+            let record = ChangeRecord::new(fields).unwrap();
+            let mut hidden = state;
+            for path in paths {
+                *hidden.pointer_mut(path).unwrap() = serde_json::json!(RESTRICTED);
+            }
+
+            let read = read_by(reader, record.clone()).await;
+            let person = restricted_in(company_id, &["change_record:read"]);
+
+            assert_eq!(read.before(), Some(&hidden), "{action}");
+            assert_eq!(read.after(), Some(&hidden), "{action}");
+            assert_eq!(read_by(&person, record.clone()).await, record, "{action}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_never_reads_what_is_for_people_only() {
+        let permissions = ["change_record:read", "field_harvest:read", "sale:read"];
+        reads_all_but_what_is_for_people(&Actor::integration(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            permissions.map(String::from).into(),
+        ))
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_assistant_never_reads_what_is_for_people_only_not_even_the_owners() {
+        reads_all_but_what_is_for_people(
+            &owner_of(Uuid::now_v7()).with_assistant_connection(Uuid::now_v7()),
+        )
+        .await;
+    }
+
     #[tokio::test]
     async fn an_assistant_connection_never_reads_a_partner_contracts_protected_values() {
         let company_id = Uuid::now_v7();

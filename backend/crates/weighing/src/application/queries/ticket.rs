@@ -20,6 +20,9 @@ pub struct ExitTicketSummary {
     pub scale_code: String,
     /// The ticket has a harvest of its own.
     pub harvest_chosen: bool,
+    /// A change at the scale was applied to it: posted again where it was, it has that harvest
+    /// without anybody choosing.
+    pub redone_by_scale: bool,
     /// In the stock, with nothing being undone or posted again.
     pub posted: bool,
 }

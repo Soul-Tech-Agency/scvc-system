@@ -39,7 +39,7 @@ pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{
     ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle, ProfilePrint,
     active_issued_invoices_for_sales, find_fiscal_notes_by_access_key, find_note_for_title,
-    find_note_reading, find_profile_for_print,
+    find_note_of_ticket, find_note_reading, find_profile_for_print,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;

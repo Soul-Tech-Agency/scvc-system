@@ -23,6 +23,7 @@ pub struct PurchaseWithholding {
     rate: WithholdingRate,
     amount: Option<i64>,
     status: WithholdingStatus,
+    guide_title_id: Option<Uuid>,
 }
 
 impl PurchaseWithholding {
@@ -33,6 +34,7 @@ impl PurchaseWithholding {
             rate: tax.rate(),
             amount: None,
             status: WithholdingStatus::Withheld,
+            guide_title_id: None,
         }
     }
 
@@ -55,7 +57,20 @@ impl PurchaseWithholding {
             rate,
             amount,
             status,
+            guide_title_id: None,
         })
+    }
+
+    pub fn on_guide(self, guide_title_id: Option<Uuid>) -> Self {
+        Self {
+            guide_title_id,
+            ..self
+        }
+    }
+
+    /// The month's payable (guia) it is on; `None` on the month's first one.
+    pub fn guide_title_id(&self) -> Option<Uuid> {
+        self.guide_title_id
     }
 
     pub fn tax_id(&self) -> Uuid {
@@ -798,6 +813,15 @@ impl Purchase {
 
     pub fn record_movement(&mut self, movement_id: Uuid) {
         self.stock_movement_id = Some(movement_id);
+    }
+}
+
+#[cfg(test)]
+impl Purchase {
+    pub fn put_on_guide(&mut self, guide_title_id: Uuid) {
+        for withholding in &mut self.withholdings {
+            withholding.guide_title_id = Some(guide_title_id);
+        }
     }
 }
 

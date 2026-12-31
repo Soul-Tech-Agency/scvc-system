@@ -20,22 +20,41 @@ pub struct Place {
     pub starts_on: Option<NaiveDate>,
     /// Grams, now.
     pub balance: i64,
-    /// What each day changed, from the first, without the movements undone later.
-    pub days: Vec<(NaiveDate, i64)>,
+    /// Each day that changed it, with the least it held at the end of a day from that one to now.
+    least: Vec<(NaiveDate, i64)>,
 }
 
 impl Place {
-    /// The least it held at the end of a day, from this one to now.
-    fn least_since(&self, day: NaiveDate) -> i64 {
-        let mut held = 0;
-        let mut least = self.balance;
-        for (on, change) in &self.days {
-            if *on > day {
-                least = least.min(held);
-            }
-            held += change;
+    /// `days`: what each one changed, from the first, without the movements undone later.
+    pub fn new(
+        harvest_id: Option<Uuid>,
+        starts_on: Option<NaiveDate>,
+        balance: i64,
+        days: &[(NaiveDate, i64)],
+    ) -> Self {
+        let (mut held, mut lowest) = (balance, balance);
+        let mut least: Vec<_> = days
+            .iter()
+            .rev()
+            .map(|(day, change)| {
+                lowest = lowest.min(held);
+                held -= change;
+                (*day, lowest)
+            })
+            .collect();
+        least.reverse();
+        Self {
+            harvest_id,
+            starts_on,
+            balance,
+            least,
         }
-        least
+    }
+
+    /// The least it held at the end of a day, from this one to now; nothing before its first.
+    fn least_since(&self, day: NaiveDate) -> i64 {
+        let days = self.least.partition_point(|(on, _)| *on <= day);
+        days.checked_sub(1).map_or(0, |last| self.least[last].1)
     }
 }
 
@@ -111,6 +130,8 @@ impl OldExit {
 pub enum KeptReason {
     /// The stock is still working on its ticket.
     StockWorking,
+    /// Its ticket has a harvest of its own since it was corrected at the scale.
+    HarvestFixed,
     /// A load of the company: the most an older place has of it.
     Partial {
         fits: i64,
@@ -126,6 +147,8 @@ pub enum KeptReason {
 pub struct Obstacles {
     /// Tickets the stock is still working on.
     pub working: HashSet<Uuid>,
+    /// Tickets with a harvest of their own since a correction at the scale.
+    pub harvest_fixed: HashSet<Uuid>,
     /// Movements whose sale is in a contract.
     pub in_contract: HashSet<Uuid>,
     pub closed_harvests: HashSet<Uuid>,
@@ -139,6 +162,9 @@ impl Obstacles {
     fn against(&self, exit: &OldExit, portions: &[Portion], fits: i64) -> Option<KeptReason> {
         if self.working.contains(&exit.ticket_id) {
             return Some(KeptReason::StockWorking);
+        }
+        if self.harvest_fixed.contains(&exit.ticket_id) {
+            return Some(KeptReason::HarvestFixed);
         }
         if portions.is_empty() {
             return Some(KeptReason::Partial { fits });
@@ -172,7 +198,8 @@ pub struct Examined {
 
 /// #175: the exits, from the oldest, that would leave an older place by today's rule (ADR 0055),
 /// and the ones that would but stay. Each takes only what the ones before it that change left; what
-/// a change gives back to the harvest it left counts for none, so any of them can be done alone.
+/// a change gives back to the harvest it left counts for none, so any of them can be done alone, and
+/// a count made after a change may find exits that weren't there.
 pub fn examine(exits: Vec<OldExit>, places: &Places, obstacles: &Obstacles) -> Vec<Examined> {
     let mut taken: HashMap<(Holding, Option<Uuid>), i64> = HashMap::new();
     let mut examined = Vec::new();
@@ -285,18 +312,19 @@ mod tests {
             harvest: Option<(Uuid, &str)>,
             days: &[(&str, i64)],
         ) -> Self {
+            let days: Vec<_> = days
+                .iter()
+                .map(|(day, sacks)| (date(day), sacks * SACK))
+                .collect();
             self.places
                 .entry((self.product, owner_id))
                 .or_default()
-                .push(Place {
-                    harvest_id: harvest.map(|(id, _)| id),
-                    starts_on: harvest.map(|(_, starts_on)| date(starts_on)),
-                    balance: days.iter().map(|(_, sacks)| sacks * SACK).sum(),
-                    days: days
-                        .iter()
-                        .map(|(day, sacks)| (date(day), sacks * SACK))
-                        .collect(),
-                });
+                .push(Place::new(
+                    harvest.map(|(id, _)| id),
+                    harvest.map(|(_, starts_on)| date(starts_on)),
+                    days.iter().map(|(_, change)| change).sum(),
+                    &days,
+                ));
             self
         }
 
@@ -494,6 +522,7 @@ mod tests {
         };
         let mut obstacles = Obstacles {
             working: HashSet::from([exit.ticket_id, too_big.ticket_id]),
+            harvest_fixed: HashSet::from([too_big.ticket_id]),
             in_contract: HashSet::from([exit.movement_id, too_big.movement_id]),
             closed_harvests: HashSet::from([corn.old, corn.current]),
             closed_months: BTreeSet::from([date("2026-11-01")]),
@@ -502,6 +531,8 @@ mod tests {
         assert_eq!(reason(&too_big, &obstacles), KeptReason::StockWorking);
         assert_eq!(reason(&exit, &obstacles), KeptReason::StockWorking);
         obstacles.working.clear();
+        assert_eq!(reason(&too_big, &obstacles), KeptReason::HarvestFixed);
+        obstacles.harvest_fixed.clear();
         assert_eq!(
             reason(&too_big, &obstacles),
             KeptReason::Partial { fits: 1_000 * SACK }

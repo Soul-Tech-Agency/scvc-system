@@ -45,6 +45,7 @@ Contact change, audit, and stock (backlog #2, #4, #5):
 | Safras | `/estoque/safras` | `screens/inventory/harvests.md` |
 | Cadastrar ou editar safra | `/estoque/safras/nova`, `/estoque/safras/{id}` | `screens/inventory/harvest-form.md` |
 | Custos da safra | `/estoque/safras/{id}/custos` | `screens/inventory/harvest-costs.md` |
+| Saídas antigas e a safra (the owner of a grain merchant) | `/estoque/safras/saidas-antigas` | `screens/inventory/old-exits.md` |
 | Resíduo da limpeza | `/estoque/residuo-da-limpeza` | `screens/inventory/residue-settings.md` |
 | Movimento do resíduo (the report below that form) | `/estoque/residuo-da-limpeza` | `screens/inventory/residue-report.md` |
 | Dívidas de grão: what changes when quirera is owed ("Doação", "Cobrar") | `/estoque/dividas-de-grao` | `screens/inventory/residue-debt-money.md` |
@@ -97,6 +98,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Uma compra (with "Definir preço") | `/comercial/compras/{id}` | `screens/finance/purchase.md` |
 | Vendas | `/comercial/vendas` | `screens/finance/sales.md` |
 | Uma venda (with "Definir comprador e preço" and "Cancelar venda") | `/comercial/vendas/{id}` | `screens/finance/sale.md` |
+| Retiradas da companhia (the second tab of Vendas: company grain that left without a sale, its reason and its cost; #156 slice 2) | `/comercial/vendas/retiradas` | `screens/finance/company-withdrawals.md` |
 | Dividir a venda entre contratos (the split editor; and "Dividir ticket", a dialog opened from a sale contract; #121) | `/comercial/vendas/{id}/dividir` (`?contrato=&voltar=contrato` from a contract) | `screens/finance/sale-split.md` |
 | Retiradas | `/comercial/retiradas` | `screens/finance/withdrawals.md` |
 | Uma retirada (with "Definir taxa" and "Não cobrar") | `/comercial/retiradas/{id}` | `screens/finance/withdrawal.md` |

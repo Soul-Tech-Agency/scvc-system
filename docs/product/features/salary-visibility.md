@@ -59,7 +59,7 @@ Rejected:
 | Baixas | `settlement:read` | not listed |
 | Lançamentos and the account's extrato | `transaction:read` | "Pagamento de pessoal", date and amount; no description, category or link |
 | Payments between companies | `settlement:read` | the same line, in either company |
-| Bank matching | `bank_statement:reconcile` | the same line; the bank's own line as the bank wrote it |
+| Bank matching | `bank_statement:reconcile`, with `transaction:read` and `account:read` | the same line; the bank's own line as the bank wrote it |
 | Pagamentos a funcionários, the employee's salary | `employee_payment:read` | turned off together (AC-4) |
 | Folha and its documents | `payroll:read` | turned off together (AC-4) |
 | Auditoria | `change_record:read` | who, when and what was done; every value as "Dado restrito" |
@@ -89,7 +89,7 @@ Maria Souza has a salary of R$ 3.000,00 to pay, and there is a power bill of R$ 
 - **AC-3** Given the owner turns it off for Carla and saves, then from her next request she doesn't see the pay. Turning it on again gives it back. Both are in the audit.
 - **AC-4** Given "Ver" is marked in Pagamentos a funcionários or in Folha, then the switch is on and locked with "Incluído em «Ver Pagamentos a funcionários»." (or Folha), as the matrix already does. The owner unmarks those first.
 - **AC-5** Given someone new gets "Ver" in Contas a pagar, then the switch starts off. "Marcar tudo" turns it on, because it marks Folha too.
-- **AC-6** Given Carla may edit members or keys, then she can't turn it on for anyone, herself included: 403, as for any permission she doesn't have. She can give Contas a pagar without the pay.
+- **AC-6** Given Carla may edit members or keys, then she can't turn it on for anyone, herself included: 403, as for any permission she doesn't have. She can give Contas a pagar without the pay. Nor by another way: she can't leave a member or a key, herself included, with Lançamentos, Baixas or Auditoria and without Contas a pagar, where the pay shows (AC-14), unless it was already so. The 403 says why.
 
 ### What Carla sees with it off
 
@@ -108,7 +108,7 @@ Maria Souza has a salary of R$ 3.000,00 to pay, and there is a power bill of R$ 
 
 ## What this doesn't hide
 
-- Who has Baixas, Lançamentos or Auditoria without Contas a pagar keeps what he sees today; in the first two, "Salário 09/2026" and the amount, without the name. To take it away, the owner takes that permission.
+- Who has Baixas, Lançamentos or Auditoria without Contas a pagar keeps what he sees today; in the first two, "Salário 09/2026" and the amount, without the name. So does who may change a bill, an entry or a baixa: the answer is the record. To take it away, the owner takes that permission.
 - With a single employee, a total of salaries is his pay (accepted, above).
 - A salary typed in an ordinary category is an ordinary bill. The bank may write the person's name in its own line.
 
@@ -123,6 +123,7 @@ A version from before slice 1 ignores `title_without_salary:read`. Carla doesn't
 - One function in `shared_kernel`, used by `finance` and `audit`: hidden when the actor has `title:read` and not `salary:read`. Never the opposite check ("has the narrow code"): `Actor::has` is always true for the owner and the system. The label exists (`PAYROLL_LINE`).
 - **The function answers no for the assistant.** Its filter (`drop_payroll`, `backend/mcp`) finds a payroll line by the ids in it, and a `read` connection never has `salary:read`: a line already without its link would get through, with date and amount. Both codes go into `NEVER_GRANTED`, as a test asks of every `:read` code outside its scopes.
 - Who gives a permission must have it **and everything it implies** (`ensure_can_grant` in `party`, `require_held` in `auth`, slice 1): checking only the code itself would let Carla give the wide code.
+- Who doesn't see the pay opens no other way to it (`Actor::require_pay_to_open`, slice 1), but a key keeps the permissions it was saved with. So slice 6 shows the owner the active keys that read the pay without Contas a pagar, who made each one, and which permission shows it.
 - `GET /titles` and `GET /payables` already have the filter `payroll=false`, totals included.
 - `audit` gets a port with the ids `finance::find_payroll_record_ids` already gives the assistant's filter, and hides the whole `before` and `after`, as it does with the other company's line of a movement.
 - The matrix must not draw the two new codes as rows: that line goes with slice 1, the frontend published first. In slice 6, either code marks "Ver" of Contas a pagar, and the narrow one never locks it.

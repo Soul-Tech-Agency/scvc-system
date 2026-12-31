@@ -9455,7 +9455,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `\"[restricted]\"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `\"[restricted]\"` for every reader",
+            "description": "The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `\"[restricted]\"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `\"[restricted]\"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `\"[restricted]\"` for an integration key and the assistant",
             "content": {
               "application/json": {
                 "schema": {
@@ -9551,7 +9551,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `\"[restricted]\"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `\"[restricted]\"` for every reader",
+            "description": "The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `\"[restricted]\"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `\"[restricted]\"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `\"[restricted]\"` for an integration key and the assistant",
             "content": {
               "application/json": {
                 "schema": {
@@ -31505,7 +31505,7 @@
             }
           },
           "403": {
-            "description": "Missing `integration_key:create`, or a permission the member does not hold; or `ticket:create` given by who does not have `manual_ticket:manage`, whose `message` says why: a ticket sent by a key never waits for approval (`forbidden`)",
+            "description": "Missing `integration_key:create`, or a permission the member does not hold; or `ticket:create` given by who does not have `manual_ticket:manage`, whose `message` says why: a ticket sent by a key never waits for approval; or permissions that show each person's pay, given by who does not see it, whose `message` says why too (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31821,7 +31821,7 @@
             }
           },
           "403": {
-            "description": "Missing `integration_key:update`, or a permission of the key the member does not hold; or `ticket:create` added by who does not have `manual_ticket:manage`, with the `message` of the creation: a key that already had it can still be renamed and narrowed (`forbidden`)",
+            "description": "Missing `integration_key:update`, or a permission of the key the member does not hold; or `ticket:create` added by who does not have `manual_ticket:manage`, with the `message` of the creation: a key that already had it can still be renamed and narrowed; or permissions that start to show each person's pay, left by who does not see it, whose `message` says why too (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -38572,7 +38572,7 @@
             }
           },
           "403": {
-            "description": "Missing `member:create`, granting a permission the caller lacks, or adding an owner without being one (`forbidden`)",
+            "description": "Missing `member:create`, granting a permission the caller lacks, or adding an owner without being one; or permissions that show each person's pay, given by who does not see it, whose `message` says why (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -38917,7 +38917,7 @@
             }
           },
           "403": {
-            "description": "Missing `member:update`, granting a permission the caller lacks, or changing or making an owner without being one (`forbidden`)",
+            "description": "Missing `member:update`, granting a permission the caller lacks, or changing or making an owner without being one; or permissions that start to show each person's pay, left by who does not see it, the member included, whose `message` says why (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -39864,7 +39864,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. A ticket with a harvest of its own, an exit typed by hand and one undone are in neither. Grain merchants only",
+            "description": "The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. The grain a change would give back to the harvest it left isn't counted, so a call made after changing some may list others. A ticket whose harvest was chosen, an exit typed by hand and one undone are in neither; one corrected at the scale, which fixes on the ticket the harvest where it was, stays as `harvest_fixed`. Grain merchants only",
             "content": {
               "application/json": {
                 "schema": {
@@ -62780,7 +62780,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled, or stopped withholding the tax, after its month's payable was paid, even in part, so the amount stays there) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id`, `title_status`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`",
+            "description": "The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled, or stopped withholding the tax, after its month's payable was paid, even in part, so the amount stays there) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its own payable of the month (`title_id`, `title_number`, `title_status`, `title_difference`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted`",
             "content": {
               "application/json": {
                 "schema": {
@@ -62831,6 +62831,133 @@
           },
           "422": {
             "description": "Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/purchase-withholdings/guides": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_guide_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "A date of the first competence month",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "A date of the last competence month",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-30"
+          },
+          {
+            "name": "tax_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The withheld-tax payables of the competence months from the one of `from` to the one of `to`, of one tax or of all: by month, tax name and number, not paged. `meta` adds up the ones listed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithholdingGuideListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `purchase:read` or `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company is a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`to` before `from` (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -78765,7 +78892,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What is linked to the ticket now: its NF-e, sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`",
+            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -110645,6 +110772,7 @@
         "type": "string",
         "enum": [
           "stock_working",
+          "harvest_fixed",
           "partial",
           "contract",
           "closed_harvest",
@@ -133950,6 +134078,15 @@
               "description": {
                 "type": "string"
               },
+              "difference_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Of a month's withheld-tax payable: the part of it that left its purchases after a payment",
+                "example": 48900
+              },
               "encontro_amount": {
                 "type": "integer",
                 "format": "int64",
@@ -140274,12 +140411,30 @@
             "type": "string",
             "example": "Funrural"
           },
+          "title_difference": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The part of the payable that left its purchases after a payment",
+            "example": 0
+          },
           "title_id": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid"
+          },
+          "title_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The payable's place among the month's, 1 the first",
+            "example": 1
           },
           "title_status": {
             "type": [
@@ -140389,6 +140544,150 @@
           "run": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "WithholdingGuideData": {
+        "type": "object",
+        "description": "A month's withheld-tax payable, whole whatever its purchases; amounts in cents",
+        "required": [
+          "title_id",
+          "description",
+          "tax_name",
+          "competence",
+          "number",
+          "due_on",
+          "original",
+          "reversed",
+          "paid",
+          "open",
+          "difference",
+          "status",
+          "overdue"
+        ],
+        "properties": {
+          "competence": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-01"
+          },
+          "description": {
+            "type": "string",
+            "example": "Funrural retido em 11/2026"
+          },
+          "difference": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of it that left its purchases after a payment",
+            "example": 0
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Its earliest installment still open, or its last one when all are settled",
+            "example": "2026-12-18"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its place among the month's, 1 the first",
+            "example": 1
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`original` less `reversed` and `paid`",
+            "example": 32600
+          },
+          "original": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Everything that entered it",
+            "example": 48900
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "reversed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What reversals took from it; never a payment",
+            "example": 16300
+          },
+          "status": {
+            "type": "string",
+            "description": "As its bill's: `open` (nothing paid, even after a reversal), `partial`, `settled` or\n`reversed` (emptied by reversals)",
+            "example": "open"
+          },
+          "tax_name": {
+            "type": "string",
+            "example": "Funrural"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "WithholdingGuideListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithholdingGuideData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/WithholdingGuideListMeta"
+          }
+        }
+      },
+      "WithholdingGuideListMeta": {
+        "type": "object",
+        "required": [
+          "in_force",
+          "paid",
+          "open",
+          "count",
+          "reversed_count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
+          },
+          "in_force": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`original` less `reversed` of the payables listed",
+            "example": 32600
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64",
+            "example": 32600
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "reversed_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of `count`, the `reversed` ones",
+            "example": 0
           }
         }
       },

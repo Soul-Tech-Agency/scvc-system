@@ -688,7 +688,7 @@ describe("the ticket of the cerealista", () => {
     await waitFor(() => expect(patches).toEqual([{ notes: "Conferida" }]));
   });
 
-  it("sends a ticket that was redone there with the same code, day and weights", async () => {
+  it("sends whole a ticket that was redone there with the same code, day and weights", async () => {
     const patches = serveRecord(
       aHarvestRecord({
         ticket: { ...CHOSEN, state: "gone" },
@@ -706,7 +706,17 @@ describe("the ticket of the cerealista", () => {
     expect(screen.queryByText(/^Este ticket não está mais/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
-    await waitFor(() => expect(patches).toEqual([{ ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID } }]));
+    await waitFor(() =>
+      expect(patches).toEqual([
+        {
+          harvested_on: "2026-03-10",
+          ticket_code: "4521",
+          ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID },
+          net_grams: 30_000_000,
+          final_grams: 29_000_000,
+        },
+      ]),
+    );
   });
 
   it("sends the same ticket again when it is chosen with the corrected weights", async () => {
@@ -727,7 +737,13 @@ describe("the ticket of the cerealista", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() =>
       expect(patches).toEqual([
-        { ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID }, net_grams: 30_000_000 },
+        {
+          harvested_on: "2026-03-10",
+          ticket_code: "4521",
+          ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID },
+          net_grams: 30_000_000,
+          final_grams: 29_000_000,
+        },
       ]),
     );
   });

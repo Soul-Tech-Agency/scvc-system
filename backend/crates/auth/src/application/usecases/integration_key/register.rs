@@ -480,15 +480,20 @@ mod tests {
 
     #[tokio::test]
     async fn who_sees_the_bills_without_the_pay_gives_a_key_only_the_same() {
-        let catalog: Arc<[&'static str]> = ["title:read", "title_without_salary:read"]
-            .as_slice()
-            .into();
+        let catalog: Arc<[&'static str]> =
+            ["settlement:read", "title:read", "title_without_salary:read"]
+                .as_slice()
+                .into();
         let company_id = Uuid::now_v7();
         let repository = Arc::new(FakeIntegrationKeyRepository::default());
         let usecase = RegisterIntegrationKeyUseCase::new(repository.clone(), catalog);
         let carla = restricted(
             company_id,
-            &["integration_key:create", "title_without_salary:read"],
+            &[
+                "integration_key:create",
+                "settlement:read",
+                "title_without_salary:read",
+            ],
         );
         let rita = restricted(company_id, &["integration_key:create", "title:read"]);
 
@@ -496,6 +501,16 @@ mod tests {
             .handle(&carla, request("ERP", &["title:read"]))
             .await;
         assert!(matches!(refused, Err(UseCaseError::Forbidden(_))));
+        let another_way = usecase
+            .handle(&carla, request("ERP", &["settlement:read"]))
+            .await;
+        assert!(matches!(
+            another_way,
+            Err(UseCaseError::ForbiddenBecause {
+                permission: "salary:read",
+                ..
+            })
+        ));
         assert!(repository.all().is_empty());
 
         for (actor, code) in [(&carla, "title_without_salary:read"), (&rita, "title:read")] {

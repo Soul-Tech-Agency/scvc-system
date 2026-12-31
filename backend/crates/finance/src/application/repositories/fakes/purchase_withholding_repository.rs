@@ -1,18 +1,21 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::purchase_withholding_repository::{
-    PurchaseWithholdingFilter, PurchaseWithholdingRepository, WaitingGuide, WaitingPurchase,
-    WithheldEntry, WithheldPage, WithheldTotal,
+    Guide, GuideFilter, PurchaseWithholdingFilter, PurchaseWithholdingRepository, WaitingGuide,
+    WaitingPurchase, WithheldEntry, WithheldPage, WithheldTotal,
 };
+use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseWithholding};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
@@ -29,19 +32,133 @@ fn noted(state: &State, purchase_id: Uuid) -> bool {
         .is_some_and(|(fiscal, documents)| !fiscal.is_empty() || !documents.is_empty())
 }
 
-fn waiting(state: &State, company_id: Uuid) -> Vec<Waiting<'_>> {
-    let guide = |tax_id: Uuid, purchase: &Purchase| {
-        let month = state.monthly_withholdings.iter().find(|month| {
-            month.company_id() == company_id
-                && month.tax_id() == tax_id
-                && month.month() == purchase.competence().month()
-        })?;
-        state.titles.iter().find(|title| {
-            !title.is_removed()
-                && !title.is_reversed()
-                && title.origin() == TitleOrigin::MonthlyWithholding(month.id())
+/// The guides of a month that aren't removed, the first to enter it first.
+fn guides_of<'a>(state: &'a State, month: &MonthlyWithholding) -> Vec<&'a Title> {
+    let mut guides: Vec<&Title> = state
+        .titles
+        .iter()
+        .filter(|title| {
+            !title.is_removed() && title.origin() == TitleOrigin::MonthlyWithholding(month.id())
         })
+        .collect();
+    guides.sort_by_key(|title| title.origin_seq());
+    guides
+}
+
+/// The guide a withheld amount is on: the one it names, or its month's first.
+fn own_guide<'a>(
+    state: &'a State,
+    purchase: &Purchase,
+    withholding: &PurchaseWithholding,
+) -> Option<&'a Title> {
+    let month = state.monthly_withholdings.iter().find(|month| {
+        month.company_id() == purchase.company_id()
+            && month.tax_id() == withholding.tax_id()
+            && month.month() == purchase.competence().month()
+    })?;
+    guides_of(state, month).into_iter().find(|title| {
+        withholding
+            .guide_title_id()
+            .is_none_or(|id| title.id() == id)
+    })
+}
+
+fn due_on(guide: &Title) -> NaiveDate {
+    guide
+        .next_due_on()
+        .or_else(|| guide.installments().last().map(|last| last.due_on()))
+        .unwrap()
+}
+
+fn reversed(state: &State, guide: &Title) -> i64 {
+    state
+        .settlements
+        .iter()
+        .filter(|settlement| {
+            settlement.title_id() == guide.id()
+                && !settlement.is_removed()
+                && state.offsets.iter().any(|offset| {
+                    Some(offset.id()) == settlement.offset_id()
+                        && offset.purpose() == OffsetPurpose::Reversal
+                        && !offset.is_removed()
+                })
+        })
+        .map(|settlement| settlement.amount())
+        .sum()
+}
+
+fn difference(state: &State, guide: &Title) -> i64 {
+    state
+        .purchases
+        .iter()
+        .filter(|purchase| purchase.company_id() == guide.company_id())
+        .flat_map(|purchase| {
+            purchase
+                .withholdings()
+                .iter()
+                .map(move |own| (purchase, own))
+        })
+        .filter(|(purchase, own)| {
+            own.status() == WithholdingStatus::Reverted
+                && own_guide(state, purchase, own).is_some_and(|title| title.id() == guide.id())
+        })
+        .filter_map(|(_, own)| own.amount())
+        .sum()
+}
+
+fn guides(state: &State, company_id: Uuid, filter: &GuideFilter) -> Vec<Guide> {
+    let tax_name = |month: &MonthlyWithholding| {
+        state
+            .withholding_taxes
+            .iter()
+            .find(|tax| tax.id() == month.tax_id())
+            .map(|tax| tax.name().to_string())
+            .unwrap_or_default()
     };
+    let mut months: Vec<&MonthlyWithholding> = state
+        .monthly_withholdings
+        .iter()
+        .filter(|month| {
+            month.company_id() == company_id
+                && filter.tax_id.is_none_or(|id| month.tax_id() == id)
+                && filter
+                    .period
+                    .from()
+                    .is_none_or(|from| month.month() >= first_of_month(from))
+                && filter.period.to().is_none_or(|to| month.month() <= to)
+        })
+        .collect();
+    months.sort_by_key(|month| (month.month(), tax_name(month), month.tax_id()));
+    months
+        .into_iter()
+        .flat_map(|month| {
+            guides_of(state, month)
+                .into_iter()
+                .zip(1..)
+                .map(move |(title, number)| (month, title, number))
+        })
+        .filter(|(_, title, _)| {
+            filter
+                .title_ids
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&title.id()))
+        })
+        .map(|(month, title, number)| Guide {
+            title_id: title.id(),
+            description: title.description().to_string(),
+            tax_name: tax_name(month),
+            month: month.month(),
+            number,
+            due_on: due_on(title),
+            amount: title.amount(),
+            settled: title.settled(),
+            reversed: reversed(state, title),
+            difference: difference(state, title),
+        })
+        .collect()
+}
+
+fn waiting(state: &State, company_id: Uuid) -> Vec<Waiting<'_>> {
     let mut waiting: Vec<Waiting<'_>> = state
         .purchases
         .iter()
@@ -60,7 +177,8 @@ fn waiting(state: &State, company_id: Uuid) -> Vec<Waiting<'_>> {
                 })
                 .filter_map(move |withholding| {
                     Some(Waiting {
-                        guide: guide(withholding.tax_id(), purchase)?,
+                        guide: own_guide(state, purchase, withholding)
+                            .filter(|title| !title.is_reversed())?,
                         purchase,
                         withholding,
                     })
@@ -113,6 +231,7 @@ impl PurchaseWithholdingRepository for FakeFinance {
                 purchase.id(),
             ))
         });
+        let guides = guides(&state, company_id, &GuideFilter::default());
         let mut entries = Vec::new();
         for purchase in purchases {
             let (Some(gross_value), Some(_)) = (purchase.value(), purchase.withheld_value()) else {
@@ -130,20 +249,7 @@ impl PurchaseWithholdingRepository for FakeFinance {
                 {
                     continue;
                 }
-                let title = state
-                    .monthly_withholdings
-                    .iter()
-                    .find(|month| {
-                        month.company_id() == company_id
-                            && month.tax_id() == withholding.tax_id()
-                            && month.month() == purchase.competence().month()
-                    })
-                    .and_then(|month| {
-                        state.titles.iter().find(|title| {
-                            !title.is_removed()
-                                && title.origin() == TitleOrigin::MonthlyWithholding(month.id())
-                        })
-                    });
+                let title_id = own_guide(&state, purchase, withholding).map(|title| title.id());
                 entries.push(WithheldEntry {
                     purchase_id: purchase.id(),
                     purchased_on: purchase.purchased_on(),
@@ -155,8 +261,10 @@ impl PurchaseWithholdingRepository for FakeFinance {
                     rate: withholding.rate(),
                     amount,
                     status: withholding.status(),
-                    title_id: title.map(|title| title.id()),
-                    title_status: title.map(|title| title.status()),
+                    guide: guides
+                        .iter()
+                        .find(|guide| Some(guide.title_id) == title_id)
+                        .cloned(),
                     competence: purchase.competence().month(),
                     competence_source: purchase.competence().source(),
                     competence_pending: purchase
@@ -167,11 +275,6 @@ impl PurchaseWithholdingRepository for FakeFinance {
                         .competence()
                         .pending()
                         .map(|pending| pending.reason()),
-                    due_on: title.and_then(|title| {
-                        title
-                            .next_due_on()
-                            .or_else(|| title.installments().last().map(|last| last.due_on()))
-                    }),
                 });
             }
         }
@@ -206,6 +309,14 @@ impl PurchaseWithholdingRepository for FakeFinance {
         })
     }
 
+    async fn guides(
+        &self,
+        company_id: Uuid,
+        filter: &GuideFilter,
+    ) -> Result<Vec<Guide>, RepositoryError> {
+        Ok(guides(&self.state(), company_id, filter))
+    }
+
     async fn guides_waiting_for_note(
         &self,
         company_id: Uuid,
@@ -225,11 +336,7 @@ impl PurchaseWithholdingRepository for FakeFinance {
                         title_id: row.guide.id(),
                         title_description: row.guide.description().to_string(),
                         month: row.purchase.competence().month(),
-                        due_on: row
-                            .guide
-                            .next_due_on()
-                            .or_else(|| row.guide.installments().last().map(|last| last.due_on()))
-                            .unwrap(),
+                        due_on: due_on(row.guide),
                         paid: row.guide.open_amount() == 0,
                         amount: 0,
                         purchase_ids: Vec::new(),

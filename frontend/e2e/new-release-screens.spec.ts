@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { aCompanyWithdrawal, sacks } from "@/features/finance/test/factories";
 import { aCompany, aProduct, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -85,6 +86,24 @@ const salary = {
 const salaries = (rows: unknown[]): Handler =>
   ok({ data: rows, meta: { page: 1, per_page: 100, total: rows.length, totals: { amount: rows.length * 250_000 } } });
 
+const waitingWithdrawal = aCompanyWithdrawal({
+  status: "waiting",
+  purpose: null,
+  reason: null,
+  recipient_id: null,
+  recipient_name: null,
+  answered_by_name: null,
+  answered_at: null,
+});
+const companyWithdrawals = (data: unknown[]): Handler =>
+  ok({
+    data,
+    meta: {
+      ...pageOf(data, 20).meta,
+      totals: { quantity: data.length * sacks(40), cost: data.length > 0 ? 472_000 : null, quantity_without_cost: 0 },
+    },
+  });
+
 const nothing = { receivable: 0, payable: 0 };
 const forecast = (lines: unknown[]): Handler =>
   ok({
@@ -148,6 +167,46 @@ const exitsThere = [
   { name: "Armazém Exemplo", status: "forbidden", recent_count: null, standing_count: null, more: false, lines: [], totals: [] },
 ];
 
+const corn2025 = { harvest_id: "milho-2025", harvest_name: "Milho 2025" };
+const corn2026 = { harvest_id: "milho-2026", harvest_name: "Milho 2026" };
+const oldExit = {
+  ticket_id: "t48101",
+  ticket_code: "48101",
+  movement_id: "m48101",
+  day: "2026-10-02",
+  product_id: "milho",
+  product_name: "Milho",
+  owner_id: "joao",
+  owner_name: "João",
+  quantity: 30_000_000,
+  ...corn2026,
+  would_leave: [
+    { ...corn2025, quantity: 18_000_000 },
+    { ...corn2026, quantity: 12_000_000 },
+  ],
+};
+const oldBalance = { product_id: "milho", product_name: "Milho", owner_id: "joao", owner_name: "João" };
+const oldExits = {
+  change_count: 1,
+  changes: [oldExit],
+  balances: [
+    { ...oldBalance, ...corn2025, before: 18_000_000, after: 0 },
+    { ...oldBalance, ...corn2026, before: 6_000_000, after: 24_000_000 },
+  ],
+  kept_count: 1,
+  kept: [
+    {
+      exit: { ...oldExit, ticket_id: "t48120", ticket_code: "48120", movement_id: "m48120", owner_id: null, owner_name: null, would_leave: [] },
+      reason: "partial",
+      fits: 24_000_000,
+      closed_harvest_id: null,
+      closed_harvest_name: null,
+      closed_month: null,
+      contracts: [],
+    },
+  ],
+};
+
 type Screen = {
   company?: typeof company;
   path: string;
@@ -185,6 +244,23 @@ const screens: Screen[] = [
     empty: { "GET /movements/at-grain-merchants": list([]) },
     emptyText: "Nenhuma cerealista vinculada.",
     action: { role: "button", name: "Período: Últimos 30 dias" },
+  },
+  {
+    path: "/estoque/safras/saidas-antigas",
+    heading: "Saídas antigas e a safra",
+    data: { "GET /movements/old-exits": ok({ data: oldExits }) },
+    loaded: "Só cabem 400,00 sc das 500,00 sc desta carga.",
+    empty: { "GET /movements/old-exits": ok({ data: { change_count: 0, changes: [], balances: [], kept_count: 0, kept: [] } }) },
+    emptyText: "Nenhuma saída antiga mudaria de safra.",
+  },
+  {
+    path: "/comercial/vendas/retiradas",
+    heading: "Retiradas da companhia",
+    data: { "GET /company-withdrawals": companyWithdrawals([waitingWithdrawal]) },
+    loaded: "Sem motivo",
+    empty: { "GET /company-withdrawals": companyWithdrawals([]) },
+    emptyText: "Nenhuma retirada da companhia",
+    action: { role: "button", name: "Responder: 40,00 sc de Milho, saída de 05/10/2026" },
   },
   {
     path: "/financeiro/encontros-de-contas",

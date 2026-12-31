@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http as mswHttp, HttpResponse } from "msw";
+import { delay, http as mswHttp, HttpResponse } from "msw";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +16,7 @@ import { serveTask } from "@/features/tasks/test/render-page";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner } from "@/test/factories";
+import { aCompany, aPartner } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -30,7 +30,8 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const STORE = "Loja Exemplo";
 const BLOCK = "Conta a pagar (opcional)";
-const HINT = "Com os três preenchidos, a conta é criada junto. Sem eles, o financeiro é avisado para lançar.";
+const hint = (when: string) =>
+  `Com os três preenchidos, a conta é criada junto. Sem eles, o financeiro é avisado para lançar. Se ${when}, deixe os três em branco e, depois de marcar, use “Lançar despesa”.`;
 const FILL_IN = "Preencha, ou deixe os três em branco.";
 const CLEAR = "Deixar os três em branco";
 const AS_TODAY = "Ao marcar, o pedido passa para Comprado e fica em “Falta lançar” até o financeiro lançar a despesa.";
@@ -38,6 +39,8 @@ const withBill = (value: string) => `Ao marcar, o pedido passa para Comprado e a
 const OFFLINE = "Sem conexão com o servidor. Confira a internet e tente de novo.";
 const ALREADY_BOUGHT = "O pedido já foi comprado. Desfaça a compra antes.";
 const LAUNCH = { action: { label: "Lançar despesa", onClick: expect.any(Function) } };
+const UNKNOWN = `A compra foi marcada, mas não foi possível saber se a conta foi criada: ${OFFLINE}`;
+const another = (purchase: string) => `A conta não foi criada, porque a compra marcada no pedido é outra: ${purchase}.`;
 
 const PERMISSIONS = [...BUYER.permissions, "task:read", "title:create", "title:read", "partner:read", "category:read"];
 const ANA = member(PERMISSIONS);
@@ -102,6 +105,7 @@ function serveOrder(order: PurchaseRequest, answers: { buy?: Answer; bill?: Answ
   const world = {
     order,
     readable: true,
+    hangs: false,
     log: [] as string[],
     buys: [] as unknown[],
     bills: [] as unknown[],
@@ -115,9 +119,10 @@ function serveOrder(order: PurchaseRequest, answers: { buy?: Answer; bill?: Answ
       const row = { ...world.order, quotes_count: world.order.quotes?.length ?? 0 };
       return HttpResponse.json({ data: [row], meta: { page: 1, per_page: perPage, total: 1 } });
     }),
-    mswHttp.get(`${API_URL}/purchase-requests/${order.id}`, () =>
-      world.readable ? HttpResponse.json({ data: world.order }) : HttpResponse.error(),
-    ),
+    mswHttp.get(`${API_URL}/purchase-requests/${order.id}`, async () => {
+      if (world.hangs) await delay("infinite");
+      return world.readable ? HttpResponse.json({ data: world.order }) : HttpResponse.error();
+    }),
     mswHttp.post(`${API_URL}/purchase-requests/${order.id}/buy`, async ({ request }) => {
       const body = (await request.json()) as BuyBody;
       world.log.push("buy");
@@ -167,6 +172,11 @@ async function fromOrder() {
   return opened();
 }
 
+async function fromApproved() {
+  await userEvent.click(await screen.findByRole("button", { name: "Marcar compra" }));
+  return opened();
+}
+
 async function fromTask() {
   await userEvent.click(await screen.findByRole("button", { name: "Transformar em compra" }));
   return opened();
@@ -194,7 +204,27 @@ const PLACES: [string, ReactElement, PurchaseRequest, () => Promise<Opened>, Par
   ["a task", <TaskRouteView key="task" id="task-1" />, OF_A_TASK, fromTask, { quote_id: "quote-a" }],
 ];
 
-const showOrder = (membership = ANA) => renderPage(<PurchaseRequestRouteView id="request-12" />, { membership });
+const showOrder = (membership = ANA, company = aCompany()) =>
+  renderPage(<PurchaseRequestRouteView id="request-12" />, { membership, company });
+
+type Purchase = Pick<NonNullable<PurchaseRequest["choice"]>, "quote_id" | "store_name" | "amount">;
+type OldWindow = "the quote chosen" | "the approved value" | "the value typed";
+
+const OLD_WINDOWS: Record<OldWindow, [ReactElement, PurchaseRequest, () => Promise<Opened>]> = {
+  "the quote chosen": [<PurchaseRequestRouteView key="quote" id="request-12" />, gloves(), fromOrder],
+  "the approved value": [<PurchaseRequestRouteView key="approved" id="request-12" />, APPROVED, fromApproved],
+  "the value typed": [<PurchaseRequestsRouteView key="typed" />, WITHOUT_QUOTES, fromList],
+};
+
+const OTHER_PURCHASES: [OldWindow, string, Purchase, string][] = [
+  ["the quote chosen", "store", { quote_id: "quote-a", store_name: "Loja Dois", amount: 41_000 }, "Loja Dois, cotação de R$\u00a0410,00"],
+  ["the quote chosen", "value", { quote_id: "quote-a", store_name: STORE, amount: 38_000 }, "Loja Exemplo, cotação de R$\u00a0380,00"],
+  ["the quote chosen", "quote", { quote_id: "quote-b", store_name: STORE, amount: 41_000 }, "Loja Exemplo, cotação de R$\u00a0410,00"],
+  ["the approved value", "store", { quote_id: "quote-a", store_name: "Loja Dois", amount: 44_500 }, "Loja Dois, cotação de R$\u00a0445,00"],
+  ["the approved value", "value", { quote_id: "quote-a", store_name: STORE, amount: 38_000 }, "Loja Exemplo, cotação de R$\u00a0380,00"],
+  ["the value typed", "store", { quote_id: null, store_name: "Loja Dois", amount: 41_000 }, "Loja Dois, R$\u00a0410,00, sem cotação"],
+  ["the value typed", "value", { quote_id: null, store_name: STORE, amount: 38_000 }, "Loja Exemplo, R$\u00a0380,00, sem cotação"],
+];
 
 describe("marking a purchase with its bill", () => {
   beforeEach(() => {
@@ -218,7 +248,7 @@ describe("marking a purchase with its bill", () => {
     showOrder();
     const dialog = await fromOrder();
     const block = dialog.getByRole("group", { name: BLOCK });
-    expect(block).toHaveAccessibleDescription(HINT);
+    expect(block).toHaveAccessibleDescription(hint("o item entra no estoque"));
     expect(
       dialog.getByRole("combobox", { name: "Quem comprou" }).compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -231,6 +261,15 @@ describe("marking a purchase with its bill", () => {
     await userEvent.click(within(block).getByRole("combobox", { name: "Fornecedor" }));
     expect(screen.getByRole("combobox", { name: "Buscar parceiro" })).toHaveValue(STORE);
     await waitFor(() => expect(partners.queries.at(-1)?.get("search")).toBe(STORE));
+  });
+
+  it("says, on a farm, that the expense of one talhão is launched apart (AC-1)", async () => {
+    serveOrder(gloves());
+    showOrder(ANA, aCompany({ kind: "farm" }));
+    const dialog = await fromOrder();
+    expect(dialog.getByRole("group", { name: BLOCK })).toHaveAccessibleDescription(
+      hint("o item entra no estoque, ou a despesa é só de um talhão"),
+    );
   });
 
   it("registers a missing supplier in another tab, with nothing of the order in the address", async () => {
@@ -263,12 +302,28 @@ describe("marking a purchase with its bill", () => {
     expect(notify.error).not.toHaveBeenCalled();
   });
 
+  it("waits on the page for a slow finance, instead of saying that the expense is missing (AC-2)", async () => {
+    hurryTheRereads();
+    const world = serveOrder(gloves(), { bill: () => HttpResponse.json({ data: aTitle() }) });
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    await mark(dialog);
+    expect(await screen.findByText("Estamos atualizando o pedido.")).toBeInTheDocument();
+    expect(notify.success).toHaveBeenCalledWith("Compra marcada e conta criada.");
+    await waitFor(() => expect(screen.queryByText("Falta lançar")).not.toBeInTheDocument());
+
+    world.order = launched(world.order);
+    expect(await screen.findByText("Despesa lançada: R$ 410,00.")).toHaveAttribute("role", "status");
+    expect(screen.queryByText("Estamos atualizando o pedido.")).not.toBeInTheDocument();
+    expect(world.bills).toHaveLength(1);
+  });
+
   it("uses the approved value (AC-2)", async () => {
     serveSettings(true);
     const world = serveOrder(APPROVED);
     showOrder();
-    await userEvent.click(await screen.findByRole("button", { name: "Marcar compra" }));
-    const dialog = await opened();
+    const dialog = await fromApproved();
     await fill(dialog);
     expect(dialog.getByText(withBill("R$ 445,00"))).toBeInTheDocument();
     await mark(dialog);
@@ -404,7 +459,7 @@ describe("marking a purchase with its bill", () => {
 
   it.each([
     ["the bill is missing when the order, reread, has none", true, `A compra foi marcada, mas a conta não foi criada: ${OFFLINE}`],
-    ["it doesn't know when the order can't be read", false, `A compra foi marcada, mas não foi possível saber se a conta foi criada: ${OFFLINE}`],
+    ["it doesn't know when the order can't be read", false, UNKNOWN],
   ])("says that %s (AC-6)", async (_name, readable, message) => {
     hurryTheRereads();
     const world = serveOrder(gloves(), { bill: "is lost" });
@@ -416,6 +471,19 @@ describe("marking a purchase with its bill", () => {
     await waitFor(() => expect(notify.error).toHaveBeenCalledWith(message, LAUNCH));
     expect(world.bills).toHaveLength(1);
     expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it("gives up a reread that hangs, instead of holding the window (AC-6)", async () => {
+    hurryTheRereads();
+    const limit = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort());
+    const world = serveOrder(gloves(), { bill: "is lost" });
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    world.hangs = true;
+    await mark(dialog);
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith(UNKNOWN, LAUNCH));
+    expect(limit).toHaveBeenCalledWith(3_000);
   });
 
   it("makes one purchase and one bill when pressed twice (AC-7)", async () => {
@@ -467,6 +535,51 @@ describe("marking a purchase with its bill", () => {
     expect(await dialog.findByText(ALREADY_BOUGHT)).toBeInTheDocument();
     expect(world.bills).toEqual([]);
     expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it.each(OTHER_PURCHASES)(
+    "creates no bill from an old window (%s) when the same person bought meanwhile, with another %s",
+    async (kind, _what, purchase, text) => {
+      const [ui, order, open] = OLD_WINDOWS[kind];
+      serveSettings(order === APPROVED);
+      const world = serveOrder(order);
+      renderPage(ui, { membership: ANA });
+      const dialog = await open();
+      await fill(dialog);
+      world.order = bought({ ...order, choice: { ...aChoice({ reason: null }), ...purchase } });
+      await mark(dialog);
+      await waitFor(() => expect(notify.error).toHaveBeenCalledWith(another(text), LAUNCH));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(world.bills).toEqual([]);
+      expect(notify.success).not.toHaveBeenCalled();
+    },
+  );
+
+  it("offers no launch when the other purchase already has its expense", async () => {
+    const world = serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    world.order = launched(bought(gloves(), { quote_id: "quote-b", store_name: "Loja Dois", amount: 38_000 }));
+    await mark(dialog);
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith(another("Loja Dois, cotação de R$\u00a0380,00"), {}));
+    expect(world.bills).toEqual([]);
+  });
+
+  it("sends no second bill when the order already has its expense, and says so", async () => {
+    const info = vi.spyOn(notify, "info").mockImplementation(() => 1);
+    const world = serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    world.order = launched(bought(gloves(), { quote_id: "quote-a" }));
+    await mark(dialog);
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith("Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada."),
+    );
+    expect(await screen.findByText(/^Despesa lançada: R\$ 410,00/)).toBeInTheDocument();
+    expect(world.bills).toEqual([]);
+    expect(notify.error).not.toHaveBeenCalled();
   });
 
   it.each(PLACES)("works the same from %s, rereading the lists after the bill (AC-9)", async (_name, ui, order, open, purchase) => {

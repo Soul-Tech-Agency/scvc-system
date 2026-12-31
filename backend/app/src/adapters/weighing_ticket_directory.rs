@@ -190,6 +190,7 @@ impl inventory::ExitTicketDirectory for WeighingTicketDirectory {
                         inventory::ExitTicket {
                             code: ticket.scale_code,
                             harvest_chosen: ticket.harvest_chosen,
+                            redone_by_scale: ticket.redone_by_scale,
                             stock_working: !ticket.posted,
                         },
                     )
@@ -369,11 +370,14 @@ mod tests {
     async fn inventory_gets_what_its_list_of_old_exits_needs_of_each_ticket(pool: PgPool) {
         weighing::migrate(&pool).await.unwrap();
         let company_id = Uuid::now_v7();
+        let harvest_id = Some(Uuid::now_v7());
         let mut ids = Vec::new();
         for (company, status, harvest_id) in [
             (company_id, "posted", None),
-            (company_id, "posted", Some(Uuid::now_v7())),
+            (company_id, "posted", harvest_id),
             (company_id, "reversal_requested", None),
+            (company_id, "posted", harvest_id),
+            (company_id, "posted", harvest_id),
             (company_id, "posted", None),
             (Uuid::now_v7(), "posted", None),
         ] {
@@ -391,8 +395,21 @@ mod tests {
             .unwrap();
             ids.push(ticket.id);
         }
+        for (id, status) in [(ids[3], "applied"), (ids[4], "superseded")] {
+            sqlx::query(
+                "INSERT INTO weighing.ticket_scale_changes
+                   (id, ticket_id, fingerprint, changes, detected_at, status, applied_at, created_at)
+                 VALUES (gen_random_uuid(), $1, 'v1:1', '[{}]', now(), $2,
+                         CASE WHEN $2 = 'applied' THEN now() END, now())",
+            )
+            .bind(id)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
         sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
-            .bind(ids[3])
+            .bind(ids[5])
             .execute(&pool)
             .await
             .unwrap();
@@ -402,17 +419,20 @@ mod tests {
             .await
             .unwrap();
 
-        let ticket = |harvest_chosen, stock_working| inventory::ExitTicket {
+        let ticket = |harvest_chosen, redone_by_scale, stock_working| inventory::ExitTicket {
             code: "T-1".to_string(),
             harvest_chosen,
+            redone_by_scale,
             stock_working,
         };
         assert_eq!(
             tickets,
             HashMap::from([
-                (ids[0], ticket(false, false)),
-                (ids[1], ticket(true, false)),
-                (ids[2], ticket(false, true)),
+                (ids[0], ticket(false, false, false)),
+                (ids[1], ticket(true, false, false)),
+                (ids[2], ticket(false, false, true)),
+                (ids[3], ticket(true, true, false)),
+                (ids[4], ticket(true, false, false)),
             ])
         );
     }

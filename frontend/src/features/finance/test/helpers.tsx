@@ -38,6 +38,8 @@ type ContractLinkData = components["schemas"]["ContractLinkData"];
 type PurchaseData = components["schemas"]["PurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
+type CompanyWithdrawalData = components["schemas"]["CompanyWithdrawalData"];
+type CompanyWithdrawalTotals = components["schemas"]["CompanyWithdrawalTotals"];
 type CommissionData = components["schemas"]["CommissionData"];
 type CommissionTotalsData = components["schemas"]["CommissionTotalsData"];
 
@@ -531,6 +533,28 @@ export function serveCommissions(
       record.queries.push(query);
       const rows = read(query);
       return response(200).json({ data: rows, meta: { ...meta(query, rows.length), totals } });
+    }),
+  );
+  return record;
+}
+
+export function serveCompanyWithdrawals(
+  read: (query: URLSearchParams) => CompanyWithdrawalData[],
+  totals: Partial<CompanyWithdrawalTotals> = {},
+): Served {
+  const record = served();
+  server.use(
+    http.get("/company-withdrawals", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const rows = read(query);
+      return response(200).json({
+        data: rows,
+        meta: {
+          ...meta(query, rows.length),
+          totals: { quantity: 2_400_000, cost: 472_000, quantity_without_cost: 0, ...totals },
+        },
+      });
     }),
   );
   return record;

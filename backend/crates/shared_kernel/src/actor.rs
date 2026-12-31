@@ -4,7 +4,22 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::UseCaseError;
-use crate::value_objects::{IMPLIED_PERMISSIONS, effective_codes};
+use crate::value_objects::{IMPLIED_PERMISSIONS, Permission, effective_codes};
+
+/// Where each person's pay shows to who doesn't see the bills, since `Actor::hides_pay` hides it
+/// only from who does (#158): the entries, the settlements, the history, and the changes that
+/// answer the saved bill, entry or settlement. Changing a settlement only refuses.
+const PAY_BESIDE_THE_BILLS: [&str; 8] = [
+    "transaction:read",
+    "transaction:update",
+    "transaction:delete",
+    "settlement:read",
+    "settlement:delete",
+    "title:update",
+    "title:delete",
+    "change_record:read",
+];
+const NO_PAY_TO_OPEN: &str = "Estas permissões mostrariam o salário de cada pessoa, e você não tem permissão para ver os salários. Deixe marcado \"Ver\" em Contas a pagar e a receber ou peça a um dono.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
@@ -189,6 +204,32 @@ impl Actor {
             && !self.has("salary:read")
     }
 
+    /// Who doesn't see each person's pay opens it to nobody, themself included (#158). Hiding it
+    /// needs "Ver" of the bills, so taking that away opens it as much as giving Baixas does.
+    /// `before` is what the member or the key had, `None` for a new one: who already saw the pay
+    /// keeps it.
+    pub fn require_pay_to_open(
+        &self,
+        before: Option<&BTreeSet<Permission>>,
+        after: &BTreeSet<Permission>,
+    ) -> Result<(), UseCaseError> {
+        let shown_by = |granted: &BTreeSet<Permission>| {
+            let codes: Vec<&str> = granted.iter().map(Permission::as_str).collect();
+            shows_pay(&effective_codes(&codes, IMPLIED_PERMISSIONS))
+        };
+        if self.owner
+            || shows_pay(&self.permissions)
+            || before.is_some_and(shown_by)
+            || !shown_by(after)
+        {
+            return Ok(());
+        }
+        Err(UseCaseError::ForbiddenBecause {
+            permission: "salary:read",
+            message: NO_PAY_TO_OPEN.to_string(),
+        })
+    }
+
     pub fn scope_allows(&self, permission: &str) -> bool {
         match (&self.reach, self.caller.assistant_connection_id()) {
             _ if self.user_id().is_none() => false,
@@ -218,6 +259,15 @@ impl Actor {
 fn derived(permissions: &BTreeSet<String>) -> BTreeSet<String> {
     let granted: Vec<&String> = permissions.iter().collect();
     effective_codes(&granted, IMPLIED_PERMISSIONS)
+}
+
+/// Whether these permissions, with everything they imply, show each person's pay.
+fn shows_pay(effective: &BTreeSet<String>) -> bool {
+    effective.contains("salary:read")
+        || (!effective.contains("title:read")
+            && PAY_BESIDE_THE_BILLS
+                .iter()
+                .any(|code| effective.contains(*code)))
 }
 
 pub trait Origin {
@@ -620,6 +670,81 @@ mod tests {
             AssistantReach::Only(permissions(&["title:read"])),
         ] {
             assert!(!assistant(&["title:read"], reach).hides_pay());
+        }
+    }
+
+    const WITHOUT_PAY: [&str; 4] = [
+        "title_without_salary:read",
+        "transaction:read",
+        "settlement:read",
+        "change_record:read",
+    ];
+
+    fn granted(codes: &[&str]) -> BTreeSet<Permission> {
+        codes
+            .iter()
+            .map(|code| Permission::new(code, codes).unwrap())
+            .collect()
+    }
+
+    fn may_save(actor: &Actor, before: Option<&[&str]>, after: &[&str]) -> bool {
+        match actor.require_pay_to_open(before.map(granted).as_ref(), &granted(after)) {
+            Ok(()) => true,
+            Err(UseCaseError::ForbiddenBecause { permission, .. }) => {
+                assert_eq!(permission, "salary:read");
+                false
+            }
+            Err(other) => panic!("{other}"),
+        }
+    }
+
+    fn who_holds(codes: &[&str]) -> Actor {
+        Actor::user(
+            None,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            false,
+            permissions(codes),
+        )
+    }
+
+    #[test]
+    fn who_does_not_see_the_pay_opens_it_to_nobody() {
+        for actor in [who_holds(&WITHOUT_PAY), who_holds(&["member:update"])] {
+            for beside in PAY_BESIDE_THE_BILLS {
+                let hidden = ["title_without_salary:read", beside];
+
+                assert!(!may_save(&actor, None, &[beside]), "{beside}");
+                assert!(!may_save(&actor, Some(&hidden), &[beside]), "{beside}");
+                assert!(may_save(&actor, None, &hidden), "{beside}");
+                assert!(may_save(&actor, Some(&[beside]), &[beside]), "{beside}");
+            }
+            assert!(!may_save(&actor, None, &["title:read"]));
+            assert!(may_save(&actor, None, &["partner:read"]));
+            assert!(may_save(
+                &actor,
+                Some(&["title:read", "settlement:read"]),
+                &["settlement:read"]
+            ));
+        }
+    }
+
+    #[test]
+    fn who_sees_the_pay_opens_it() {
+        let owner = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), true, BTreeSet::new());
+
+        for actor in [
+            owner,
+            Actor::system(None, Uuid::now_v7()),
+            who_holds(&["title:read"]),
+            who_holds(&["payroll:read"]),
+            who_holds(&["settlement:read"]),
+        ] {
+            assert!(may_save(&actor, None, &["settlement:read"]), "{actor:?}");
+            assert!(
+                may_save(&actor, Some(&WITHOUT_PAY), &["change_record:read"]),
+                "{actor:?}"
+            );
         }
     }
 

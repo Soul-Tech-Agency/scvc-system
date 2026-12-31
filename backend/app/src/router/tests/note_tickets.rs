@@ -123,6 +123,42 @@ async fn a_note_is_tied_to_its_ticket_shown_with_it_found_by_it_and_untied(pool:
 }
 
 #[sqlx::test]
+async fn who_undoes_a_ticket_is_told_of_its_note(pool: PgPool) {
+    let (world, note, ticket) = start(pool).await;
+    let links = format!("/tickets/{ticket}/links");
+    let ana = member(&world, ANA, &["ticket:read"]).await;
+    let tie = json!({ "ticket_id": ticket });
+    let expected = |number: Value| json!([{ "kind": "nfe", "reference": number, "record_id": note, "detail": null }]);
+
+    let (_, before) = world.call("GET", &links, None).await;
+    let (tied, answer) = world
+        .call("PUT", &ticket_of(&note), Some(tie.clone()))
+        .await;
+    let (_, told) = world.call("GET", &links, None).await;
+    let (_, _, bare) = world
+        .api
+        .call("GET", &links, Some(&ana.token), Some(&world.company), None)
+        .await;
+    let (untied, _) = world.call("DELETE", &ticket_of(&note), None).await;
+    let (_, free) = world.call("GET", &links, None).await;
+    let (again, _) = world.call("PUT", &ticket_of(&note), Some(tie)).await;
+    sqlx::query("UPDATE fiscal.invoices SET deleted_at = now()")
+        .execute(&world.api.pool)
+        .await
+        .unwrap();
+    let (_, removed) = world.call("GET", &links, None).await;
+
+    assert_eq!(before["data"], json!([]), "{before}");
+    assert_eq!(tied, StatusCode::OK, "{answer}");
+    assert_eq!(told["data"], expected(json!("91")), "{told}");
+    assert_eq!(bare["data"], expected(Value::Null), "{bare}");
+    assert_eq!(untied, StatusCode::NO_CONTENT);
+    assert_eq!(free["data"], json!([]), "{free}");
+    assert_eq!(again, StatusCode::OK);
+    assert_eq!(removed["data"], json!([]), "{removed}");
+}
+
+#[sqlx::test]
 async fn a_farm_has_no_ticket_to_tie_nor_to_untie(pool: PgPool) {
     let world = World::start(pool).await;
     let (status, farm) = world

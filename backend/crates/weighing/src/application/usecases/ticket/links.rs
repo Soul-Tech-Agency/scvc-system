@@ -44,9 +44,14 @@ impl ListTicketLinksUseCase {
             .find_by_id(company_id, request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
-        Ok(ListTicketLinksResponse {
-            data: self.links.links(company_id, ticket.id()).await?,
-        })
+        let mut data = self.links.links(company_id, ticket.id()).await?;
+        if let Some(mut note) = self.links.received_note(company_id, ticket.id()).await? {
+            if !actor.has("invoice:read") {
+                note.reference = None;
+            }
+            data.push(note);
+        }
+        Ok(ListTicketLinksResponse { data })
     }
 }
 
@@ -95,5 +100,40 @@ mod tests {
             .data;
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].kind, TicketLinkKind::Freight);
+    }
+
+    #[tokio::test]
+    async fn the_tied_note_is_told_and_its_number_only_to_who_reads_invoices() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let links = Arc::new(FakeTicketLinkDirectory::default());
+        let note = TicketLink {
+            kind: TicketLinkKind::Nfe,
+            reference: Some("4820".to_string()),
+            record_id: Some(Uuid::now_v7()),
+            detail: None,
+        };
+        links.tie(world.company_id, ticket.id(), note.clone());
+        let usecase = ListTicketLinksUseCase::new(world.store.clone(), links);
+        let without_number = TicketLink {
+            reference: None,
+            ..note.clone()
+        };
+
+        for (permissions, expected) in [
+            (&["ticket:read", "invoice:read"][..], note),
+            (&["ticket:read"], without_number),
+        ] {
+            let listed = usecase
+                .handle(
+                    &member(world.company_id, permissions),
+                    ListTicketLinksRequest { id: ticket.id() },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(listed, [expected], "{permissions:?}");
+        }
     }
 }
