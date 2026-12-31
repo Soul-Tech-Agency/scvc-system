@@ -10,9 +10,9 @@ use uuid::Uuid;
 
 use super::reverse::honours_confirmation;
 use super::{
-    INSUFFICIENT_STOCK, NEGATIVE_BALANCE_UNCONFIRMED, balance_overflow, movement_action,
-    movement_batch_action, movement_labels, movement_registered_with_coverage, period_closed,
-    refuse_a_closed_harvest, registered, single,
+    APPLICATION_REQUIRED, INSUFFICIENT_STOCK, NEGATIVE_BALANCE_UNCONFIRMED, balance_overflow,
+    movement_action, movement_batch_action, movement_labels, movement_registered_with_coverage,
+    period_closed, refuse_a_closed_harvest, registered, single,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
@@ -108,6 +108,9 @@ fn field(index: usize, field: Field) -> &'static str {
 
 /// Entries, exits, sales by transfer and transfers to another company; `movement:create` implies it.
 const ENTRY_EXIT: &str = "stock_entry_exit:create";
+
+const EXIT_NEEDS_APPLICATION: &str = "Defensivo e fertilizante só saem do estoque por uma aplicação no talhão. Registre a aplicação; em venda ou devolução ao fornecedor, informe o comprador, sem a safra em que foi usado.";
+const LOSS_NEEDS_APPLICATION: &str = "Defensivo e fertilizante só entram no custo da safra por uma aplicação no talhão. Registre a aplicação; em perda, não informe a safra em que foi usado.";
 /// Also losses, adjustments and corrections.
 const EVERY_MOVEMENT: &str = "movement:create";
 
@@ -800,16 +803,20 @@ impl RegisterMovementUseCase {
             }
         };
 
-        if kind == MovementKind::Exit
+        let used_in_harvest = request.used_in_harvest_id.is_some();
+        let skips_application = match kind {
+            MovementKind::Exit if request.counterparty_id.is_none() || used_in_harvest => {
+                Some(EXIT_NEEDS_APPLICATION)
+            }
+            MovementKind::Loss if used_in_harvest => Some(LOSS_NEEDS_APPLICATION),
+            _ => None,
+        };
+        if let Some(message) = skips_application
             && origin.owner_id.is_none()
-            && (request.counterparty_id.is_none() || request.used_in_harvest_id.is_some())
             && matches!(product.category().category(), "agrochemical" | "fertilizer")
             && self.company_directory.kind(company_id).await? == Some(CompanyKind::Farm)
         {
-            return Err(rule(
-                "application_required",
-                "Defensivo e fertilizante só saem do estoque por uma aplicação no talhão. Registre a aplicação; em venda ou devolução ao fornecedor, informe o comprador, sem a safra em que foi usado.",
-            ));
+            return Err(rule(APPLICATION_REQUIRED, message));
         }
 
         self.check_harvest(company_id, &product, origin.harvest_id, 0)
@@ -925,7 +932,7 @@ impl RegisterMovementUseCase {
                 self.harvest_repository.as_ref(),
                 company_id,
                 &movement,
-                "registrar",
+                "registrar este movimento",
             )
             .await?;
         }
@@ -1267,6 +1274,74 @@ mod tests {
             ..request(MovementKind::Loss, vec![line(&urea, 10)])
         };
         usecase.handle(&actor, loss).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_farm_loses_fertilizer_only_without_a_harvest_of_use() {
+        let company_id = Uuid::now_v7();
+        let actor = member(company_id, &["movement:create"]);
+        let urea = crate::application::usecases::fixtures::urea(company_id);
+        let diesel = diesel(company_id);
+        let harvest = soybean_harvest(company_id);
+        let neighbour = Uuid::now_v7();
+        let products = [urea.clone(), diesel.clone()];
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(&products)
+                .with_balance((company_id, urea.id(), Some(neighbour), None), 100, 0),
+        );
+        let usecase = |companies: FakeCompanyDirectory| {
+            RegisterMovementUseCase::new(
+                movements.clone(),
+                Arc::new(FakeProductRepository::with(products.to_vec())),
+                Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
+                Arc::new(FakePartnerDirectory::default().with(company_id, neighbour, "João")),
+                Arc::new(FakeMembershipDirectory::default()),
+                Arc::new(companies),
+                Arc::new(FakeHarvestClosingDirectory::default()),
+            )
+        };
+        let farm = usecase(FakeCompanyDirectory::default().farm(company_id));
+        for product in &products {
+            farm.handle(&actor, entry_of(product, 100, 500))
+                .await
+                .unwrap();
+        }
+        let loss_of = |lost: MovementLineInput| RegisterMovementRequest {
+            reason: Some("Vazou".to_string()),
+            used_in_harvest_id: Some(harvest.id()),
+            ..request(MovementKind::Loss, vec![lost])
+        };
+
+        match farm.handle(&actor, loss_of(line(&urea, 10))).await {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "application_required");
+                assert_eq!(
+                    message,
+                    "Defensivo e fertilizante só entram no custo da safra por uma aplicação no talhão. Registre a aplicação; em perda, não informe a safra em que foi usado."
+                );
+            }
+            other => panic!("expected the loss refused, got {:?}", other.err()),
+        }
+        let batch = || vec![loss_of(line(&urea, 10))];
+        assert!(farm.handle_batch(&actor, batch(), None).await.is_err());
+        assert!(farm.check_batch(&actor, batch()).await.is_err());
+        assert_eq!(movements.actions().len(), 2);
+
+        farm.handle(&actor, loss_of(line(&diesel, 10)))
+            .await
+            .unwrap();
+        let of_the_neighbour = MovementLineInput {
+            owner_id: Some(neighbour),
+            ..line(&urea, 10)
+        };
+        farm.handle(&actor, loss_of(of_the_neighbour))
+            .await
+            .unwrap();
+        usecase(FakeCompanyDirectory::default())
+            .handle(&actor, loss_of(line(&urea, 10)))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -3474,6 +3549,14 @@ mod tests {
             origin: MovementOrigin,
         ) -> Result<Vec<Movement>, shared_kernel::RepositoryError> {
             self.0.find_by_origin(company_id, origin).await
+        }
+
+        async fn find_moves_of(
+            &self,
+            company_id: Uuid,
+            entry_id: Uuid,
+        ) -> Result<Vec<Movement>, shared_kernel::RepositoryError> {
+            self.0.find_moves_of(company_id, entry_id).await
         }
 
         async fn list(

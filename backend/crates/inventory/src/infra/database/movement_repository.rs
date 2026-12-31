@@ -1015,6 +1015,25 @@ impl MovementRepository for PgMovementRepository {
         self.with_lines(rows).await
     }
 
+    async fn find_moves_of(
+        &self,
+        company_id: Uuid,
+        entry_id: Uuid,
+    ) -> Result<Vec<Movement>, RepositoryError> {
+        let rows: Vec<MovementRow> = sqlx::query_as(concat!(
+            select_movements!(),
+            " WHERE m.company_id = $1 AND m.moved_entry_id = $2 AND r.id IS NULL
+                AND m.created_at >= (SELECT e.created_at FROM inventory.movements e
+                                     WHERE e.company_id = $1 AND e.id = $2)
+              ORDER BY m.created_at DESC, m.id DESC"
+        ))
+        .bind(company_id)
+        .bind(entry_id)
+        .fetch_all(&self.pool)
+        .await?;
+        self.with_lines(rows).await
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

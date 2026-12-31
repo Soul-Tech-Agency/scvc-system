@@ -838,6 +838,7 @@ mod tests {
     mod tasks_purchase_requests;
     mod time_clock_invitation;
     mod titles_from_notes;
+    mod two_at_once;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};

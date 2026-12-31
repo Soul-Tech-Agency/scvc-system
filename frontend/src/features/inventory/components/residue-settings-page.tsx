@@ -34,6 +34,7 @@ import {
   type ResidueSetting,
 } from "../api/residue-settings";
 import { isForbidden, isNotFound } from "../lib/page-errors";
+import { RESIDUE_POSTING_ACTIVE } from "../lib/residue-posting";
 import {
   changedResidueSettings,
   residueSettingsDefaults,
@@ -48,6 +49,8 @@ const TEXTS = {
   title: "Resíduo da limpeza",
   description:
     "Escolha o produto que recebe o resíduo da limpeza (quirera) de cada grão. O resíduo é o desconto de impureza inteiro e fica no estoque da companhia, mesmo quando o grão é de um parceiro. Escolha um produto só para o resíduo e não troque no meio da safra. Trocar o produto não move estoque: o saldo antigo continua no produto anterior.",
+  notPosted: "O resíduo ainda não entra no estoque. A escolha fica guardada para quando começar.",
+  options: "Na lista só aparecem produtos medidos em quilos que não são grão.",
   noProduct: "Sem produto, o resíduo deste grão não é lançado.",
   readOnly: "Você pode ver estes dados, mas não pode alterá-los. Só o dono da companhia pode alterar.",
   readOnlyNoProduct: "Nenhum: o resíduo deste grão não é lançado.",
@@ -117,6 +120,7 @@ function ResidueSettingsForm({
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-6">
       {problem ? <ConflictAlert message={problem} onRefresh={() => void refresh()} /> : null}
+      <p className="text-sm text-muted-foreground">{TEXTS.options}</p>
       {loaded.map((row) => (
         <FormField
           key={row.grain_product_id}
@@ -135,6 +139,7 @@ function ResidueSettingsForm({
               excludeCategories={[GRAIN_CATEGORY]}
               unit="kilogram"
               clearLabel={`Limpar produto do resíduo de ${row.grain_product_name}`}
+              createInNewTab
             />
           )}
         />
@@ -217,6 +222,11 @@ function ResidueSettings() {
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader title={TEXTS.title} description={TEXTS.description} />
+      {RESIDUE_POSTING_ACTIVE ? null : (
+        <div className="mb-6">
+          <ReadOnlyNotice text={TEXTS.notPosted} />
+        </div>
+      )}
       {content()}
     </div>
   );

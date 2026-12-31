@@ -55,8 +55,8 @@ pub enum Outcome {
 }
 
 /// ADR 0032 D3.4, EST-P6: a withdrawal typed by hand, and the undoing of what was typed, are refused
-/// while a harvest they touch has a closing in force. Read just before the write; the race with a closing committed in the same
-/// instant is accepted (D8).
+/// while a harvest they touch has a closing in force. Read just before the write; the race with a
+/// closing committed in the same instant is accepted (D8).
 async fn refuse_a_closed_harvest(
     closings: &dyn HarvestClosingDirectory,
     harvests: &dyn HarvestRepository,
@@ -82,7 +82,7 @@ async fn refuse_a_closed_harvest(
     Err(UseCaseError::Refused {
         code: HARVEST_CLOSING_IN_FORCE,
         message: format!(
-            "A safra {name} está fechada. Reabra o fechamento da safra antes de {action} este movimento."
+            "A safra {name} está fechada. Reabra o fechamento da safra antes de {action}."
         ),
         reason: None,
         harvest_id: Some(harvest_id),

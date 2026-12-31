@@ -57,6 +57,7 @@ export const USECASE_NOUNS: Readonly<Record<string, string>> = {
 export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "inventory.movement.register": "Registro de movimento",
   "inventory.movement.reverse": "Estorno de movimento",
+  "inventory.residue_setting.update": "Alteração do produto do resíduo",
   "inventory.negative_balance.dismiss": "Ciência do aviso de saldos negativos",
   "party.company_purge_request.register": "Pedido para apagar a companhia",
   "party.company_purge_request.confirm": "Confirmação do pedido para apagar a companhia",
@@ -113,6 +114,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
 };
 
 const ACTION_ENTITIES: Readonly<Record<string, readonly string[]>> = {
+  "inventory.residue_setting.update": ["product"],
   "finance.contract_advance.register": ["contract"],
   "finance.contract_advance.reverse": ["contract"],
   "audit.records.anonymize": ["user", "partner", "company"],
@@ -124,6 +126,7 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
   ["party", "company", ["register", "update", "remove", "purge"]],
   ["auth", "integration_key", ["register", "update", "remove"]],
   ["inventory", "product", ["register", "update", "remove", "purge"]],
+  ["inventory", "residue_setting", ["update"]],
   ["inventory", "harvest", ["register", "update", "remove", "purge"]],
   ["inventory", "movement", ["register", "reverse"]],
   ["party", "partner_payment_account", ["register", "update", "remove"]],

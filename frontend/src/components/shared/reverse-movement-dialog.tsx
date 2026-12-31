@@ -119,6 +119,7 @@ export function ReverseMovementDialog({
       codes={[
         "insufficient_stock",
         "movement_not_reversible",
+        "harvest_closing_in_force",
         TITLE_HAS_SETTLEMENTS,
         NEGATIVE_BALANCE_UNCONFIRMED,
       ]}

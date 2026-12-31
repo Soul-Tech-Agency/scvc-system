@@ -51,6 +51,7 @@ struct ProductRow {
     unit: String,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    residue_product_id: Option<Uuid>,
 }
 
 async fn products(
@@ -58,7 +59,7 @@ async fn products(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<ProductRow> = sqlx::query_as(
-        "SELECT id, name, category, subcategory, unit, created_at, deleted_at
+        "SELECT id, name, category, subcategory, unit, created_at, deleted_at, residue_product_id
          FROM inventory.products
          WHERE company_id = $1
          ORDER BY created_at, id",
@@ -75,6 +76,7 @@ async fn products(
         "Unidade",
         "Criado em",
         "Removido em",
+        "Id do produto do resíduo",
     ]);
     for row in rows {
         let category =
@@ -90,6 +92,9 @@ async fn products(
             CsvField::text(labels::unit(unit)),
             CsvField::date_time(row.created_at),
             row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+            row.residue_product_id
+                .map(CsvField::uuid)
+                .unwrap_or_default(),
         ]);
     }
     csv.finish(PRODUCTS).map_err(corrupt)
@@ -986,24 +991,31 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn exports_the_products_with_the_removed_ones_and_their_words(pool: PgPool) {
         let s = scenario(&pool).await;
+        sqlx::query("UPDATE inventory.products SET residue_product_id = $1 WHERE id = $2")
+            .bind(s.tarp)
+            .bind(s.soy)
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let files = export_company(&pool, s.company).await.unwrap();
 
         assert_eq!(
             file(&files, "estoque/produtos.csv"),
             csv(&[
-                "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em".to_string(),
-                format!("{};Soja;Grãos;Soja;kg;01/03/2026 09:00;", s.soy),
+                "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo"
+                    .to_string(),
+                format!("{};Soja;Grãos;Soja;kg;01/03/2026 09:00;;{}", s.soy, s.tarp),
                 format!(
-                    "{};Diesel S10;Combustíveis;Diesel S10;L;01/03/2026 09:01;",
+                    "{};Diesel S10;Combustíveis;Diesel S10;L;01/03/2026 09:01;;",
                     s.diesel
                 ),
                 format!(
                     "{};Parafuso 10mm;Peças e manutenção;Parafusos e fixadores;un;\
-                     01/03/2026 09:02;12/03/2026 12:30",
+                     01/03/2026 09:02;12/03/2026 12:30;",
                     s.bolt
                 ),
-                format!("{};'=Lona velha;Outros;;un;01/03/2026 09:03;", s.tarp),
+                format!("{};'=Lona velha;Outros;;un;01/03/2026 09:03;;", s.tarp),
             ])
         );
     }
@@ -1561,13 +1573,15 @@ mod tests {
 
         let files = export_company(&pool, company).await.unwrap();
 
-        let mut expected_products =
-            vec!["Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em".to_string()];
+        let mut expected_products = vec![
+            "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo"
+                .to_string(),
+        ];
         let mut expected_harvests =
             vec!["Id;Nome;Cultura;Tipo;Início;Fim;Criada em;Removida em".to_string()];
         for (index, (_, written)) in names.iter().enumerate() {
             expected_products.push(format!(
-                "{};{written};Outros;;un;01/03/2026 09:0{index};",
+                "{};{written};Outros;;un;01/03/2026 09:0{index};;",
                 products[index]
             ));
             let year = 2000 + index;

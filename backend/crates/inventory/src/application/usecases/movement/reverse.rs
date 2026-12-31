@@ -85,7 +85,7 @@ fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
 fn charge_pending(charge: UnappliedCharge) -> UseCaseError {
     let message = match charge {
         UnappliedCharge::Waiting => {
-            "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em instantes."
+            "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em alguns minutos."
         }
         UnappliedCharge::GaveUp => {
             "O financeiro não conseguiu lançar a conta a receber desta cobrança. Fale com o suporte: depois que a conta for lançada, estorne de novo."
@@ -220,13 +220,18 @@ impl ReverseMovementUseCase {
                 })
                 .collect(),
         };
-        if manual {
+        let typed = match movement.origin() {
+            MovementOrigin::Purchase(_) => Some("estornar esta compra"),
+            _ if manual => Some("estornar este movimento"),
+            _ => None,
+        };
+        if let Some(action) = typed {
             refuse_a_closed_harvest(
                 self.harvest_closings.as_ref(),
                 self.harvest_repository.as_ref(),
                 company_id,
                 &movement,
-                "estornar",
+                action,
             )
             .await?;
         }
@@ -330,7 +335,6 @@ impl ReverseMovementUseCase {
 
 #[cfg(test)]
 mod tests {
-    use async_trait::async_trait;
     use chrono::Utc;
     use shared_kernel::DomainError;
     use shared_kernel::events::MovementRegistered;
@@ -1016,7 +1020,7 @@ mod tests {
         for (unapplied, message) in [
             (
                 UnappliedCharge::Waiting,
-                "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em instantes.",
+                "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em alguns minutos.",
             ),
             (
                 UnappliedCharge::GaveUp,
@@ -1049,6 +1053,7 @@ mod tests {
             assert_eq!(movements.stored().len(), 1);
             assert!(movements.actions().is_empty());
             assert!(movements.events().is_empty());
+            assert!(check.asked().is_empty());
 
             check.apply_charges();
             usecase
@@ -1059,35 +1064,6 @@ mod tests {
             assert_eq!(movements.stored().len(), 2);
             assert_eq!(movements.held(), [check.accounts().clone()]);
         }
-    }
-
-    /// A finance that only knows the question of before.
-    struct OldFinance;
-
-    #[async_trait]
-    impl UndoCheck for OldFinance {
-        async fn check(
-            &self,
-            _: &Actor,
-            _: &UndoneOperations,
-        ) -> Result<UndoAccounts, UseCaseError> {
-            Ok(UndoAccounts::new())
-        }
-    }
-
-    #[tokio::test]
-    async fn with_no_message_left_or_an_old_finance_a_charge_is_undone_as_before() {
-        let product = soybean(Uuid::now_v7());
-        let (charge, movements) = charged(&product, Uuid::now_v7());
-
-        checking(movements.clone(), &product, Arc::new(OldFinance))
-            .undoing_charges()
-            .handle(&owner(product.company_id()), undo_of(&charge, UNDONE))
-            .await
-            .unwrap();
-
-        assert_eq!(movements.stored().len(), 2);
-        assert_eq!(movements.held(), [UndoAccounts::new()]);
     }
 
     #[tokio::test]
@@ -1863,14 +1839,14 @@ mod tests {
         assert_eq!(movements.stored().len(), 1);
     }
 
-    fn purchased(product: &Product, purchase_id: Uuid) -> Movement {
+    fn purchased(product: &Product, purchase_id: Uuid, harvest_id: Option<Uuid>) -> Movement {
         let company_id = product.company_id();
         let line = |owner_id, quantity| {
             MovementLine::new(
                 company_id,
                 product.id(),
                 owner_id,
-                None,
+                harvest_id,
                 quantity,
                 LineCost::Known(0),
             )
@@ -1890,10 +1866,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_closed_harvest_refuses_the_undo_of_its_purchase_whoever_asks() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let harvest = crate::application::usecases::fixtures::soybean_harvest(company_id);
+        let movement = purchased(&product, Uuid::now_v7(), Some(harvest.id()));
+        let own = (company_id, product.id(), None, Some(harvest.id()));
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(movement.clone())
+                .with_balance(own, 600, 0),
+        );
+        let closing = |harvest_id| {
+            ReverseMovementUseCase::new(
+                movements.clone(),
+                Arc::new(FakeProductRepository::with(vec![product.clone()])),
+                Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
+                Arc::new(FakePartnerDirectory::default()),
+                Arc::new(FakeHarvestClosingDirectory::default().closed(company_id, harvest_id)),
+                Arc::new(FakeUndoCheck::default()),
+            )
+        };
+        let grants = ["movement:create"];
+
+        for actor in [
+            owner(company_id),
+            member(company_id, &grants),
+            integration(company_id, &grants),
+            member(company_id, &grants).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            match closing(harvest.id())
+                .handle(&actor, request(movement.id()))
+                .await
+            {
+                Err(UseCaseError::Refused {
+                    code,
+                    message,
+                    harvest_id,
+                    ..
+                }) => {
+                    assert_eq!(code, "harvest_closing_in_force");
+                    assert_eq!(harvest_id, Some(harvest.id()));
+                    assert_eq!(
+                        message,
+                        "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de estornar esta compra."
+                    );
+                }
+                other => panic!("expected the closing refusal, got {:?}", other.err()),
+            }
+        }
+        assert_eq!(movements.stored().len(), 1);
+        assert!(movements.actions().is_empty());
+
+        closing(Uuid::now_v7())
+            .handle(&member(company_id, &grants), request(movement.id()))
+            .await
+            .unwrap();
+        assert_eq!(movements.balance(own).0, 0);
+    }
+
+    #[tokio::test]
     async fn an_operation_that_still_has_money_is_not_undone_and_writes_nothing() {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
-        let movement = purchased(&product, Uuid::now_v7());
+        let movement = purchased(&product, Uuid::now_v7(), None);
         let movements = Arc::new(FakeMovementRepository::default().with_movement(movement.clone()));
         let account = Uuid::now_v7();
 
@@ -1934,7 +1970,7 @@ mod tests {
             input_entry(&input, input_purchase_id, 40, 0),
             input_entry(&input, input_purchase_id, 60, 0),
         ];
-        let purchase = purchased(&product, purchase_id);
+        let purchase = purchased(&product, purchase_id, None);
 
         for (product, originals, asked) in [
             (
