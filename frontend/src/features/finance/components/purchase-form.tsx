@@ -1065,6 +1065,7 @@ function PurchaseForm({
                       }
                       field.onChange(next);
                     }}
+                    onChooseAgain={() => setHarvestManual(true)}
                     onBlur={field.onBlur}
                   />
                 )}

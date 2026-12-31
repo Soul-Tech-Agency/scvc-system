@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, type ComponentProps, type ReactNode, type Ref } from "react";
 
 import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { NoPermissionText, type PickerOption } from "@/components/shared/record-combobox";
@@ -61,6 +61,8 @@ export type HarvestSelectProps = {
   id?: string;
   value: string | null;
   onChange: (value: string | null, harvest: Harvest | null) => void;
+  /** The option already shown was chosen again: `onChange` doesn't tell. */
+  onChooseAgain?: () => void;
   crop?: string | null;
   variant?: "field" | "filter";
   label?: string;
@@ -110,6 +112,7 @@ export function HarvestSelect({
   id,
   value,
   onChange,
+  onChooseAgain,
   crop,
   variant = "field",
   label,
@@ -179,8 +182,23 @@ export function HarvestSelect({
     onChange(next, harvests.find((harvest) => harvest.id === next) ?? null);
   };
 
+  const pressesOf = (
+    option: string,
+  ): Pick<ComponentProps<typeof SelectItem>, "onPointerUp" | "onClick" | "onKeyDown"> =>
+    !onChooseAgain || option !== value
+      ? {}
+      : {
+          onPointerUp: (event) => {
+            if (event.pointerType === "mouse" && !event.defaultPrevented) onChooseAgain();
+          },
+          onClick: onChooseAgain,
+          onKeyDown: ({ key }) => {
+            if (key === "Enter" || key === " ") onChooseAgain();
+          },
+        };
+
   const specialItem = (option: PickerOption) => (
-    <SelectItem key={option.value} value={option.value} textValue={option.label}>
+    <SelectItem key={option.value} value={option.value} textValue={option.label} {...pressesOf(option.value)}>
       <OptionContent
         label={option.label}
         details={[option.description, optionNote?.(option.value)]}
@@ -267,6 +285,7 @@ export function HarvestSelect({
                   value={harvest.id}
                   textValue={harvest.name}
                   disabled={isOptionDisabled?.(harvest.id)}
+                  {...pressesOf(harvest.id)}
                 >
                   <OptionContent
                     label={harvest.name}
