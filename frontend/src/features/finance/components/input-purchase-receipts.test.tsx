@@ -305,7 +305,7 @@ describe("InputPurchasePage, undo one receipt", () => {
     renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership });
     const section = await delivery();
     expect(within(section).getByText("05/03/2027 · Maria")).toBeInTheDocument();
-    expect(within(section).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: /^Estornar/ })).not.toBeInTheDocument();
   });
 });
 

@@ -32,7 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
@@ -821,6 +821,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const answerLost = useRef(false);
   const focusAfterSave = useRef(false);
   const focusProduct = useRef<number | null>(null);
+  const focusArrival = useRef(false);
   const [resetKey, setResetKey] = useState(0);
   const [status, setStatus] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -860,6 +861,12 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   useEffect(() => {
     if (!isSubmitting && enteredStock !== null) enteredAlert.current?.focus();
   }, [isSubmitting, enteredStock]);
+
+  useEffect(() => {
+    if (isSubmitting || !asksArrival || !focusArrival.current) return;
+    focusArrival.current = false;
+    form.setFocus("arrival");
+  }, [isSubmitting, asksArrival, form]);
 
   useEffect(() => {
     const index = focusProduct.current;
@@ -912,8 +919,13 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
     const read = settings.data ? settings : await settings.refetch();
     if (!read.data) throw read.error;
     if (areInputReceiptsActive(read.data) && valid.awaitsDelivery === undefined) {
-      form.setError("arrival", { type: "required", message: INPUT_PURCHASE_MESSAGES.arrival });
-      return;
+      focusArrival.current = true;
+      throw new ApiError({
+        status: 422,
+        code: "invalid",
+        message: INPUT_PURCHASE_MESSAGES.arrival,
+        field: "awaits_delivery",
+      });
     }
     const choice = valid.payment.mode === "paid" ? valid.payment.account : "";
     const paid = sentPayment.of(

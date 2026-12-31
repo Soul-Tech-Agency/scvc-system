@@ -167,9 +167,14 @@ pub struct NotChargedCommissionData {
     #[schema(required = true)]
     payable: Option<NotChargedBrokerPayableData>,
     /// The part already paid, proposed as a debit of the broker; `null` when there is none or
-    /// `reverse_commission` was not sent. Nothing is collected from the broker
+    /// `reverse_commission` was not sent. Nothing is collected from the broker by itself, unless
+    /// `broker_debit_confirms`
     #[schema(required = true)]
     broker_debit_proposed: Option<i64>,
+    /// Confirming also makes the broker's debit a receivable due today; `false` or missing: it is
+    /// only proposed
+    #[schema(required = false)]
+    broker_debit_confirms: bool,
 }
 
 impl From<PreviewedCommission> for NotChargedCommissionData {
@@ -195,6 +200,7 @@ impl From<PreviewedCommission> for NotChargedCommissionData {
                     settled: payable.settled,
                 }),
             broker_debit_proposed: commission.broker_debit_proposed,
+            broker_debit_confirms: commission.broker_debit_confirms,
         }
     }
 }
@@ -330,12 +336,12 @@ pub async fn preview(
     request_body = RegisterNotChargedBody,
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again, whatever happened since to the title's version, what it owes or the preview's token: the title as it is now; nothing is saved", body = NotChargedTitleBody),
-        (status = 201, description = "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
+        (status = 201, description = "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit, a receivable due today when the preview said `broker_debit_confirms`. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
         (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`); expense categories have both names of the category of the broker's debit (`category_name_in_use`)", body = ErrorBody),
         (status = 422, description = "As the preview; the `Idempotency-Key` already saved a register with another body (`idempotency_key_reused`), or that one was reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

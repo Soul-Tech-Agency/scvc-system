@@ -157,7 +157,8 @@ describe("Encerrar o que falta", () => {
     for (const box of within(dialog).getAllByRole("checkbox")) await userEvent.click(box);
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Não vem mais.");
     await confirmClose(dialog);
-    expect(await within(dialog).findByText(CHANGED)).toBeInTheDocument();
+    const alert = (await within(dialog).findByText(CHANGED)).closest<HTMLElement>("[role=alert]");
+    await waitFor(() => expect(alert).toHaveFocus());
     serveInputPurchase(() => closed());
     await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(within(dialog).getAllByRole("checkbox")).toHaveLength(1));
@@ -165,6 +166,30 @@ describe("Encerrar o que falta", () => {
     await confirmClose(dialog);
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toEqual({ version: 4, lines: [2], reason: "Não vem mais." });
+  });
+
+  it.each<[string, Partial<InputPurchase>, string]>([
+    [
+      "nothing is missing",
+      { items: [adubo, semente].map((item) => ({ ...item, missing_quantity: 0, missing_cost: 0 })) },
+      "Não falta mais nada nesta compra.",
+    ],
+    ["the purchase was undone", { status: "canceled", delivery: null }, "Esta compra foi estornada ou desfeita."],
+  ])("closes and says why when, read again, %s", async (_, overrides, text) => {
+    const info = vi.spyOn(notify, "info");
+    info.mockClear();
+    serveAct("/input-purchases/{id}/closings", () => refused(409, "conflict", "O registro mudou."));
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    const dialog = await openClose();
+    await userEvent.click(within(dialog).getAllByRole("checkbox")[0]);
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Não vem mais.");
+    await confirmClose(dialog);
+    await within(dialog).findByText(CHANGED);
+    serveInputPurchase(() => waiting({ version: 5, ...overrides }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(info).toHaveBeenCalledWith(text);
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: /^Situação:/ })).toHaveFocus());
   });
 
   it("puts the server's refusal under its field", async () => {
@@ -232,6 +257,26 @@ describe("Reabrir o que falta", () => {
       await confirm(dialog);
       expect(bodies.at(-1)).toEqual({ version: 6, reason: "Chegou depois." });
     });
+  });
+
+  it("closes and says so when, read again, somebody already reopened it", async () => {
+    const info = vi.spyOn(notify, "info");
+    info.mockClear();
+    const reopened = { at: "2027-04-11T13:00:00Z", by_name: "João", reason: "Chegou depois." };
+    serveAct("/input-purchases/{id}/closings/{closing_id}/reopen", () =>
+      refused(409, "conflict", "O registro mudou."),
+    );
+    serveInputPurchase(() => closed());
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    const dialog = await openReopen();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Chegou depois.");
+    await confirm(dialog);
+    await within(dialog).findByText(CHANGED);
+    serveInputPurchase(() => waiting({ version: 5, closings: [{ ...closing, reopened }] }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(info).toHaveBeenCalledWith("Este item já tinha sido reaberto.");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: /^Situação:/ })).toHaveFocus());
   });
 });
 

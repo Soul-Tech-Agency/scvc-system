@@ -1,11 +1,9 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{BROKER_DEBIT_ACTIVE, authorize, with_labels};
-use crate::application::repositories::traits::commission_repository::{
-    BrokerDebitFilter, BrokerDebitLine,
-};
-use crate::application::usecases::{Labels, Ports, Repositories, page};
+use super::{BROKER_DEBIT_ACTIVE, authorize, line, with_labels};
+use crate::application::repositories::traits::commission_repository::BrokerDebitLine;
+use crate::application::usecases::{Labels, Ports, Repositories};
 
 pub struct GetBrokerDebitRequest {
     pub id: Uuid,
@@ -37,23 +35,22 @@ impl GetBrokerDebitUseCase {
         request: GetBrokerDebitRequest,
     ) -> Result<GetBrokerDebitResponse, UseCaseError> {
         authorize(actor)?;
-        let mut lines = if self.active {
-            let filter = BrokerDebitFilter {
-                proposal_id: Some(request.id),
-                ..BrokerDebitFilter::default()
-            };
-            self.repositories
-                .commissions
-                .list_broker_debits(actor.company_id(), &filter, &page(None, None)?)
-                .await?
-                .items
-        } else {
-            Vec::new()
-        };
-        let labels = with_labels(&self.repositories, &self.ports, actor, &mut lines).await?;
-        let data = lines.pop().ok_or(UseCaseError::NotFound("broker_debit"))?;
-        Ok(GetBrokerDebitResponse { data, labels })
+        if !self.active {
+            return Err(UseCaseError::NotFound("broker_debit"));
+        }
+        detail(&self.repositories, &self.ports, actor, request.id).await
     }
+}
+
+pub(super) async fn detail(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<GetBrokerDebitResponse, UseCaseError> {
+    let mut data = line(repositories, actor, id).await?;
+    let labels = with_labels(repositories, ports, actor, std::slice::from_mut(&mut data)).await?;
+    Ok(GetBrokerDebitResponse { data, labels })
 }
 
 #[cfg(test)]

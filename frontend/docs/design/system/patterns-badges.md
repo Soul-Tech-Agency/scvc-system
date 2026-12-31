@@ -131,6 +131,11 @@ A baixa of kind `offset` (barter) carries **Compensado na troca** (`secondary`, 
 | | **Ganha** | `success` | `CheckCircle2` | earned by a delivery (or by the fixed amount) |
 | | **Cancelada** | `outline` neutral | `Ban` | its delivery was undone; it left the broker's conta |
 | | **Revertida** | `secondary` | `Undo2` | its delivery was undone after the commission was paid; it stays for the clerk to settle by hand |
+| A broker's returned commission (`broker-debits.md`) | **Para decidir** | `warning` | `Clock` | a paid commission of an undone load; nothing is charged yet |
+| | **Confirmada** | `success` | `CircleCheck` | it has a receivable |
+| | **A conferir** | `warning` | `TriangleAlert` | beside Confirmada: the load came back, or the payment was undone, after he gave the money back |
+| | **Recusada** | `secondary` | `CircleSlash` | an owner gave it up |
+| | **Cancelada** | `outline` | `Ban` | it left by itself: the load came back, or the payment was undone |
 | A brokerage with no payment date | **Sem data** | `warning` | `CalendarX2` | "a pagar, sem data": the commissions wait for a date, and no conta exists yet |
 | A partner's payment account | **Principal** | `default` | `Star` | the account used by default |
 

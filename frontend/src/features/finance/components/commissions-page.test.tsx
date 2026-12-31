@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner } from "@/test/factories";
+import { aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -12,11 +12,20 @@ import {
   BROKER_ID,
   BROKER_TITLE_ID,
   SALE_CONTRACT_ID,
+  aBrokerDebit,
   aBrokerage,
   aCommission,
   aSaleContract,
 } from "../test/factories";
-import { lastQuery, renderPage, serveCommissions, serveContract, servePartners } from "../test/helpers";
+import {
+  lastQuery,
+  renderPage,
+  serveBrokerDebits,
+  serveCommissions,
+  serveContract,
+  servePartners,
+} from "../test/helpers";
+import type { BrokerDebit as BrokerDebitRow } from "../api/broker-debits";
 import { CommissionsPage } from "./commissions-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -198,6 +207,71 @@ describe("CommissionsPage", () => {
     expect(
       screen.getByText("Nenhuma comissão corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."),
     ).toBeInTheDocument();
+  });
+
+  it("says how many returns wait for a decision and how many to check, and leads to them", async () => {
+    serveCommissions(() => [earned], totals);
+    const rows: Record<string, BrokerDebitRow[]> = {
+      waiting: [aBrokerDebit(), aBrokerDebit({ id: "d2" })],
+      to_check: [aBrokerDebit({ id: "d3" })],
+    };
+    const served = serveBrokerDebits((query) => rows[query.get("status") ?? ""] ?? Object.values(rows).flat());
+    renderPage(<CommissionsPage />);
+    expect(await screen.findByText("2 devoluções de corretor para decidir.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver as devoluções de corretor" })).toHaveAttribute(
+      "href",
+      "/financeiro/comissoes/devolucoes?situacao=waiting",
+    );
+    expect(await screen.findByText("1 devolução de corretor a conferir.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver as devoluções a conferir" })).toHaveAttribute(
+      "href",
+      "/financeiro/comissoes/devolucoes?situacao=to_check",
+    );
+    expect(served.queries.every((query) => query.get("per_page") === "1")).toBe(true);
+  });
+
+  it("keeps only the button when nothing waits", async () => {
+    serveCommissions(() => [earned], totals);
+    const served = serveBrokerDebits((query) => (query.has("status") ? [] : [aBrokerDebit({ status: "declined" })]));
+    renderPage(<CommissionsPage />);
+    expect(await screen.findByRole("link", { name: "Devoluções" })).toHaveAttribute(
+      "href",
+      "/financeiro/comissoes/devolucoes",
+    );
+    await waitFor(() => expect(served.queries).toHaveLength(3));
+    expect(screen.queryByText(/para decidir|a conferir/)).not.toBeInTheDocument();
+  });
+
+  it("is today's page while the server has no return to show, or can't say", async () => {
+    serveCommissions(() => [earned], totals);
+    const none = serveBrokerDebits(() => []);
+    const first = renderPage(<CommissionsPage />);
+    await screen.findByRole("table");
+    await waitFor(() => expect(none.queries).toHaveLength(1));
+    expect(screen.queryByRole("link", { name: "Devoluções" })).not.toBeInTheDocument();
+    first.unmount();
+
+    const failed = vi.fn();
+    server.use(
+      http.get("/broker-debits", ({ response }) => {
+        failed();
+        return response(500).json(errorBody("internal", "Erro interno. Tente novamente."));
+      }),
+    );
+    renderPage(<CommissionsPage />);
+    await screen.findByRole("table");
+    await waitFor(() => expect(failed).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: "Devoluções" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/para decidir|a conferir|Erro interno/)).not.toBeInTheDocument();
+  });
+
+  it("says nothing of returns to who can't see the contas", async () => {
+    serveCommissions(() => [earned], totals);
+    const served = serveBrokerDebits(() => [aBrokerDebit()]);
+    renderPage(<CommissionsPage />, { membership: restrictedTo("commission:read") });
+    await screen.findByRole("table");
+    expect(screen.queryByRole("link", { name: "Devoluções" })).not.toBeInTheDocument();
+    expect(served.queries).toHaveLength(0);
   });
 
   it("is forbidden without commission:read", () => {

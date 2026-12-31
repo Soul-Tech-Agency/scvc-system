@@ -769,6 +769,8 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         ("contract_advance/undo_deduction.rs", "period_lock::commit("),
         ("contract_advance/undo_return.rs", "period_lock::commit("),
         ("encontro.rs", "period_lock::commit("),
+        ("broker_debit/confirm.rs", "period_lock::commit("),
+        ("broker_debit/decline.rs", "period_lock::commit("),
         ("card/pay_bill.rs", "period_lock::commit("),
         ("card/remove_payment.rs", "period_lock::commit("),
         ("account/register.rs", "period_lock::commit_opening("),

@@ -692,6 +692,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/broker-debits/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_broker_debit_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/broker-debits/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_broker_debit_decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cameras": {
         parameters: {
             query?: never;
@@ -12012,6 +12044,19 @@ export interface components {
             /** @description The `item_id` of each item done; the others stay unchecked. */
             checked_item_ids: string[];
         };
+        ConfirmBrokerDebitBody: {
+            /**
+             * Format: date
+             * @description Not before today (Brasília)
+             * @example 2026-04-10
+             */
+            due_on: string;
+            /**
+             * Format: int64
+             * @description The proposal's current one
+             */
+            version: number;
+        };
         ConfirmCompanyPurgeBody: {
             /** @example 012345 */
             code: string;
@@ -13646,6 +13691,18 @@ export interface components {
              * @example 3
              */
             version?: number | null;
+        };
+        DeclineBrokerDebitBody: {
+            /**
+             * @description 10 to 200 characters after trimming, no control character (personal data)
+             * @example Combinado com o corretor
+             */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The proposal's current one
+             */
+            version: number;
         };
         DeductContractAdvanceBody: {
             /**
@@ -18124,9 +18181,15 @@ export interface components {
         };
         NotChargedCommissionData: {
             /**
+             * @description Confirming also makes the broker's debit a receivable due today; `false` or missing: it is
+             *     only proposed
+             */
+            broker_debit_confirms?: boolean;
+            /**
              * Format: int64
              * @description The part already paid, proposed as a debit of the broker; `null` when there is none or
-             *     `reverse_commission` was not sent. Nothing is collected from the broker
+             *     `reverse_commission` was not sent. Nothing is collected from the broker by itself, unless
+             *     `broker_debit_confirms`
              */
             broker_debit_proposed: number | null;
             commissions: components["schemas"]["NotChargedLiveCommissionData"][];
@@ -34199,6 +34262,194 @@ export interface operations {
             };
             /** @description No such proposal in the company, or the feature is off (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_broker_debit_confirm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The proposal's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmBrokerDebitBody"];
+            };
+        };
+        responses: {
+            /** @description The proposal, confirmed, with its receivable */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerDebitBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `commission:read`, `title:read` or `title:create`, or not a person on the screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such proposal in the company, its broker was removed, or the feature is off (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another `version`, already decided, left by itself, or worth another amount now, which is saved (`broker_debit_changed`); expense categories have both names of its category (`category_name_in_use`); two people at the same instant (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A due date missing or before today (`invalid` on `due_on`), or a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_broker_debit_decline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The proposal's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineBrokerDebitBody"];
+            };
+        };
+        responses: {
+            /** @description The proposal, declined: nothing is charged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerDebitBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner, or not a person on the screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such proposal in the company, or the feature is off (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another `version`, already decided, or left by itself (`broker_debit_changed`); two people at the same instant (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A reason too short, too long or with a control character (`invalid` on `reason`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -92232,7 +92483,7 @@ export interface operations {
                     "application/json": components["schemas"]["NotChargedTitleBody"];
                 };
             };
-            /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit. The title as `finance_title_get` answers it */
+            /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit, a receivable due today when the preview said `broker_debit_confirms`. The title as `finance_title_get` answers it */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -92277,7 +92528,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`) */
+            /** @description The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`); expense categories have both names of the category of the broker's debit (`category_name_in_use`) */
             409: {
                 headers: {
                     [name: string]: unknown;

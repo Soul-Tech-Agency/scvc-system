@@ -42,6 +42,9 @@ export const handlers = [
   http.get("/cards", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
   ),
+  http.get("/broker-debits", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
+  ),
   http.get("/purchase-requests/{id}/quotes/{quote_id}/files", ({ response }) =>
     response(200).json({ data: [], meta: { can_send: true } }),
   ),

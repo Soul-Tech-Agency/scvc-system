@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { REQUEST_EXPENSE, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { BROKER_DEBIT_ID, REQUEST_EXPENSE, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
 import { renderPage, serveAccounts, serveTitle } from "../test/helpers";
 import { TitlePage } from "./title-page";
 
@@ -94,6 +94,29 @@ describe("TitlePage: the origin", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Fixação de Soja" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Fixação" })).not.toBeInTheDocument();
     expect(reads.count).toBe(0);
+  });
+
+  it("leads the conta of a returned commission to its return, only for who sees commissions", async () => {
+    const debit = aTitle({
+      kind: "receivable",
+      description: "Devolução de comissão: contrato de venda de Soja (Soja 2025/26)",
+      partner_name: "João",
+      origin: "broker_debit",
+      origin_id: BROKER_DEBIT_ID,
+    });
+    const text =
+      "Esta conta é de uma devolução de comissão confirmada. Se não for cobrar, o dono pode usar “Não cobrar”.";
+    const href = `/financeiro/comissoes/devolucoes?situacao=confirmed&proposta=${BROKER_DEBIT_ID}`;
+    serveTitle(() => debit);
+    const owner = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a devolução de comissão" })).toHaveAttribute("href", href);
+    expect(screen.getByRole("link", { name: "Débito do corretor" })).toHaveAttribute("href", href);
+    owner.unmount();
+
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />, { membership: restrictedTo("title:read") });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver a devolução de comissão" })).not.toBeInTheDocument();
   });
 
   it("writes Manual in plain text for a conta typed by hand", async () => {

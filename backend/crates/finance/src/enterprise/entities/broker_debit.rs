@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use crate::enterprise::entities::commission_reversal::BrokerDebitProposal;
 use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
 
 /// A debit proposed to a broker (ADR 0037 R2 12.3), as its last change leaves it.
@@ -30,6 +31,8 @@ pub struct BrokerDebitEvent {
     pub cause: Option<BrokerDebitCause>,
     /// What the debit is worth after it.
     pub amount: i64,
+    /// The receivable a confirmed debit became.
+    pub title_id: Option<Uuid>,
     /// What a person typed with it.
     pub reason: Option<String>,
     /// `None` when the system did it.
@@ -38,24 +41,66 @@ pub struct BrokerDebitEvent {
 }
 
 impl BrokerDebit {
+    /// What the broker has to give back when it is proposed.
+    pub fn proposed(proposal: &BrokerDebitProposal) -> Self {
+        Self {
+            proposal_id: proposal.id(),
+            company_id: proposal.company_id(),
+            commission_id: proposal.commission_id(),
+            created_at: proposal.created_at(),
+            amount: proposal.amount(),
+            seq: 0,
+            declined: false,
+            to_check: false,
+        }
+    }
+
     /// Takes `less` off the debit. One with something `settled` on its bill is left for a person to
     /// check: the bill can't follow.
     pub fn lower(&mut self, less: i64, settled: bool, cause: BrokerDebitCause) -> BrokerDebitEvent {
         self.amount -= less;
-        self.seq += 1;
         self.to_check = settled;
+        let kind = match (settled, self.amount) {
+            (true, _) => BrokerDebitEventKind::ToCheck,
+            (false, 0) => BrokerDebitEventKind::Canceled,
+            (false, _) => BrokerDebitEventKind::Reduced,
+        };
+        BrokerDebitEvent {
+            cause: Some(cause),
+            ..self.change(kind)
+        }
+    }
+
+    /// `by` confirmed it, and it became the receivable `title_id`.
+    pub fn confirm(&mut self, title_id: Uuid, by: Uuid) -> BrokerDebitEvent {
+        BrokerDebitEvent {
+            title_id: Some(title_id),
+            created_by: Some(by),
+            ..self.change(BrokerDebitEventKind::Confirmed)
+        }
+    }
+
+    /// `by` gave it up: nothing is charged.
+    pub fn decline(&mut self, reason: String, by: Uuid) -> BrokerDebitEvent {
+        self.declined = true;
+        BrokerDebitEvent {
+            reason: Some(reason),
+            created_by: Some(by),
+            ..self.change(BrokerDebitEventKind::Declined)
+        }
+    }
+
+    fn change(&mut self, kind: BrokerDebitEventKind) -> BrokerDebitEvent {
+        self.seq += 1;
         BrokerDebitEvent {
             id: Uuid::now_v7(),
             company_id: self.company_id,
             proposal_id: self.proposal_id,
             seq: self.seq,
-            kind: match (settled, self.amount) {
-                (true, _) => BrokerDebitEventKind::ToCheck,
-                (false, 0) => BrokerDebitEventKind::Canceled,
-                (false, _) => BrokerDebitEventKind::Reduced,
-            },
-            cause: Some(cause),
+            kind,
+            cause: None,
             amount: self.amount,
+            title_id: None,
             reason: None,
             created_by: None,
             created_at: Utc::now(),

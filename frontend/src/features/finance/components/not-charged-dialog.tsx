@@ -286,7 +286,12 @@ function PreviewView({
       {commission.broker_debit_proposed ? (
         <Alert variant="warning" role="status">
           <TriangleAlert aria-hidden="true" />
-          <AlertDescription>{NOT_CHARGED_TEXTS.brokerDebit(commission.broker_debit_proposed)}</AlertDescription>
+          <AlertDescription>
+            {NOT_CHARGED_TEXTS.brokerDebit(
+              commission.broker_debit_proposed,
+              commission.broker_debit_confirms === true,
+            )}
+          </AlertDescription>
         </Alert>
       ) : null}
       <p className="text-sm text-muted-foreground">{NOT_CHARGED_TEXTS.noBank}</p>

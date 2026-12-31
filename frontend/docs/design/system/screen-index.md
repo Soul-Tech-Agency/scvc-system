@@ -205,6 +205,7 @@ Batch 1 (backlog #26 to #29): taxes withheld from grain purchases, a broker on c
 | Nota do produtor e impostos de uma compra | `/comercial/compras/{id}/impostos` | `screens/finance/purchase-withholding-form.md` |
 | Impostos retidos de um parceiro (how each tax is withheld from a producer) | `/parceiros/{id}/impostos-retidos` | `screens/party/producer-withholdings.md` |
 | Comissões (the brokers' commissions, with the totals) | `/financeiro/comissoes` | `screens/finance/commissions.md` |
+| Devoluções de corretor (a paid commission of an undone load: confirm, refuse, history) | `/financeiro/comissoes/devolucoes` | `screens/finance/broker-debits.md` |
 | Definir a data de pagamento ao corretor (a dialog opened from a contract and from the commissions) | none | `screens/finance/broker-due-date-dialog.md` |
 | Mudar ou dar o número do contrato (a dialog opened from a contract's page, also a closed one) | none | `screens/finance/contract-number-dialog.md` |
 | Contas para pagamento de um parceiro | `/parceiros/{id}/contas-para-pagamento` | `screens/party/payment-accounts.md` |

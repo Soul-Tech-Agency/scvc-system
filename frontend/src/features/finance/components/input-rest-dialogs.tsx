@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -37,7 +37,6 @@ import {
   useReopenInputRest,
   type InputPurchase,
 } from "../api/input-purchases";
-import { inputPurchaseKeys } from "../api/keys";
 import { itemNames, lineOf, quantityText, type InputClosing } from "../lib/input-delivery";
 import { titleHref } from "../lib/paths";
 import { RefreshAlert } from "./detail-parts";
@@ -63,6 +62,9 @@ export const INPUT_REST_TEXTS = {
     `${quantity} volta para “Falta receber”${cost ? `, com o custo de ${cost}` : ""}. O encerramento continua no histórico como “Estornado”.`,
   reopening: "Reabrindo…",
   reopened: "Item reaberto.",
+  alreadyReopened: "Este item já tinha sido reaberto.",
+  nothingMissing: "Não falta mais nada nesta compra.",
+  undone: "Esta compra foi estornada ou desfeita.",
 };
 
 const REOPEN_REASON = { label: "Motivo do estorno", required: "Informe o motivo do estorno." };
@@ -90,6 +92,10 @@ function missingLines(purchase: InputPurchase): MissingLine[] {
   });
 }
 
+function isStanding(purchase: InputPurchase): boolean {
+  return purchase.status === "registered" && !purchase.undone;
+}
+
 export function hasMissing(purchase: InputPurchase): boolean {
   return missingLines(purchase).length > 0;
 }
@@ -111,17 +117,28 @@ function CloseRestForm({
   const canSeeTitles = useCan("title:read");
   const [purchase, setPurchase] = useState(given);
   const [refused, setRefused] = useState<string | null>(null);
+  const refusedRef = useRef<HTMLDivElement>(null);
   const rows = missingLines(purchase);
   const form = useForm<CloseValues>({
     resolver: zodResolver(closeSchema),
     defaultValues: { lines: rows.length === 1 ? [rows[0].line] : [], reason: "" },
   });
 
+  const { isSubmitting } = form.formState;
+
+  useEffect(() => {
+    if (refused !== null && !isSubmitting) refusedRef.current?.focus();
+  }, [refused, isSubmitting]);
+
   const refresh = async () => {
     try {
       const fresh = await queryClient.fetchQuery({ ...inputPurchaseQueryOptions(given.id), staleTime: 0 });
       const missing = missingLines(fresh).map(({ line }) => line);
-      if (fresh.status !== "registered" || fresh.undone || missing.length === 0) return onCancel();
+      if (!isStanding(fresh) || missing.length === 0) {
+        notify.info(isStanding(fresh) ? INPUT_REST_TEXTS.nothingMissing : INPUT_REST_TEXTS.undone);
+        onDone();
+        return;
+      }
       form.setValue("lines", form.getValues("lines").filter((line) => missing.includes(line)));
       setPurchase(fresh);
       setRefused(null);
@@ -145,7 +162,7 @@ function CloseRestForm({
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
-      {refused === null ? null : <RefreshAlert message={refused} onRefresh={() => void refresh()} />}
+      {refused === null ? null : <RefreshAlert alertRef={refusedRef} message={refused} onRefresh={() => void refresh()} />}
       {priced && canSeeTitles && purchase.title_id ? (
         <TextLink href={titleHref(purchase.title_id, "payable")} className="self-start text-sm">
           {INPUT_REST_TEXTS.seeTitle}
@@ -277,13 +294,25 @@ export function ReopenInputRestDialog({
   const queryClient = useQueryClient();
   const reopen = useReopenInputRest();
   const priced = useCan("input_purchase:read");
+  const refresh = async () => {
+    try {
+      const fresh = await queryClient.fetchQuery({ ...inputPurchaseQueryOptions(purchase.id), staleTime: 0 });
+      const current = fresh.closings?.find(({ id }) => id === target?.closing.id);
+      if (isStanding(fresh) && !current?.reopened) return;
+      notify.info(isStanding(fresh) ? INPUT_REST_TEXTS.alreadyReopened : INPUT_REST_TEXTS.undone);
+      onDone();
+      onOpenChange(false);
+    } catch (error) {
+      if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
+    }
+  };
   const refreshButton = (
     <Button
       type="button"
       variant="outline"
       size="sm"
       className="mt-1 text-foreground max-md:h-11"
-      onClick={() => void queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.detail(purchase.id) })}
+      onClick={() => void refresh()}
     >
       {INPUT_UNDO_TEXTS.refresh}
     </Button>

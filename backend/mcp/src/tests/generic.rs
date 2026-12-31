@@ -929,7 +929,7 @@ async fn a_removal_has_no_body_and_shows_the_record_it_removes() {
     assert!(
         answer["items"][0]["lines"]
             .to_string()
-            .contains("fica registrado, mas não volta para as telas")
+            .contains("fica registrado, e só alguns registros, como contratos e contas bancárias, podem voltar para as telas")
     );
     assert!(answer["items"][0].get("after").is_none());
 }
@@ -988,7 +988,7 @@ async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|line| line == "fica registrado, mas não volta para as telas"),
+            .any(|line| line == "fica registrado, e só alguns registros, como contratos e contas bancárias, podem voltar para as telas"),
         "{item}"
     );
     assert_eq!(item["detail"]["partner"], "Produtor");
@@ -1104,7 +1104,7 @@ async fn an_entry_is_reversed_only_with_a_reason() {
     ] {
         assert!(lines.contains(shown), "{lines}");
     }
-    assert!(!lines.contains("não volta para as telas"), "{lines}");
+    assert!(!lines.contains("voltar para as telas"), "{lines}");
     for body in [json!({}), json!({ "reason": "engano" })] {
         let (error, answer) = preview(&server, FULL, remove(body)).await;
         assert!(error, "{answer}");
@@ -1149,7 +1149,7 @@ async fn a_contract_is_removed_only_with_a_reason_and_a_removed_one_takes_no_wri
     ] {
         assert!(lines.contains(shown), "{lines}");
     }
-    assert!(!lines.contains("não volta para as telas"), "{lines}");
+    assert!(!lines.contains("voltar para as telas"), "{lines}");
     for body in [json!({}), json!({ "reason": "engano" })] {
         let (error, answer) = preview(&live, FULL, remove(body)).await;
         assert!(error, "{answer}");
