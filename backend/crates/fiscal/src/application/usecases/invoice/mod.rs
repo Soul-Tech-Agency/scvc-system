@@ -17,6 +17,7 @@ pub mod maintenance;
 pub mod partner_draft;
 pub mod payroll;
 pub mod preview;
+pub mod purchase_draft;
 pub mod purge;
 pub mod received_xml;
 pub mod remove;

@@ -45,7 +45,7 @@ impl From<TicketView> for InvoiceTicketData {
             id: ticket.id,
             code: ticket.code,
             day: ticket.day,
-            weight_kg: ticket.weight_grams.map(kilograms),
+            weight_kg: ticket.weight_grams.map(|grams| decimal(grams, 3)),
             removed: ticket.removed,
         }
     }
@@ -56,8 +56,11 @@ pub struct InvoiceTicketBody {
     data: InvoiceTicketData,
 }
 
-fn kilograms(grams: i64) -> String {
-    format!("{}.{:03}", grams / 1000, grams % 1000)
+/// An amount counted in its last decimal place, without zeros to spare.
+pub(super) fn decimal(amount: i64, places: u32) -> String {
+    let unit = 10_i64.pow(places);
+    let width = places as usize;
+    format!("{}.{:0width$}", amount / unit, amount % unit)
         .trim_end_matches('0')
         .trim_end_matches('.')
         .to_string()
@@ -138,14 +141,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_weight_goes_in_kilograms_without_zeros_to_spare() {
-        for (grams, text) in [
-            (29_700_000, "29700"),
-            (17_459_500, "17459.5"),
-            (17_459_050, "17459.05"),
-            (0, "0"),
+    fn an_amount_goes_with_its_decimals_and_without_zeros_to_spare() {
+        for (amount, places, text) in [
+            (29_700_000, 3, "29700"),
+            (17_459_500, 3, "17459.5"),
+            (17_459_050, 3, "17459.05"),
+            (0, 3, "0"),
+            (300_000_000, 4, "30000"),
+            (10_333_000_000, 10, "1.0333"),
+            (333, 10, "0.0000000333"),
         ] {
-            assert_eq!(kilograms(grams), text);
+            assert_eq!(decimal(amount, places), text);
         }
     }
 }

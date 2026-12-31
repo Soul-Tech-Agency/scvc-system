@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::import_repository::{keyed_notes, tombstone};
 use super::note_writes::{
-    apply, caller_of, lock_title_link, mark_late, note_changed, refuse_closed, retype,
+    apply, caller_of, lock_title_link, mark_late, month_closed, note_changed, refuse_closed, retype,
 };
 use super::numbering::{HIGHEST_ISSUED_NUMBER, NEXT_FREE_NUMBER};
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
@@ -1276,6 +1276,32 @@ impl InvoiceRepository for PgInvoiceRepository {
         .transpose()
     }
 
+    async fn check_month(&self, company_id: Uuid, invoice_id: Uuid) -> Result<(), RepositoryError> {
+        let Some(closed_months) = &self.closed_months else {
+            return Ok(());
+        };
+        let month: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT date_trunc('month', coalesce(recorded_month, issued_on))::date
+             FROM fiscal.invoices
+             WHERE id = $1 AND company_id = $2 AND direction = 'received'",
+        )
+        .bind(invoice_id)
+        .bind(company_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(month) = month else {
+            return Ok(());
+        };
+        if closed_months
+            .closed(company_id, &[month])
+            .await?
+            .contains(&month)
+        {
+            return Err(month_closed(month));
+        }
+        Ok(())
+    }
+
     async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
         write_idempotency::find(&self.pool, attempt).await
     }
@@ -2266,6 +2292,29 @@ mod tests {
             .await;
 
         assert!(matches!(outcome, Err(UseCaseError::PeriodClosed { .. })));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn check_month_refuses_a_closed_month_and_takes_a_late_note_by_the_one_it_came_in(
+        pool: PgPool,
+    ) {
+        let (invoice, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
+
+        let closed = repository
+            .check_month(invoice.company_id(), invoice.id())
+            .await;
+        sqlx::query(
+            "UPDATE fiscal.invoices SET recorded_month = DATE '2026-11-01', late_remark = 'Nota de 10/2026 lançada depois do fechamento.'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let late = repository
+            .check_month(invoice.company_id(), invoice.id())
+            .await;
+
+        assert!(is_closed(closed));
+        assert!(late.is_ok());
     }
 
     #[sqlx::test(migrations = false)]
