@@ -51,8 +51,18 @@ const total = async (world: World, productId: string) =>
 
 const ticketOf = (world: World, id: string) => api<Ticket>(world, "get", `/tickets/${id}`);
 
+// Linked aliases reach the stock only on the next every-minute job.
 async function posted(world: World, id: string): Promise<void> {
-  await expect.poll(async () => (await ticketOf(world, id)).stock_status, { timeout: 30_000 }).toBe("posted");
+  await expect.poll(async () => (await ticketOf(world, id)).stock_status, { timeout: 150_000 }).toBe("posted");
+}
+
+async function resendHeld(world: World, data: unknown): Promise<void> {
+  const response = await world.request.post(`${API_URL}/tickets`, {
+    headers: { Origin: ORIGIN, "X-Company-Id": world.companyId },
+    data,
+  });
+  expect(response.status(), await response.text()).toBe(409);
+  expect(await response.json()).toMatchObject({ error: { code: "ticket_in_stock" } });
 }
 
 async function scaleOf(world: World) {
@@ -90,7 +100,7 @@ async function link(world: World, products: Record<string, string>): Promise<voi
 test("fills the farm's harvest from the grain merchant's ticket and shows the grain the merchant holds", async ({
   page,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const merchant = await newWorld(page, "vinculo");
   const soy = await grain(merchant);
   const document = randomCpf();
@@ -140,8 +150,8 @@ test("fills the farm's harvest from the grain merchant's ticket and shows the gr
   }, company.id);
 
   await open(page, `/lavoura/colheitas/nova?plantio=${planting.id}`);
-  await expect(page.getByRole("combobox", { name: "Talhão" })).toContainText("Talhão E2E");
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "A carga" })).toBeVisible();
+  await expect(page.getByText(/Talhão E2E/).first()).toBeVisible();
   await page.getByRole("button", { name: "Escolher ticket da cerealista" }).click();
   const dialog = page.getByRole("dialog", { name: "Escolher ticket da cerealista" });
   const choice = dialog.getByRole("button", { name: new RegExp(`Ticket ${weighed.scale_code} ·`) });
@@ -169,7 +179,7 @@ test("fills the farm's harvest from the grain merchant's ticket and shows the gr
 });
 
 test("holds what the scale changed or removed until a person decides", async ({ page }) => {
-  test.setTimeout(420_000);
+  test.setTimeout(600_000);
   const world = await newWorld(page, "revisar");
   const soy = await grain(world);
   const scaleId = await scaleOf(world);
@@ -184,8 +194,8 @@ test("holds what the scale changed or removed until a person decides", async ({ 
   for (const id of sent) await posted(world, id);
   expect(await total(world, soy.productId)).toBe(60_000_000);
 
-  await send(world, "post", "/tickets", { ...kept, gross_weight_kg: 32_000 });
-  await send(world, "post", "/tickets", { ...accepted, gross_weight_kg: 35_000 });
+  await resendHeld(world, { ...kept, gross_weight_kg: 32_000 });
+  await resendHeld(world, { ...accepted, gross_weight_kg: 35_000 });
   await send(world, "put", `/scales/${scaleId}/tickets/7003/presence`, {
     present: false,
     observed_at: new Date(Date.now() - 1_000).toISOString(),
@@ -227,7 +237,7 @@ test("holds what the scale changed or removed until a person decides", async ({ 
 });
 
 test("marks the heavy ticket and the ones with one discount or none, all of them in the stock", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(360_000);
   const world = await newWorld(page, "marcas");
   const soy = await grain(world);
   const corn = await api<{ id: string }>(world, "post", "/products", {
@@ -354,9 +364,11 @@ test("forecasts the lowest balance from the bills to pay and to receive", async 
     opening_on: dayInBrasilia(-1),
   });
   const categories = await api<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
+  const partner = await newPartner(world, "Parceiro E2E", "supplier");
   const bill = async (kind: string, category: string, days: number, amount: number) =>
     api(world, "post", "/titles", {
       kind,
+      partner_id: partner.id,
       description: `Conta E2E ${category}`,
       category_id: categories.find((each) => each.name === category)?.id,
       installments: [{ due_on: dayInBrasilia(days), amount }],
