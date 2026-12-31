@@ -712,7 +712,6 @@ export function HarvestRecordCreatePage() {
   return canCreate ? <CreateLoader key={companyId} /> : <ForbiddenState />;
 }
 
-/** A ticket chosen now goes with its date, code and weights, so it never mixes with one that someone else chose meanwhile. */
 function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): UpdateHarvestRecordBody {
   const chosen = Boolean(valid.ticket?.id);
   return {
