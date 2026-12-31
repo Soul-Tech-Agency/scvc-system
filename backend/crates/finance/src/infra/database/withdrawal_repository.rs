@@ -23,7 +23,8 @@ macro_rules! select_withdrawals {
                 w.quantity, w.withdrawn_on, w.harvest_id, w.status, w.version, w.created_at,
                 w.partner_contract_id, w.partner_contract_linked_at,
                 w.partner_contract_linked_by, w.waived_by_service_contract_id,
-                w.waived_quantity, w.fee_exemption, c.fee_per_sack, c.value AS charge_value
+                w.waived_quantity, w.fee_exemption, w.covered_quantity, c.fee_per_sack,
+                c.value AS charge_value
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id"
     };
@@ -71,6 +72,7 @@ struct WithdrawalRow {
     waived_by_service_contract_id: Option<Uuid>,
     waived_quantity: i64,
     fee_exemption: Option<String>,
+    covered_quantity: Option<i64>,
     fee_per_sack: Option<i64>,
     charge_value: Option<i64>,
 }
@@ -125,6 +127,7 @@ impl WithdrawalRow {
                 .map(str::parse::<FeeExemption>)
                 .transpose()
                 .map_err(corrupt)?,
+            covered_quantity: self.covered_quantity,
             version: self.version,
             created_at: self.created_at,
         })

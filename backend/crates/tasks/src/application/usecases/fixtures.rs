@@ -190,7 +190,7 @@ impl World {
             title_text: "Trocar lâmpada da moega",
             description: None,
             notes: None,
-            area_id: area.id(),
+            area_id: Some(area.id()),
             sector_id: None,
             requester_id: self.ana,
             rules: &RESPONSIBLES,

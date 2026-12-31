@@ -33,6 +33,7 @@ import { useTask, type Task } from "../api/tasks";
 import {
   MY_TASKS_PATH,
   NEW_OBSERVATION_PATH,
+  NO_AREA_LABEL,
   TASKS_PATH,
   auditHref,
   editTaskHref,
@@ -139,7 +140,7 @@ function TaskDetails({ task }: { task: Task }) {
         {TASK_PAGE_TEXTS.details}
       </h2>
       <LabeledValueList>
-        <LabeledValue label="Área" value={task.area.name} />
+        <LabeledValue label="Área" value={task.area?.name ?? NO_AREA_LABEL} />
         <LabeledValue label="Setor" value={task.sector?.name ?? null} />
         <LabeledValue label="Quem pediu" value={task.requester.name === null ? null : personName(task.requester)} />
         <LabeledValue label="Criada em" value={formatDateTimeText(task.created_at)} />

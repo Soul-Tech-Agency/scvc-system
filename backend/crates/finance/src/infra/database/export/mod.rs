@@ -722,6 +722,7 @@ enum ExportPurpose {
     Ledger,
     PaidByOther,
     IntercompanyRefund,
+    CreditUse,
 }
 
 impl ExportPurpose {
@@ -738,6 +739,7 @@ impl ExportPurpose {
             "ledger" => Self::Ledger,
             "paid_by_other" => Self::PaidByOther,
             "intercompany_refund" => Self::IntercompanyRefund,
+            "credit_use" => Self::CreditUse,
             other => {
                 return Err(corrupt(DomainError::Invalid {
                     field: "purpose",
@@ -761,6 +763,7 @@ impl ExportPurpose {
             Self::Ledger => "Conta corrente de sócios",
             Self::PaidByOther => "Pago com cartão de outra pessoa",
             Self::IntercompanyRefund => "Reembolso entre companhias",
+            Self::CreditUse => "Crédito do cliente usado",
         }
     }
 
@@ -1447,6 +1450,7 @@ struct WithdrawalRow {
     waived_by_service_contract_id: Option<Uuid>,
     waived_quantity: i64,
     fee_exemption: Option<String>,
+    covered_quantity: Option<i64>,
 }
 
 async fn withdrawals(
@@ -1479,7 +1483,8 @@ async fn withdrawals(
         "SELECT w.id, w.movement_id, w.ticket_id, w.producer_id, w.product_id, w.quantity,
                 w.withdrawn_on, w.harvest_id, c.fee_per_sack, c.value, w.status, w.created_at,
                 w.partner_contract_id, w.partner_contract_linked_at, w.partner_contract_linked_by,
-                w.waived_by_service_contract_id, w.waived_quantity, w.fee_exemption
+                w.waived_by_service_contract_id, w.waived_quantity, w.fee_exemption,
+                w.covered_quantity
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id
          WHERE w.company_id = $1 AND w.id > $2
@@ -1522,7 +1527,11 @@ async fn withdrawals(
                     .map(CsvField::uuid)
                     .unwrap_or_default(),
                 kilograms(row.waived_quantity),
-                kilograms(row.quantity.saturating_sub(row.waived_quantity)),
+                kilograms(
+                    row.covered_quantity
+                        .unwrap_or(row.quantity)
+                        .saturating_sub(row.waived_quantity),
+                ),
                 exemption
                     .map(|exemption| CsvField::text(labels::fee_exemption(exemption)))
                     .unwrap_or_default(),

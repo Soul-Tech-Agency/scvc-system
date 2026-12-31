@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::sector_repository::SectorRepository;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
 use crate::application::usecases::responsibles;
-use crate::enterprise::entities::task::Task;
+use crate::enterprise::entities::task::{SECTOR_OUTSIDE_AREA, Task};
 use crate::enterprise::value_objects::brasilia::today;
 
 pub const PERSONAL_FIELDS: [&str; 4] = ["/title", "/description", "/notes", "/cancel_reason"];
@@ -43,7 +43,7 @@ pub fn task_state(task: &Task) -> Value {
 async fn require_sector_of_area(
     sectors: &dyn SectorRepository,
     company_id: Uuid,
-    area_id: Uuid,
+    area_id: Option<Uuid>,
     sector_id: Option<Uuid>,
 ) -> Result<(), UseCaseError> {
     let Some(sector_id) = sector_id else {
@@ -52,13 +52,13 @@ async fn require_sector_of_area(
     let fits = sectors
         .find(company_id, sector_id)
         .await?
-        .is_some_and(|sector| !sector.is_removed() && sector.area_id() == area_id);
+        .is_some_and(|sector| !sector.is_removed() && Some(sector.area_id()) == area_id);
     if fits {
         Ok(())
     } else {
         Err(DomainError::Invalid {
             field: "sector_id",
-            message: "Escolha um setor ativo desta área.".to_string(),
+            message: SECTOR_OUTSIDE_AREA.to_string(),
         }
         .into())
     }

@@ -261,8 +261,8 @@ struct TaskRow {
     title: String,
     description: Option<String>,
     notes: Option<String>,
-    area_id: Uuid,
-    area_name: String,
+    area_id: Option<Uuid>,
+    area_name: Option<String>,
     sector_id: Option<Uuid>,
     sector_name: Option<String>,
     requester_id: Uuid,
@@ -283,7 +283,7 @@ async fn tasks(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
                 t.priority, t.deadline, t.status, t.concluded_on, t.cancel_reason, t.origin,
                 t.origin_id, t.created_at
          FROM tasks.tasks t
-         JOIN tasks.areas a ON a.id = t.area_id
+         LEFT JOIN tasks.areas a ON a.id = t.area_id
          LEFT JOIN tasks.sectors s ON s.id = t.sector_id
          WHERE t.company_id = $1
          ORDER BY t.number",
@@ -325,8 +325,8 @@ async fn tasks(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
             CsvField::text(row.title),
             row.description.map(CsvField::text).unwrap_or_default(),
             row.notes.map(CsvField::text).unwrap_or_default(),
-            CsvField::uuid(row.area_id),
-            CsvField::text(row.area_name),
+            row.area_id.map(CsvField::uuid).unwrap_or_default(),
+            row.area_name.map(CsvField::text).unwrap_or_default(),
             row.sector_id.map(CsvField::uuid).unwrap_or_default(),
             row.sector_name.map(CsvField::text).unwrap_or_default(),
             CsvField::uuid(row.requester_id),

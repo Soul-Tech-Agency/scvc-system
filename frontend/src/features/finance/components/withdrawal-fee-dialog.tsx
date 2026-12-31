@@ -136,7 +136,7 @@ function FeeForm({
   const waived = withdrawal.waived_quantity > 0;
   const line =
     typeof fee === "number" && fee >= 0
-      ? waived
+      ? withdrawal.charged_quantity < withdrawal.quantity
         ? waivedFeeLine(withdrawal.charged_quantity, fee)
         : feeLine(withdrawal.quantity, fee, withdrawal.withdrawn_on)
       : "";
