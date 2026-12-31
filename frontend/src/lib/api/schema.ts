@@ -25880,6 +25880,11 @@ export interface components {
         };
         UpdateInvoiceBody: {
             access_key?: string | null;
+            /**
+             * Format: uuid
+             * @description The operation the screen showed (`null`: none): another one now answers 409
+             */
+            expected_operation_id?: string | null;
             /** Format: date */
             issued_on?: string | null;
             issuer_document?: string | null;
@@ -53053,7 +53058,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another kept note has this access key, or it was changed at the same time (`conflict`) */
+            /** @description Another kept note has this access key, or the note or its link was changed by somebody else (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -53062,7 +53067,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), or invalid data (`invalid`, with `field`) */
+            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

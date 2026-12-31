@@ -467,6 +467,7 @@ mod tests {
         let company_id = Uuid::now_v7();
         let old = received(company_id, None);
         let kept = received(company_id, None);
+        let bill = title(false);
         let mut setup = Setup::new(
             FakeInvoiceRepository::with(vec![old.clone(), kept.clone()])
                 .with_details(kept.id(), details(Some(Uuid::now_v7()))),
@@ -474,7 +475,7 @@ mod tests {
         setup.finance = FakeFinanceDirectory::default().with_title_from_note(
             company_id,
             old.id(),
-            title(false),
+            bill.clone(),
         );
         let usecase = setup.usecase();
         let actor = owner(company_id);
@@ -498,7 +499,7 @@ mod tests {
                 total: None
             })
         );
-        assert_eq!(old_detail.title, None);
+        assert_eq!(old_detail.title, Some(TitleView::Visible(bill)));
         assert_eq!(old_detail.protocol, None);
         assert_eq!(old_detail.signature_kept_by, None);
         assert!(kept_detail.signature_kept_by.is_some());

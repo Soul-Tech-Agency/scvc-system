@@ -70,7 +70,7 @@ Importing or linking a note never creates an account. On the page of a received 
 
 - **Who:** the owner, or whoever has both `title:create` and `invoice:read`, a member or an integration key. Not the assistant: the two operations are `closed` to it.
 - **Before:** the note is not an entry one (`tpNF` 0: its issuer's purchase, be it the company or a customer) nor one of a sale for future delivery (backlog #109), its other side is a registered partner, it is linked to no operation, and the months of the note and of the installments are open. The routes (`GET /fiscal-notes/{invoice_id}/title-draft` and `POST /titles/from-fiscal-note`), the refusals and the warnings are `finance`'s, in `crates/finance/docs/titles-from-fiscal-notes.md`; it reads the note through `find_note_for_title` and `find_note_reading` (`docs/integration.md`).
-- **After:** `title` in `GET /invoices/{id}` is that account, and linking the note to an operation answers 422 `invoice_has_title` while the account lives.
+- **After:** `title` in `GET /invoices/{id}` is that account (looked for in every received note, with duplicatas or not), and linking the note to an operation answers 422 `invoice_has_title` while the account lives.
 
 ## Jobs (bodies here, scheduled by `app`)
 

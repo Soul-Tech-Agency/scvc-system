@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::import_repository::{keyed_notes, tombstone};
 use super::note_writes::{
-    apply, caller_of, lock_title_link, mark_late, note_changed, refuse_closed,
+    apply, caller_of, lock_title_link, mark_late, note_changed, refuse_closed, retype,
 };
 use super::numbering::{HIGHEST_ISSUED_NUMBER, NEXT_FREE_NUMBER};
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
@@ -25,7 +25,7 @@ use crate::application::repositories::traits::import_repository::{
 };
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile,
+    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile, check_expected_link,
 };
 use crate::enterprise::entities::correction::InvoiceCorrection;
 use crate::enterprise::entities::invoice::{
@@ -1456,11 +1456,13 @@ impl InvoiceRepository for PgInvoiceRepository {
         Ok(applied.outcome)
     }
 
-    async fn save_link(
+    async fn save_received(
         &self,
         invoice: &Invoice,
+        typed: bool,
+        guard: Option<&dyn TitleGuard>,
+        expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
-        guard: &dyn TitleGuard,
     ) -> Result<(), UseCaseError> {
         let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
         refuse_closed(
@@ -1468,11 +1470,13 @@ impl InvoiceRepository for PgInvoiceRepository {
             self.closed_months.as_deref(),
             invoice.company_id(),
             invoice.id(),
-            None,
+            typed.then(|| invoice.issued_on()),
         )
         .await?;
         lock_title_link(&mut tx, invoice.id()).await?;
-        if invoice.operation().is_some() && guard.holds_title(invoice.id()).await? {
+        if let Some(guard) = guard
+            && guard.holds_title(invoice.id()).await?
+        {
             return Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
                 code: "invoice_has_title",
                 message: HAS_TITLE.to_string(),
@@ -1490,6 +1494,23 @@ impl InvoiceRepository for PgInvoiceRepository {
         .map_err(RepositoryError::from)?;
         if locked.is_none() {
             return Err(conflict(TABLE).into());
+        }
+        let linked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT operation_id FROM fiscal.invoice_operations WHERE invoice_id = $1",
+        )
+        .bind(invoice.id())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(RepositoryError::from)?;
+        check_expected_link(expected, linked)?;
+        if typed {
+            retype(
+                &mut tx,
+                invoice.company_id(),
+                invoice.id(),
+                &invoice.received_data(),
+            )
+            .await?;
         }
         write_operation(&mut tx, invoice).await?;
         let event = note_changed(
@@ -1683,11 +1704,16 @@ mod tests {
     async fn a_note_of_a_closed_month_is_not_updated(pool: PgPool) {
         let (invoice, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
 
-        let saved = repository
-            .save(&invoice, None, &[], &action(invoice.id()))
-            .await;
+        for typed in [true, false] {
+            let saved = repository
+                .save_received(&invoice, typed, None, None, &action(invoice.id()))
+                .await;
 
-        assert!(is_closed(saved));
+            assert!(
+                matches!(saved, Err(UseCaseError::PeriodClosed { .. })),
+                "typed {typed}"
+            );
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -1710,21 +1736,153 @@ mod tests {
         invoice.retype(data).unwrap();
 
         let saved = repository
-            .save(&invoice, None, &[], &action(invoice.id()))
-            .await;
-
-        assert!(is_closed(saved));
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn the_link_of_a_note_of_a_closed_month_is_not_saved(pool: PgPool) {
-        let (invoice, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
-
-        let saved = repository
-            .save_link(&invoice, &action(invoice.id()), &NoTitle)
+            .save_received(&invoice, true, None, None, &action(invoice.id()))
             .await;
 
         assert!(matches!(saved, Err(UseCaseError::PeriodClosed { .. })));
+    }
+
+    /// Finds a bill only when asked under the lock that whoever makes one takes.
+    struct AskedUnderTheLock(PgPool);
+
+    #[async_trait]
+    impl TitleGuard for AskedUnderTheLock {
+        async fn holds_title(&self, invoice_id: Uuid) -> Result<bool, UseCaseError> {
+            let free: bool = sqlx::query_scalar(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended('nfe-title:' || $1::text, 0))",
+            )
+            .bind(invoice_id)
+            .fetch_one(&self.0)
+            .await
+            .unwrap();
+            Ok(!free)
+        }
+    }
+
+    async fn registered(pool: &PgPool) -> (Invoice, PgInvoiceRepository) {
+        migrate(pool).await;
+        let invoice = received(Uuid::now_v7(), None);
+        let repository = PgInvoiceRepository::new(pool.clone());
+        repository
+            .register_received(&invoice, &[], &action(invoice.id()), None)
+            .await
+            .unwrap();
+        (invoice, repository)
+    }
+
+    fn linked_to_a_purchase(invoice: &Invoice) -> Invoice {
+        let mut invoice = invoice.clone();
+        invoice
+            .link(Some(InvoiceOperation::Purchase(Uuid::now_v7())))
+            .unwrap();
+        invoice
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_link_asks_for_the_notes_bill_under_the_lock_of_who_makes_one(pool: PgPool) {
+        let (invoice, repository) = registered(&pool).await;
+        let invoice = linked_to_a_purchase(&invoice);
+        let guard = AskedUnderTheLock(pool.clone());
+
+        for typed in [true, false] {
+            let saved = repository
+                .save_received(&invoice, typed, Some(&guard), None, &action(invoice.id()))
+                .await;
+
+            assert!(
+                matches!(
+                    saved,
+                    Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                        code: "invoice_has_title",
+                        ..
+                    }))
+                ),
+                "typed {typed}"
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_people_linking_a_note_at_once_keep_the_first(pool: PgPool) {
+        let (invoice, repository) = registered(&pool).await;
+        let [one, other] = [(); 2].map(|()| linked_to_a_purchase(&invoice));
+        let action = action(invoice.id());
+
+        let (first, second) = tokio::join!(
+            repository.save_received(&one, false, Some(&NoTitle), Some(None), &action),
+            repository.save_received(&other, false, Some(&NoTitle), Some(None), &action),
+        );
+        let stored = repository
+            .find_by_id(invoice.company_id(), invoice.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let (winner, refused) = match (first, second) {
+            (Ok(()), Err(refused)) => (one, refused),
+            (Err(refused), Ok(())) => (other, refused),
+            both => panic!("{both:?}"),
+        };
+        assert_eq!(stored.operation(), winner.operation());
+        assert!(
+            matches!(
+                refused,
+                UseCaseError::Conflict {
+                    code: "conflict",
+                    ..
+                }
+            ),
+            "{refused:?}"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_data_of_a_note_changes_only_when_typed(pool: PgPool) {
+        let (invoice, repository) = registered(&pool).await;
+        let mut changed = linked_to_a_purchase(&invoice);
+        let mut data = received_data(1);
+        data.number = "90".to_string();
+        changed.retype(data).unwrap();
+
+        for (typed, number) in [(false, "123"), (true, "90")] {
+            repository
+                .save_received(&changed, typed, Some(&NoTitle), None, &action(invoice.id()))
+                .await
+                .unwrap();
+            let stored = repository
+                .find_by_id(invoice.company_id(), invoice.id())
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(stored.number(), number);
+            assert_eq!(stored.operation(), changed.operation());
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_edit_does_not_bring_back_a_note_removed_meanwhile(pool: PgPool) {
+        let (read, repository) = registered(&pool).await;
+        let mut removed = read.clone();
+        removed.remove().unwrap();
+        repository
+            .save(&removed, None, &[], &action(read.id()))
+            .await
+            .unwrap();
+
+        let edited = repository
+            .save_received(&read, true, None, None, &action(read.id()))
+            .await;
+        let found = repository
+            .find_by_id(read.company_id(), read.id())
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            edited,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+        assert!(found.is_none());
     }
 
     #[sqlx::test(migrations = false)]

@@ -35130,7 +35130,7 @@
             }
           },
           "409": {
-            "description": "Another kept note has this access key, or it was changed at the same time (`conflict`)",
+            "description": "Another kept note has this access key, or the note or its link was changed by somebody else (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35140,7 +35140,7 @@
             }
           },
           "422": {
-            "description": "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), or invalid data (`invalid`, with `field`)",
+            "description": "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -134691,6 +134691,14 @@
               "string",
               "null"
             ]
+          },
+          "expected_operation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The operation the screen showed (`null`: none): another one now answers 409"
           },
           "issued_on": {
             "type": [

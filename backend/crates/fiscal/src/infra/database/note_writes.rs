@@ -352,7 +352,7 @@ pub async fn lock_title_link(
     Ok(())
 }
 
-async fn retype(
+pub async fn retype(
     conn: &mut PgConnection,
     company_id: Uuid,
     invoice_id: Uuid,
