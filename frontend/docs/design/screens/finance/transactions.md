@@ -146,4 +146,4 @@ None (no feature spec). Derived from Transaction: `list` is ordered by `occurred
 ## Open points
 
 - Answered by the API as built: `balance_after` (the running balance, Q35), flat names (`account_name`, `category_name`, `counterpart_account_name`; Q34), and the category filter finds a baixa's lançamento too (a settlement's transaction carries its conta's category). The totals of the period (entradas and saídas) are not offered; Q35 stays open for them.
-- The API still takes a reversal without a reason (`REVERSAL_REASON_REQUIRED` is off, for the integrations); this screen always asks for it.
+- The API refuses a reversal without a reason (`REVERSAL_REASON_REQUIRED`), from the integrations too; this screen always asks for it.

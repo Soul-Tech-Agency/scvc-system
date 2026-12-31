@@ -12629,7 +12629,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        DashboardWarningCodeData: "mixed_units" | "payroll_hidden";
+        DashboardWarningCodeData: "mixed_units" | "payroll_hidden" | "contracts_by_value_left_out";
         DashboardWarningData: {
             code: components["schemas"]["DashboardWarningCodeData"];
             units: components["schemas"]["DashboardUnitData"][];

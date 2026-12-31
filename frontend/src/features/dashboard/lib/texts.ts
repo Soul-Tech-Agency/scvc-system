@@ -168,6 +168,7 @@ export const CARD = {
   divisionByZero: "Divisão por zero.",
   tooLarge: "Valor grande demais para mostrar.",
   mixedUnits: (units: string) => `Atenção: este card combina unidades diferentes (${units}).`,
+  byValueLeftOut: "Sem contar contratos por valor.",
   exactValue: (value: string) =>
     `O valor passa do que a tela mostra com exatidão. Valor exato: ${value}.`,
 };

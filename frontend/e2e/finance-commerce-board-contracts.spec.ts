@@ -304,6 +304,30 @@ for (const dataset of DATASETS) {
       await expectAccessible(page);
     });
 
+    test("keeps a new contract by value inside the screen, up to the sentence of the payment", { tag: "@visual" }, async ({ page }) => {
+      test.slow();
+      await open(page, "/comercial/contratos/novo?tipo=sale", dataset, nextNumberReads);
+      await page.getByRole("combobox", { name: "Comprador" }).click();
+      await page.getByRole("option").first().click();
+      await page.getByRole("combobox", { name: "Produto", exact: true }).click();
+      await page.getByRole("option").first().click();
+      await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(`${dataset.product} 2025/26`);
+      await continueTo(page, "Quantidade e preço");
+      await page.getByRole("radio", { name: "Valor em reais" }).check();
+      await expect(page.getByRole("textbox", { name: "Quantidade" })).toHaveCount(0);
+      await page.getByRole("textbox", { name: "Valor do contrato" }).fill("100000,00");
+      await page.getByRole("radio", { name: "Lousa do dia" }).check();
+      await page.getByRole("textbox", { name: "Adicional por saca" }).fill("2,00");
+      await expectAccessible(page);
+      await continueTo(page, "Pagamento");
+      await expect(page.getByRole("radio", { name: "Por fixação" })).toHaveCount(0);
+      await page.getByRole("radio", { name: "Sobre rodas" }).check();
+      await expect(
+        page.getByText("Cada venda usa a lousa do dia mais R$ 2,00 por saca e é cobrada no dia dela.").first(),
+      ).toBeVisible();
+      await expectAccessible(page);
+    });
+
     test("keeps the edit form of a contract in use inside the screen", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}/editar`, dataset);
       await expect(page.getByText("Não podem mudar depois do cadastro.")).toBeVisible();

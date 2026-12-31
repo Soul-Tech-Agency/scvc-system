@@ -349,6 +349,67 @@ test("follows a contract by value in reais and warns when a load passes it", asy
   await picture(page, "on-05-acima-do-contrato");
 });
 
+test("registers a contract by value on the screen and closes it short, charging nothing", async ({ page }) => {
+  test.setTimeout(180_000);
+  const world = await newWorld(page, "valortela");
+  const soy = await grain(world);
+  const producer = await newPartner(world, "Produtor E2E", "producer");
+  const line = { product_id: soy.productId, harvest_id: soy.harvestId };
+  await api(world, "post", "/movements", {
+    kind: "entry",
+    lines: [{ ...line, owner_id: producer.id, quantity: sacks(300) }],
+  });
+  const goTo = async (step: string) => {
+    await page.getByRole("button", { name: "Continuar", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 2, name: step })).toBeVisible();
+  };
+
+  await open(
+    page,
+    `/comercial/contratos/novo?tipo=purchase&parceiro=${producer.id}&produto=${soy.productId}&safra=${soy.harvestId}`,
+  );
+  await page.getByRole("radio", { name: "Valor em reais" }).click();
+  await page.getByRole("textbox", { name: "Valor do contrato" }).fill("100000,00");
+  await page.getByRole("radio", { name: "Preço fixo" }).click();
+  await page.getByRole("textbox", { name: "Preço por saca" }).fill("118,00");
+  await checkAccessible(page);
+  await picture(page, "on-07-novo-contrato-por-valor");
+  await goTo("Pagamento");
+  await page.getByRole("radio", { name: "Sobre rodas" }).click();
+  await goTo("Entrega");
+  await goTo("Corretor (opcional)");
+  await page.getByRole("button", { name: "Cadastrar contrato", exact: true }).click();
+  await expect(page.getByText(/^Contrato .+ cadastrado\.$/).first()).toBeVisible();
+
+  type Registered = { id: string; status: string; quantity: number | null; missing_value: number | null };
+  const contracts = await api<Registered[]>(world, "get", "/contracts");
+  expect(contracts).toEqual([expect.objectContaining({ quantity: null, missing_value: 10_000_000 })]);
+  const [{ id }] = contracts;
+  const read = () => api<Registered>(world, "get", `/contracts/${id}`);
+  await api(world, "post", "/purchases", {
+    ...line,
+    producer_id: producer.id,
+    quantity: sacks(300),
+    purchased_on: dayInBrasilia(),
+    contract: { contract_id: id },
+  });
+  await expect.poll(async () => (await read()).missing_value, { timeout: 30_000 }).toBe(6_460_000);
+
+  await open(page, `/comercial/contratos/${id}`);
+  await page.getByRole("button", { name: "Mais ações", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Encerrar contrato" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByText("Faltam R$ 64.600,00. O contrato fecha sem cobrar essa diferença.")).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: "Cobrar a diferença" })).toHaveCount(0);
+  await checkAccessible(page);
+  await picture(page, "on-08-encerrar-contrato-por-valor");
+  await dialog.getByRole("button", { name: "Encerrar contrato" }).click();
+  await expect(page.getByText("Contrato encerrado.", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Faltaram R$ 64.600,00").first()).toBeVisible();
+  expect((await read()).status).toBe("closed");
+  expect(await api<unknown[]>(world, "get", "/titles?kind=receivable")).toHaveLength(0);
+});
+
 test("asks the reason to reverse a statement entry, on the screen and in the API", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await newWorld(page, "motivo");

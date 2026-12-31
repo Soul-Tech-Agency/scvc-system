@@ -96565,7 +96565,8 @@
         "type": "string",
         "enum": [
           "mixed_units",
-          "payroll_hidden"
+          "payroll_hidden",
+          "contracts_by_value_left_out"
         ]
       },
       "DashboardWarningData": {
