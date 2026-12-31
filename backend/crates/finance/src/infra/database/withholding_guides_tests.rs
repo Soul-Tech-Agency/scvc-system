@@ -642,6 +642,9 @@ async fn a_note_moves_an_amount_between_the_unpaid_guides_only(pool: PgPool) {
     assert_eq!(case.guide_kept(&back).await, Some(second.id()));
 }
 
+#[path = "guide_reversal_tests.rs"]
+mod reversal;
+
 async fn rows_kept(pool: &PgPool) -> Vec<String> {
     let mut rows = Vec::new();
     for table in [

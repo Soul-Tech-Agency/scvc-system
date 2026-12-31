@@ -15,10 +15,11 @@ use crate::application::usecases::commercial::{
     purchase_title, title_of,
 };
 use crate::application::usecases::period_lock::{self, due_months};
+use crate::application::usecases::reversal::asked_by;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
-    added, changed, choose_taxes, explain_left_out, left_out_path, month_changes, months_json,
-    name_paths, named, payees,
+    GUIDE_REVERSAL_ACTIVE, LeftGuides, added, changed, choose_taxes, explain_left_out,
+    leave_by_reversal, left_out_path, month_changes, months_json, name_paths, named, payees,
 };
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, product_name, system_category,
@@ -31,6 +32,7 @@ use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::competence::{Competence, Resolved};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -92,6 +94,7 @@ pub struct UpdatePurchaseUseCase {
     over_contract_quantity: Option<i64>,
     typed_price: Option<i64>,
     due_on: Option<NaiveDate>,
+    guide_reversal: bool,
 }
 
 impl UpdatePurchaseUseCase {
@@ -103,7 +106,15 @@ impl UpdatePurchaseUseCase {
             over_contract_quantity: None,
             typed_price: None,
             due_on: None,
+            guide_reversal: GUIDE_REVERSAL_ACTIVE,
         }
+    }
+
+    /// As the release that writes what leaves a guide as a reversal.
+    #[cfg(test)]
+    pub fn reversing_guides(mut self) -> Self {
+        self.guide_reversal = true;
+        self
     }
 
     /// The price a person typed in place of the lousa plus the premium or, with a fixed-price
@@ -292,6 +303,7 @@ impl UpdatePurchaseUseCase {
             purchase.set_competence(Competence::resolved(&resolution));
         }
 
+        let mut left = LeftGuides::new();
         let (title, deltas) = if unchanged {
             (None, Vec::new())
         } else if stored.status() == CommercialStatus::Pending {
@@ -306,7 +318,14 @@ impl UpdatePurchaseUseCase {
                 .await?;
             (title.map(Stored::New), added(&purchase))
         } else {
-            let deltas = changed(&self.repositories, &stored, &mut purchase).await?;
+            let (deltas, leaving) = changed(
+                &self.repositories,
+                &stored,
+                &mut purchase,
+                self.guide_reversal,
+            )
+            .await?;
+            left = leaving;
             let title = match (payable, purchase.net_value()) {
                 (Some(payable), Some(net)) => {
                     revalued(payable, net, installments)?.map(Stored::Changed)
@@ -317,7 +336,7 @@ impl UpdatePurchaseUseCase {
         };
 
         if purchase != stored || title.is_some() {
-            let months = month_changes(&self.repositories, actor, &purchase, &deltas).await?;
+            let mut months = month_changes(&self.repositories, actor, &purchase, &deltas).await?;
             let mut books = Vec::new();
             if let Some(contract) = &contract {
                 books.extend(
@@ -364,6 +383,13 @@ impl UpdatePurchaseUseCase {
                 .periods
                 .extend(title.iter().map(Stored::entity).flat_map(due_months));
             changes.titles.extend(title);
+            leave_by_reversal(
+                actor,
+                asked_by(actor, ReversalReason::WithholdingLeftMonth),
+                &left,
+                &mut months,
+                &mut changes,
+            );
             changes.monthly_withholdings = months;
             changes.withholding_notices.extend(notice);
             if let Some(contract) = contract {
@@ -1811,6 +1837,51 @@ mod tests {
         assert_eq!(back.withholding_reason(), None);
         assert_eq!(kit.payable_of(second.id()).amount(), 2_951_100);
         assert_eq!(kit.month_payables()[0].amount(), 97_800);
+    }
+
+    #[tokio::test]
+    async fn a_tax_taken_off_leaves_the_guide_by_a_reversal_and_comes_back_as_a_new_amount() {
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        registered(&kit, "2026-03-10", None, None).await;
+        let second = registered(&kit, "2026-03-25", None, None).await;
+        let owner = kit.owner();
+        let update = async |ids: Vec<Uuid>| {
+            UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .reversing_guides()
+                .handle(&owner, taxes(&second, ids))
+                .await
+                .unwrap()
+                .data
+        };
+
+        let without = update(vec![]).await;
+
+        assert!(without.withholdings().is_empty());
+        let guide = kit.month_payables()[0].clone();
+        assert_eq!((guide.amount(), guide.settled()), (97_800, 48_900));
+        let offset = kit.store.state().offsets[0].clone();
+        assert_eq!(
+            offset.reason(),
+            Some("Retenção saiu do mês: imposto da compra alterado")
+        );
+        assert_eq!(offset.amount(), 48_900);
+        assert_eq!(offset.settled_on(), today());
+        assert_eq!(offset.created_by(), owner.user_id());
+        assert_eq!(offset.purchase_id(), Some(second.id()));
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.title.reverse")
+            .unwrap();
+        assert_eq!(action.entity_id, guide.id());
+
+        update(vec![funrural.id()]).await;
+
+        let guide = kit.month_payables()[0].clone();
+        assert_eq!((guide.amount(), guide.settled()), (146_700, 48_900));
+        assert_eq!(kit.store.state().offsets.len(), 1);
     }
 
     #[tokio::test]

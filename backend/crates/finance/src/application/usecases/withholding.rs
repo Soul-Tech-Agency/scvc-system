@@ -1,21 +1,24 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::period_lock::closed_months;
 use super::{Repositories, invalid, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, MonthPayable, MonthlyWithholdingChange,
+    Changes, GuideExit, MonthPayable, MonthlyWithholdingChange,
 };
 use crate::enterprise::entities::monthly_withholding::{MonthGuide, MonthlyWithholding, describe};
+use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseWithholding};
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
@@ -197,20 +200,25 @@ fn on_guides(purchase: &Purchase) -> BTreeMap<Uuid, i64> {
         .collect()
 }
 
-/// The months' differences of a tax change. A guide already paid in part never shrinks (user,
+/// The guide each tax's amount leaves by a reversal.
+pub type LeftGuides = BTreeMap<Uuid, Uuid>;
+
+/// The months' differences of a tax change, and the guides they leave when `by_reversal`. A guide already paid in part never shrinks (user,
 /// 2026-12-28): the tax taken off stays on `after` as `Reverted`, on that guide. One the change
 /// would leave below what was paid is refused.
 pub async fn changed(
     repositories: &Repositories,
     before: &Purchase,
     after: &mut Purchase,
-) -> Result<Vec<(Uuid, i64)>, UseCaseError> {
+    by_reversal: bool,
+) -> Result<(Vec<(Uuid, i64)>, LeftGuides), UseCaseError> {
     let mut deltas = on_guides(after);
     for (tax_id, amount) in on_guides(before) {
         *deltas.entry(tax_id).or_default() -= amount;
     }
     let month = after.competence().month();
     let mut changed = Vec::new();
+    let mut left = LeftGuides::new();
     for (tax_id, delta) in deltas {
         if delta == 0 {
             continue;
@@ -222,7 +230,7 @@ pub async fn changed(
                 .find(|withholding| withholding.tax_id() == tax_id);
             let guide = own_guide(repositories, before, tax_id)
                 .await?
-                .filter(|guide| guide.title.can_adjust(delta));
+                .filter(|guide| guide.can_lose(-delta, by_reversal));
             let (Some(withholding), Some(guide)) = (withholding, guide) else {
                 let name = withholding.map_or("imposto", |withholding| withholding.name());
                 return Err(rule(
@@ -237,20 +245,62 @@ pub async fn changed(
                 after.keep_reverted(withholding);
                 continue;
             }
+            if by_reversal {
+                left.insert(tax_id, guide.title.id());
+            }
         }
         changed.push((tax_id, delta));
     }
-    Ok(changed)
+    Ok((changed, left))
+}
+
+/// Makes what leaves each of these guides a reversal, with `cause`'s date and author, and records
+/// it on the guide.
+pub fn leave_by_reversal(
+    actor: &Actor,
+    cause: ReversalCause,
+    left: &LeftGuides,
+    months: &mut [MonthlyWithholdingChange],
+    changes: &mut Changes,
+) {
+    for change in months {
+        let Some(guide_id) = left.get(&change.month.tax_id()).copied() else {
+            continue;
+        };
+        let company_id = change.month.company_id();
+        let offset = Offset::off_guide(company_id, change.purchase_id, -change.delta, cause);
+        changes
+            .periods
+            .push(PeriodTouch::month(company_id, cause.settled_on));
+        changes.actions.push(
+            ActionPerformed::new(actor, "finance.title.reverse", "title", guide_id)
+                .after(json!({
+                    "reversals": [{
+                        "id": offset.id(),
+                        "purchase_id": offset.purchase_id(),
+                        "amount": offset.amount(),
+                        "settled_on": offset.settled_on(),
+                        "reason_code": offset.reason_code().map(|code| code.as_str()),
+                        "reason": offset.reason(),
+                        "created_by": offset.created_by(),
+                    }],
+                }))
+                .subject_ids([change.month.payee_id()]),
+        );
+        change.exit = Some(GuideExit { guide_id, offset });
+    }
 }
 
 /// Takes an undone purchase's withholdings out of their month. The stock already undid it, so
 /// nothing is refused here: in a closed month they stay where they are and the purchase waits, in
 /// sight, for the owner's recompute after the reopen. A guide with anything paid never shrinks
-/// (user, 2026-12-28): the amount stays on it as `Reverted`.
+/// (user, 2026-12-28): the amount stays on it as `Reverted`. With a `cause`, what leaves the others
+/// is a reversal.
 pub async fn cancel(
     repositories: &Repositories,
     actor: &Actor,
     purchase: &mut Purchase,
+    cause: Option<ReversalCause>,
     changes: &mut Changes,
 ) -> Result<Vec<MonthlyWithholdingChange>, UseCaseError> {
     if counted(purchase).values().any(|amount| *amount > 0) {
@@ -268,19 +318,27 @@ pub async fn cancel(
     }
     let mut reverted = Vec::new();
     let mut deltas = Vec::new();
+    let mut left = LeftGuides::new();
     for (tax_id, amount) in counted(purchase) {
         if amount <= 0 {
             continue;
         }
-        let guide = own_guide(repositories, purchase, tax_id).await?;
-        if guide.is_some_and(|guide| guide.paid() == 0 && guide.title.can_adjust(-amount)) {
+        let guide = own_guide(repositories, purchase, tax_id)
+            .await?
+            .filter(|guide| guide.paid() == 0 && guide.can_lose(amount, cause.is_some()));
+        if let Some(guide) = guide {
             deltas.push((tax_id, -amount));
+            left.insert(tax_id, guide.title.id());
         } else {
             reverted.push(tax_id);
         }
     }
     purchase.cancel_withholdings(&reverted);
-    month_changes(repositories, actor, purchase, &deltas).await
+    let mut months = month_changes(repositories, actor, purchase, &deltas).await?;
+    if let Some(cause) = cause {
+        leave_by_reversal(actor, cause, &left, &mut months, changes);
+    }
+    Ok(months)
 }
 
 pub async fn month_changes(
@@ -331,6 +389,7 @@ pub async fn month_changes(
                     description: describe(tax.name(), month_date),
                     category_id: category.id(),
                 }),
+            exit: None,
         });
     }
     Ok(changes)

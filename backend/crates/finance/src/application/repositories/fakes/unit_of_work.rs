@@ -49,11 +49,16 @@ use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::ShortfallChargeStatus;
 
-type MonthPlan = (Vec<MonthlyWithholding>, Vec<Stored<Title>>);
+type MonthPlan = (
+    Vec<MonthlyWithholding>,
+    Vec<Stored<Title>>,
+    Vec<(Offset, Vec<Settlement>)>,
+);
 
 fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, RepositoryError> {
     let mut months: Vec<MonthlyWithholding> = Vec::new();
     let mut titles: Vec<Stored<Title>> = Vec::new();
+    let mut exits = Vec::new();
     for change in &changes.monthly_withholdings {
         let wanted = change.month;
         let month = state
@@ -76,20 +81,31 @@ fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, Repository
         let origin = TitleOrigin::MonthlyWithholding(month.id());
         let planned = titles.iter().position(|stored| {
             let title = stored.entity();
-            title.origin() == origin && !title.is_removed()
+            title.origin() == origin && !title.is_removed() && !title.is_reversed()
         });
         let current = match planned {
             Some(index) => Some(titles.remove(index)),
             None => state
                 .titles
                 .iter()
-                .find(|title| title.origin() == origin && !title.is_removed())
+                .find(|title| {
+                    title.origin() == origin && !title.is_removed() && !title.is_reversed()
+                })
                 .cloned()
                 .map(|title| Stored::Changed(title.reloaded())),
         };
         match current {
             Some(Stored::Changed(mut title)) => {
-                title.adjust(change.delta).map_err(|_| conflict("titles"))?;
+                match &change.exit {
+                    Some(exit) if exit.guide_id != title.id() => return Err(conflict("titles")),
+                    Some(exit) => {
+                        let taken = title
+                            .leave_guide(&exit.offset)
+                            .map_err(|_| conflict("titles"))?;
+                        exits.push((exit.offset.clone(), taken));
+                    }
+                    None => title.adjust(change.delta).map_err(|_| conflict("titles"))?,
+                }
                 titles.push(Stored::Changed(title));
             }
             Some(Stored::New(mut title)) => {
@@ -118,7 +134,7 @@ fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, Repository
             }
         }
     }
-    Ok((months, titles))
+    Ok((months, titles, exits))
 }
 
 fn conflict(table: &str) -> RepositoryError {
@@ -1431,7 +1447,7 @@ impl UnitOfWork for FakeFinance {
         check_credit_moves(&state, &changes)?;
         check_advances(&state, &changes)?;
         check_company_withdrawals(&state, &changes)?;
-        let (new_months, month_titles) = plan_months(&state, &changes)?;
+        let (new_months, month_titles, guide_exits) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
             || !changes.intercompany_payments.is_empty()
@@ -1714,6 +1730,10 @@ impl UnitOfWork for FakeFinance {
             .retain(|mark| !purged_title_marks.contains(&mark.id()));
         apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
+        for (offset, taken) in guide_exits {
+            state.offsets.push(offset);
+            state.settlements.extend(taken);
+        }
         state.partner_credits.extend(partner_credits);
         for change in partner_credit_moves {
             match change {

@@ -40,10 +40,11 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED,
-    PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED,
-    SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY,
-    UnitOfWork, UnsettledTitles, closed_period_of, launches_salary, period_closed_conflict,
+    Changes, GuideExit, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED,
+    PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard,
+    SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY,
+    TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles, closed_period_of, launches_salary,
+    period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -1956,7 +1957,8 @@ async fn name_guide(
 /// transaction's own purchase writes, and `S` what was paid. A shrink the last installment can't
 /// take, or of a guide with anything paid (user, 2026-12-28), is a conflict, so the write is read
 /// again, unless `forced` (the owner's forced move), which takes it off the installments' open
-/// parts (`force_shrink`). What enters the month goes to its [`receiving_guide`]; with none in
+/// parts (`force_shrink`). What leaves with a [`GuideExit`] is a reversal, only of a guide with
+/// nothing paid, whose amount stays. What enters the month goes to its [`receiving_guide`]; with none in
 /// force, the next guide opens.
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
@@ -2056,6 +2058,17 @@ pub(super) async fn apply_months(
             .map(|change| change.purchase_id)
             .collect();
         let guides = month_guides(conn, company_id, month.id()).await?;
+        let exits: Vec<&GuideExit> = of_month
+            .iter()
+            .filter_map(|change| change.exit.as_ref())
+            .collect();
+        if exits.iter().any(|exit| {
+            !guides.iter().any(|guide| {
+                guide.title.id() == exit.guide_id && !guide.title.is_reversed() && guide.paid() == 0
+            })
+        }) {
+            return Err(conflict("titles"));
+        }
         let first = guides.first().map(|guide| guide.title.id());
         let Some(receiving) = receiving_guide(&guides).map(|guide| guide.title.id()) else {
             let (withheld, _) =
@@ -2108,9 +2121,23 @@ pub(super) async fn apply_months(
         let named = (first != Some(receiving)).then_some(receiving);
         name_guide(conn, &entering, month.tax_id(), named).await?;
         let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
-        for guide in guides {
+        for mut guide in guides {
             if guide.title.is_reversed() {
                 continue;
+            }
+            let guide_id = guide.title.id();
+            let mut reversed = false;
+            for exit in exits.iter().filter(|exit| exit.guide_id == guide_id) {
+                let taken = guide
+                    .title
+                    .leave_guide(&exit.offset)
+                    .map_err(|_| conflict("titles"))?;
+                write_offset(conn, &Stored::New(exit.offset.clone())).await?;
+                for settlement in taken {
+                    write_settlement(conn, &Stored::New(settlement)).await?;
+                }
+                guide.reversed += exit.offset.amount();
+                reversed = true;
             }
             let (withheld, _) = withheld_on(
                 conn,
@@ -2118,12 +2145,15 @@ pub(super) async fn apply_months(
                 month.tax_id(),
                 month.month(),
                 first,
-                Some(guide.title.id()),
+                Some(guide_id),
             )
             .await?;
             let delta = guide.delta_to(withheld);
-            if delta == 0 {
+            if delta == 0 && !reversed {
                 continue;
+            }
+            if delta != 0 && guide.title.is_reversed() {
+                return Err(conflict("titles"));
             }
             if delta < 0 && leaving && !forced && guide.paid() > 0 {
                 return Err(conflict("titles"));

@@ -175,6 +175,7 @@ pub struct ApplyMovementUseCase {
     repositories: Repositories,
     ports: Ports,
     loads_to_contracts: bool,
+    guide_reversal: bool,
 }
 
 impl ApplyMovementUseCase {
@@ -183,7 +184,15 @@ impl ApplyMovementUseCase {
             repositories,
             ports,
             loads_to_contracts: LOAD_TO_CONTRACT_ACTIVE,
+            guide_reversal: withholding::GUIDE_REVERSAL_ACTIVE,
         }
+    }
+
+    /// As the release that writes what leaves a guide as a reversal.
+    #[cfg(test)]
+    pub fn reversing_guides(mut self) -> Self {
+        self.guide_reversal = true;
+        self
     }
 
     #[cfg(test)]
@@ -554,7 +563,14 @@ impl ApplyMovementUseCase {
             let months = if kept {
                 Vec::new()
             } else {
-                withholding::cancel(&self.repositories, actor, &mut purchase, changes).await?
+                withholding::cancel(
+                    &self.repositories,
+                    actor,
+                    &mut purchase,
+                    self.guide_reversal.then_some(cause),
+                    changes,
+                )
+                .await?
             };
             let commissions = if purchase.status() == CommercialStatus::Canceled {
                 vec![CommissionOrigin::Purchase(purchase.id())]
@@ -3318,6 +3334,36 @@ mod tests {
         assert_eq!(action.subject_ids, [kit.producer]);
         assert_typed_text_is_personal(&action, &["Funrural"]);
         assert_eq!(kit.month_payables()[0].amount(), 48_900);
+    }
+
+    #[tokio::test]
+    async fn an_undone_purchase_leaves_its_guide_by_a_reversal_dated_as_the_producers() {
+        let kit = withholding_kit();
+        withheld_purchase(&kit, "2026-03-10").await;
+        let second = withheld_purchase(&kit, "2026-03-25").await;
+
+        ApplyMovementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .reversing_guides()
+            .handle(
+                &kit.system(),
+                ApplyMovementRequest {
+                    movement: reversal_of(&purchase_transfer(&kit, &second)),
+                    inbox: inbox(SUBSCRIBER),
+                },
+            )
+            .await
+            .unwrap();
+
+        let guide = kit.month_payables()[0].clone();
+        assert_eq!((guide.amount(), guide.settled()), (97_800, 48_900));
+        let state = kit.store.state();
+        let reversals: Vec<_> = state
+            .offsets
+            .iter()
+            .map(|offset| (offset.settled_on(), offset.created_by()))
+            .collect();
+        assert_eq!(reversals.len(), 2);
+        assert_eq!(reversals[0], reversals[1]);
     }
 
     #[tokio::test]

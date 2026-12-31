@@ -28,11 +28,22 @@ pub struct RejectPurchaseResponse {
 
 pub struct RejectPurchaseUseCase {
     repositories: Repositories,
+    guide_reversal: bool,
 }
 
 impl RejectPurchaseUseCase {
     pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+        Self {
+            repositories,
+            guide_reversal: withholding::GUIDE_REVERSAL_ACTIVE,
+        }
+    }
+
+    /// As the release that writes what leaves a guide as a reversal.
+    #[cfg(test)]
+    pub fn reversing_guides(mut self) -> Self {
+        self.guide_reversal = true;
+        self
     }
 
     pub async fn handle(
@@ -76,7 +87,14 @@ impl RejectPurchaseUseCase {
         let months = if kept {
             Vec::new()
         } else {
-            withholding::cancel(&self.repositories, actor, &mut purchase, &mut changes).await?
+            withholding::cancel(
+                &self.repositories,
+                actor,
+                &mut purchase,
+                self.guide_reversal.then_some(cause),
+                &mut changes,
+            )
+            .await?
         };
         let mut books = Vec::new();
         if purchase.status() == CommercialStatus::Canceled {

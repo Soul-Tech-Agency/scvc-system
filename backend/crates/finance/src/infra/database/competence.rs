@@ -857,6 +857,7 @@ async fn write(
                                 category_id,
                             }
                         }),
+                        exit: None,
                     });
             }
         }

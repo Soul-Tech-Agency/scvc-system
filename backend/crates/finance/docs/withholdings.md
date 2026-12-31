@@ -246,9 +246,9 @@ A tax `update` that changes the payee, the due day, or the due day adjustment pu
 
 The answer has the last 7 days, newest first, at most 100. A notice never changes; it leaves the bell with time, or with the company's data.
 
-## The guides of a month (#155, read only)
+## The guides of a month (#155)
 
-The month's payables are its guides, numbered in the order they were created, the removed ones left out. Today a month has one, still written in place (see The payable to the government); the reads and the writes already tell several apart, so that the releases that write a reversal on a guide or a second one can follow, and be turned off again (AC-48).
+The month's payables are its guides, numbered in the order they were created, the removed ones left out. Today a month has one, still written in place (see The payable to the government); the reads and the writes already tell several apart, so that the releases that turn on a reversal on a guide or a second one can follow, and be turned off again (AC-48).
 
 | Figure | What it is |
 |---|---|
@@ -264,6 +264,8 @@ The month's payables are its guides, numbered in the order they were created, th
 - **Which guide is written** (`receiving_guide`, `MonthGuide::delta_to`): a new amount goes to the newest guide in force (not reversed in full: `reversed_by_offset_id` empty) with nothing paid, else the newest in force grows; with none in force the next one opens, "(guia n)". What a reversal took is no payment and isn't put back. An amount leaves only its own guide. A move between months, by a note or a recompute, takes an amount only out of the guide that receives: one on another guide is held, `held_leaving_settled`, forced or not.
 - The migration `20270309100000` only adds two empty columns: this one and `finance.offsets.purchase_id` (the purchase a guide's reversal is about, in `reversals` of `GET /titles/{id}`). Undoing it is refused once either has a value. Neither foreign key ties the company, so whoever writes them takes the id from what it read in the company, never from a request.
 - **Two switches**, both off (`usecases/withholding.rs`): with `GUIDE_REVERSAL_ACTIVE` what leaves a guide is a reversal and its amount stays, instead of shrinking; with `SECOND_GUIDE_ACTIVE` a new purchase of a month whose guide has a payment opens another guide, instead of growing it. `GET /titles/{id}` of a guide says both (`guide_reversal_active`, `second_guide_active`), for the screen's text.
+- **What leaves a guide with nothing paid** (part 8, `GUIDE_REVERSAL_ACTIVE`, off): when a purchase is undone or refused by the stock, or a tax change lowers its amount, the use case sends the reversal in `MonthlyWithholdingChange.exit` (`leave_by_reversal`), and `apply_months` writes it under the month's lock (`Title::leave_guide`): the guide keeps its amount, the open parcelas lose from the last to the first, the reason is "Retenção saiu do mês: compra desfeita" or "…: imposto da compra alterado", `purchase_id` names the purchase, and the date and the author are those of the reversal of the producer's bill (today and who saved it, in a tax change). The audit has `finance.title.reverse` on the guide. A guide paid meanwhile is a conflict, and the act is read again. With any payment nothing is written on it, as before.
+  - One reversal that takes the whole guide makes it "Estornada", and the next amount opens the next guide. **Emptied by several, it owes nothing and shows "Estornada", but isn't marked as such**: `finance.check_title_reversed()` and `finance.check_installment_reversed()` take only one reversal of the whole bill, so the month's next amount goes back to that guide. Widening the two waits for the user's yes, and `GUIDE_REVERSAL_ACTIVE` is only turned on after it and part 9 (moves between months, and what a guide with a reversal still accepts).
 - What reversals took from a guide is in no total to pay: the list of bills, the dashboard, the cash forecast and the category report count what is open, and the report shows it as `reversed` on the day of the reversal.
 
 ## Usecases

@@ -71,6 +71,14 @@ impl MonthGuide {
         self.title.amount() - self.reversed
     }
 
+    /// Whether `value` can leave it: of a guide with nothing paid, by a reversal, all it still has.
+    pub fn can_lose(&self, value: i64, by_reversal: bool) -> bool {
+        if by_reversal && self.paid() == 0 {
+            return !self.title.is_reimbursed() && value <= self.title.open_amount();
+        }
+        self.title.can_adjust(-value)
+    }
+
     /// How much its title changes to have `withheld` in force, never less than was paid.
     pub fn delta_to(&self, withheld: i64) -> i64 {
         withheld.max(self.paid()) - self.in_force()
@@ -210,6 +218,19 @@ mod tests {
             let found = receiving_guide(&guides).map(|guide| guide.title.id());
 
             assert_eq!(found, expected.map(|index: usize| guides[index].title.id()));
+        }
+    }
+
+    #[test]
+    fn a_guide_with_nothing_paid_loses_all_it_has_and_a_paid_one_only_what_it_owes() {
+        for (guide, value, by_reversal, can) in [
+            (guide(48_900, 0, 16_300, false), 32_600, true, true),
+            (guide(48_900, 0, 16_300, false), 32_601, true, false),
+            (guide(48_900, 0, 16_300, false), 32_600, false, true),
+            (guide(48_900, 20_000, 0, false), 16_300, true, true),
+            (guide(48_900, 20_000, 0, false), 32_600, true, false),
+        ] {
+            assert_eq!(guide.can_lose(value, by_reversal), can);
         }
     }
 

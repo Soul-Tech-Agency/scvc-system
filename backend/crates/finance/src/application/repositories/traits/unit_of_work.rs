@@ -69,6 +69,15 @@ pub struct MonthlyWithholdingChange {
     pub month: MonthlyWithholding,
     pub delta: i64,
     pub payable: Option<MonthPayable>,
+    /// How a negative `delta` leaves its guide; without it the guide shrinks in place.
+    pub exit: Option<GuideExit>,
+}
+
+/// What leaves a guide by a reversal, whose amount stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuideExit {
+    pub guide_id: Uuid,
+    pub offset: Offset,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
