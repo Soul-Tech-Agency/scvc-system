@@ -12,7 +12,7 @@
 --   psql -X -v ON_ERROR_STOP=1 \
 --     -v company_id=<uuid of the company in party.companies> \
 --     -v ticket_code=<code of the ticket at the scale>   (or -v ticket_id=<uuid of the ticket>) \
---     [-v valor_rs=<amount to look for, e.g. 2061,00>] \
+--     [-v valor_rs=<amount to look for, e.g. 1234,00>] \
 --     -f docs/ops/checks/ticket-ownership-check.sql "service=<name>"
 --   ticket_code is weighing.tickets.scale_code. When it matches more than one ticket of the
 --   company (two scales, or a removed ticket), the script lists them and stops: run it again with
@@ -100,7 +100,7 @@ SELECT :'company_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 
 \if :entrada_ok
 \else
-\echo 'Informe company_id (uuid) e ticket_id (uuid) ou ticket_code (letras, dígitos, . _ / -); valor_rs, se informado, como 2061,00. Nada foi lido.'
+\echo 'Informe company_id (uuid) e ticket_id (uuid) ou ticket_code (letras, dígitos, . _ / -); valor_rs, se informado, como 1234,00. Nada foi lido.'
 ROLLBACK;
 \quit
 \endif
