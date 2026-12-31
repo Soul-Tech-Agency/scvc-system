@@ -281,7 +281,6 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
 
 function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
   const canRevert = useCanTouchStock();
-  const held = useContext(HeldContext);
   const canSeeMovements = useCan("movement:read");
   const producer = participantOf(ticket, "producer");
   const product = ticket.product;
@@ -304,7 +303,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
         : `Safra: ${ticket.harvest_name} (escolhida)`;
   const refusal = ticket.stock_rejection ? reversalRejection(ticket.stock_rejection) : null;
   const canSeeUndo =
-    !held && ticket.direction === "inbound" && ticket.stock_rejection === "insufficient_stock";
+    canRevert && ticket.direction === "inbound" && ticket.stock_rejection === "insufficient_stock";
   return (
     <>
       <p>

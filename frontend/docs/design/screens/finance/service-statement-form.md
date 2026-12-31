@@ -55,7 +55,7 @@ Desktop, after the preview (period mode):
 | +--------------------------------------------------------------------------------+     |
 |                                                                                        |
 | Ficaram de fora (2)                                                                    |
-|  Ticket 48271  [Sem umidade]  Sem umidade medida. Corrija o ticket para cobrar a secagem. [ Corrigir ticket ] |
+|  Ticket 48271  [Sem umidade]  Este ticket não tem umidade medida, ou o desconto não estava ... [ Corrigir ticket ] |
 |  Ticket 48290  [Já cobrado]   Já cobrado em outra medição.                             |
 |                                                                                        |
 | 3. Confirmar                                                                           |

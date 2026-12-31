@@ -80,7 +80,7 @@ The lines of each kind:
 | register_harvest_surplus | `System` only | `RegisterHarvestSurplusUseCase`, called by the `HarvestClosed` subscriber; see A harvest's sobra técnica in `docs/tickets-and-purchases.md` |
 | update / remove / purge | — | not exposed: the ledger is never changed (see Movement) |
 
-**AC-14a** (user, 2026-12-15). A movement typed by someone who is not the owner (entry, increase adjustment, correction, transfer without charge; integration keys too) never adds to a partner's balance below zero: 403 `forbidden`, "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Deixar de cobrar.", nothing written. The repository checks it under the balance's lock. Sales, purchases, tickets and every movement the system writes on its own are not affected.
+**AC-14a** (user, 2026-12-15). A movement typed by someone who is not the owner (entry, increase adjustment, correction, transfer without charge; integration keys too) never adds to a partner's balance below zero: 403 `forbidden`, "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Não cobrar.", nothing written. The repository checks it under the balance's lock. Sales, purchases, tickets and every movement the system writes on its own are not affected.
 
 ## Who registers what
 
