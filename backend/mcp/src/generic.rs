@@ -548,6 +548,12 @@ impl Assistant {
     ) -> Result<Option<Before>, ToolFailure> {
         let operation = prepared.operation;
         let found = match current_read(&self.state.catalog, operation, &identity.scope) {
+            Some(CurrentRead::Record(read)) if enrichers::goes_on_unread(&operation.id) => self
+                .fetch(identity, employees, read, &prepared.path_args, &Map::new())
+                .await
+                .ok()
+                .flatten()
+                .filter(|(_, read)| !employees.named_in(read)),
             Some(CurrentRead::Record(read)) => {
                 self.fetch(identity, employees, read, &prepared.path_args, &Map::new())
                     .await?
