@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -10,6 +10,7 @@ use super::corrupt;
 use super::document_repository::is_payroll_payment;
 use super::figure_rules::{is_open, is_past_due, open_amount, reversed_shares};
 use super::payroll_records::is_intercompany_payroll_title;
+use super::queries::find_payroll_among;
 use crate::application::repositories::traits::title_repository::{
     Presence, TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
@@ -296,6 +297,20 @@ pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
             " AND t.id NOT IN (SELECT title_id FROM finance.payroll_titles WHERE company_id = $1)",
         ),
         None => {}
+    }
+    if filter.hide_pay {
+        clauses.push_str(concat!(
+            " AND t.id NOT IN (SELECT title_id FROM finance.payroll_titles WHERE company_id = $1
+                          UNION ALL
+                          SELECT b.id FROM finance.titles b
+                          WHERE b.company_id = $1
+                            AND b.origin IN ('intercompany_receivable', 'intercompany_payable',
+                                             'intercompany_refund_receivable',
+                                             'intercompany_refund_payable')
+                            AND ",
+            is_intercompany_payroll_title!("b"),
+            ")"
+        ));
     }
     if filter.not_charged {
         clauses.push_str(
@@ -648,6 +663,14 @@ impl TitleRepository for PgTitleRepository {
             open_amount,
             overdue_amount,
         })
+    }
+
+    async fn payroll_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        find_payroll_among(&self.pool, company_id, ids).await
     }
 
     async fn origin_statuses(

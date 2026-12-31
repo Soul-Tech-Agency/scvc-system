@@ -16,7 +16,7 @@ use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, refuse_hidden_pay,
 };
 use crate::enterprise::entities::commission::{CommissionMark, paid_shares, settled_of_live};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
@@ -97,6 +97,7 @@ impl RegisterSettlementUseCase {
         request: RegisterSettlementRequest,
     ) -> Result<RegisterSettlementResponse, UseCaseError> {
         actor.require("settlement:create")?;
+        refuse_hidden_pay(&self.repositories, actor, request.title_id, "title").await?;
         let attempt = attempt_of(actor, request.retry.as_ref())?;
 
         let outcome = once(

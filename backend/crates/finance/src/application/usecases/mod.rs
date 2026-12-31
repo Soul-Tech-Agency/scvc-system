@@ -248,6 +248,51 @@ pub fn require_on_screen(
     Ok(user_id)
 }
 
+/// `Actor::hides_pay` (#158). In the tests, `fixtures::WITHOUT_PAY` answers too: until
+/// `effective_codes` opens the bills without the pay, no permission gives such an actor.
+#[cfg(not(test))]
+pub(crate) fn hides_pay(actor: &Actor) -> bool {
+    actor.hides_pay()
+}
+#[cfg(test)]
+pub(crate) use fixtures::hides_pay;
+
+/// Each person's pay doesn't exist for who may not see it (#158): the record `id`, an `entity`, is
+/// not found. Asked right after the permission, before any answer that would tell it exists: its
+/// version, or what an earlier `Idempotency-Key` saved.
+pub async fn refuse_hidden_pay(
+    repositories: &Repositories,
+    actor: &Actor,
+    id: Uuid,
+    entity: &'static str,
+) -> Result<(), UseCaseError> {
+    if hides_pay(actor)
+        && !repositories
+            .titles
+            .payroll_among(actor.company_id(), &[id])
+            .await?
+            .is_empty()
+    {
+        return Err(UseCaseError::NotFound(entity));
+    }
+    Ok(())
+}
+
+/// The category a request names. A payroll one doesn't exist for who doesn't see each person's pay
+/// (#158).
+pub async fn named_category(
+    repositories: &Repositories,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<Category, UseCaseError> {
+    repositories
+        .categories
+        .find(actor.company_id(), id)
+        .await?
+        .filter(|category| !category.is_payroll() || !hides_pay(actor))
+        .ok_or(UseCaseError::NotFound("category"))
+}
+
 /// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission
 /// checks.
 pub fn attempt_of(

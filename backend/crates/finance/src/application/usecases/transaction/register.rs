@@ -14,7 +14,8 @@ use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_planting,
+    Labels, Ports, Repositories, attempt_of, load_labels, named_category, record_removed,
+    require_planting,
 };
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
@@ -71,11 +72,7 @@ pub async fn prepare(
         .find(actor.company_id(), request.account_id)
         .await?
         .ok_or(UseCaseError::NotFound("account"))?;
-    let category = repositories
-        .categories
-        .find(actor.company_id(), request.category_id)
-        .await?
-        .ok_or(UseCaseError::NotFound("category"))?;
+    let category = named_category(repositories, actor, request.category_id).await?;
     direction.check_category(category.kind())?;
     if direction == CashDirection::In && request.card_id.is_some() {
         return Err(no_money_in());

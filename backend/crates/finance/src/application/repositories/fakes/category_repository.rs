@@ -126,6 +126,7 @@ impl CategoryRepository for FakeFinance {
         &self,
         company_id: Uuid,
         kind: Option<CategoryKind>,
+        hide_payroll: bool,
         page: &PageRequest,
     ) -> Result<Page<Category>, RepositoryError> {
         let mut categories: Vec<Category> = self
@@ -134,6 +135,7 @@ impl CategoryRepository for FakeFinance {
             .iter()
             .filter(|category| category.company_id() == company_id && !category.is_removed())
             .filter(|category| kind.is_none_or(|kind| category.kind() == kind))
+            .filter(|category| !hide_payroll || !category.is_payroll())
             .cloned()
             .collect();
         categories.sort_by(|a, b| {

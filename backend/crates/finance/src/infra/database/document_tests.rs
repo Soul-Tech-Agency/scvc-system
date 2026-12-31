@@ -41,7 +41,7 @@ use crate::application::usecases::document::read::{
 use crate::application::usecases::document::replace::{ReplaceDocumentUseCase, ReplaceForm};
 use crate::application::usecases::document::summary::title_summaries;
 use crate::application::usecases::document::{DocumentAnswer, DocumentPorts, Documents};
-use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::fixtures::{Kit, WITHOUT_PAY, date};
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
@@ -1173,6 +1173,41 @@ async fn a_member_without_folha_sees_correct_indicators_on_a_payroll_account_wit
             .await
             .unwrap();
         assert!(answer.divergence().is_some());
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn nothing_is_attached_to_a_payroll_bill_by_who_may_not_see_the_pay(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.payroll_title().await;
+    let settlement = docs.settle(&title, 10_000, 0, 0).await;
+    let carla = docs.kit.member(&[
+        "title:read",
+        "settlement:read",
+        "settlement:create",
+        WITHOUT_PAY,
+    ]);
+
+    for (doc_type, target, entity) in [
+        (DocType::Outro, LinkTarget::Title(title.id()), "title"),
+        (
+            DocType::Comprovante,
+            LinkTarget::Settlement(settlement.id()),
+            "settlement",
+        ),
+    ] {
+        let refused = async |actor: &Actor| {
+            docs.create(actor, form(doc_type, &[target]), pdf("salary"))
+                .await
+                .err()
+        };
+        assert!(
+            matches!(refused(&carla).await, Some(UseCaseError::NotFound(found)) if found == entity)
+        );
+        assert!(matches!(
+            refused(&docs.clerk()).await,
+            Some(UseCaseError::Forbidden("payroll:read"))
+        ));
     }
 }
 

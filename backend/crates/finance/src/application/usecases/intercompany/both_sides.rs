@@ -22,7 +22,9 @@ use crate::application::usecases::period_lock::{first_closed, intercompany_close
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::both_companies;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{Repositories, attempt_of, invalid, record_removed, rule};
+use crate::application::usecases::{
+    Repositories, attempt_of, invalid, record_removed, refuse_hidden_pay, rule,
+};
 use crate::enterprise::entities::intercompany_settlement::{
     IntercompanySettlement, PairKind, PairSide,
 };
@@ -246,6 +248,7 @@ impl SettleBothSidesUseCase {
         let user_id = actor.caller().require_user()?;
         actor.require("settlement:create")?;
         actor.require(ACCOUNT_READ)?;
+        refuse_hidden_pay(&self.repositories, actor, request.title_id, "title").await?;
         let attempt = attempt_of(actor, request.retry.as_ref())?;
         let outcome = once(
             attempt.as_ref(),
@@ -463,6 +466,7 @@ impl GetBothSidesTermsUseCase {
         let user_id = actor.caller().require_user()?;
         actor.require("settlement:create")?;
         actor.require(ACCOUNT_READ)?;
+        refuse_hidden_pay(&self.repositories, actor, title_id, "title").await?;
         let Balance { title, other, .. } =
             balance_of(&self.repositories, actor.company_id(), title_id).await?;
         may_settle_there(self.owners.as_ref(), other.company_id, user_id).await?;

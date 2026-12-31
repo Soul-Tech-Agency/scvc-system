@@ -17,7 +17,7 @@ use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::application::usecases::system_category_of;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{attempt_of, invalid, record_removed};
+use crate::application::usecases::{attempt_of, invalid, record_removed, refuse_hidden_pay};
 use crate::enterprise::entities::credit_card::CardEntry;
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
@@ -76,8 +76,9 @@ impl RegisterIntercompanyPaymentUseCase {
         let user_id = actor.caller().require_user()?;
         actor.require("settlement:create")?;
         actor.require(SHARED_ACCOUNT_USE)?;
-        let attempt = attempt_of(actor, request.retry.as_ref())?;
         let repositories = &self.sharing.repositories;
+        refuse_hidden_pay(repositories, actor, request.title_id, "title").await?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
 
         let outcome = once(
             attempt.as_ref(),
