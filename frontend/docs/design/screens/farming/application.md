@@ -95,7 +95,7 @@ Phone (360 px): the pairs stack; the products are blocks headed by the product's
 | `product_not_found` | "O produto {produto} não está mais no estoque." |
 | `product_is_grain` | "Grão não entra em aplicação." |
 | `harvest_not_found` | "A safra do plantio foi removida." |
-| `period_closed` | "O mês {mm/aaaa} está fechado. Um dono precisa reabrir o mês. Depois, lance de novo." (the month of {início}); in a refused cancelation, without the last sentence |
+| `period_closed` | "O mês {mm/aaaa} estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. Depois, lance de novo." (the month of {início}); in a refused cancelation, without the last sentence |
 | `invalid` | "O estoque recusou a quantidade." |
 | any other | "O estoque recusou a aplicação. Código: {código}" |
 

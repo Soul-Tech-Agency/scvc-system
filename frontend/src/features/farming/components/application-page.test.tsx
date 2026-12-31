@@ -101,7 +101,7 @@ describe("ApplicationPage", () => {
     serveApplication(() => ({ ...rejected, stock_rejection: "period_closed" }));
     const refused = renderPage(<ApplicationPage id={APPLICATION_ID} />);
     expect(
-      await screen.findByText("O mês 11/2025 está fechado. Um dono precisa reabrir o mês. Depois, lance de novo."),
+      await screen.findByText("O mês 11/2025 estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. Depois, lance de novo."),
     ).toBeInTheDocument();
     refused.unmount();
 
@@ -109,7 +109,7 @@ describe("ApplicationPage", () => {
     renderPage(<ApplicationPage id={APPLICATION_ID} />);
     expect(
       await screen.findByText(
-        "O mês 11/2025 está fechado. Um dono precisa reabrir o mês. A aplicação continua lançada. Tente cancelar de novo.",
+        "O mês 11/2025 estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes. A aplicação continua lançada. Tente cancelar de novo.",
       ),
     ).toBeInTheDocument();
   });
