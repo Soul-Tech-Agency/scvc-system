@@ -36,7 +36,7 @@ João's purchase of 28/11/2026 withheld R$ 163,00 in 11/2026. His note is of 02/
 |---|---|---|
 | `held_leaving_settled`, `emptying_settled_month` | Mantida no mês já pago | "O imposto desta compra continua em 11/2026, porque a guia desse mês já tem pagamento. Pela nota, o mês seria 12/2026." |
 | `held_entering_settled` | Não mudou de mês | "O imposto desta compra continua em 12/2026, porque a guia de 11/2026 já tem pagamento. Pela nota, o mês seria 11/2026." |
-| `held_installments` | Não mudou de mês | "O imposto desta compra continua em 11/2026, porque as parcelas da conta desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo." |
+| `held_installments` | Não mudou de mês | "O imposto desta compra continua em 11/2026, porque as parcelas da guia desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo." |
 | `held_period_closed` | Mês fechado | "O imposto desta compra continua em 11/2026, porque um dos dois meses, 11/2026 ou 12/2026, está fechado. O dono precisa reabrir o mês e simular a mudança." |
 | `awaiting_recompute` | Passa para 12/2026 | "Pela nota, o mês é 12/2026. Falta o dono confirmar a mudança." |
 | any other | Passa para 12/2026 | today's text |

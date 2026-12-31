@@ -38,7 +38,7 @@ const NOVEMBER_TABLE = "Compras à espera de nota da guia Funrural retido em 11/
 const DECEMBER_TABLE = "Compras à espera de nota da guia Funrural retido em 12/2026";
 const FAILURE = "Erro interno. Tente novamente.";
 const LEAD =
-  "Confira se a nota do produtor já existe e não foi lançada. Uma compra respondida «Tem nota» fica aqui até a nota ser lançada no sistema.";
+  "Confira se a nota do produtor já existe e ainda não foi anexada. Uma compra respondida «Tem nota» fica aqui até a nota ser anexada.";
 
 const november = aGuideWaitingForNote();
 const december = aGuideWaitingForNote({
@@ -130,7 +130,7 @@ describe("WaitingForNote", () => {
       "R$ 20.000,00",
       "Funrural · 1,63%R$ 326,00",
       "Tem nota",
-      "Lançar nota da compra de Pedro em 03/11/2026",
+      "Anexar nota da compra de Pedro em 03/11/2026",
     ]);
     expect(cells(secondRow)).toEqual([
       "Ana05/11/2026R$ 16.000,00",
@@ -138,7 +138,7 @@ describe("WaitingForNote", () => {
       "R$ 16.000,00",
       "Funrural · 1,63%R$ 260,80",
       "Não informado",
-      "Lançar nota da compra de Ana em 05/11/2026",
+      "Anexar nota da compra de Ana em 05/11/2026",
     ]);
     expect(within(firstRow).getByRole("link", { name: "Pedro" })).toHaveAttribute(
       "href",
@@ -173,7 +173,7 @@ describe("WaitingForNote", () => {
 
     expect(await screen.findByText("Guia paga")).toBeInTheDocument();
     expect(
-      screen.getByText(`Estas guias já foram pagas. Lançar a nota não muda o valor pago. ${LEAD}`),
+      screen.getByText(`Estas guias já foram pagas. Anexar a nota não muda o valor pago. ${LEAD}`),
     ).toBeInTheDocument();
     expect(screen.queryByText("Vencida")).not.toBeInTheDocument();
     expect(screen.queryByText(/^Há também/)).not.toBeInTheDocument();
@@ -249,7 +249,7 @@ describe("WaitingForNote", () => {
     setLocation(PATH, "nota_mes=2026-11");
     serveWaitingForNote(() => [november], { purchases: () => [pedro] });
     renderPage(<WaitingForNote />, { searchParams: "?nota_mes=2026-11" });
-    const link = await screen.findByRole("link", { name: "Lançar nota da compra de Pedro em 03/11/2026" });
+    const link = await screen.findByRole("link", { name: "Anexar nota da compra de Pedro em 03/11/2026" });
     const href = new URL(link.getAttribute("href") ?? "", "https://app.test");
     expect(href.pathname).toBe("/fiscal/notas/anexar");
     expect(Object.fromEntries(href.searchParams)).toEqual({
@@ -264,7 +264,7 @@ describe("WaitingForNote", () => {
     renderPage(<WaitingForNote />, { membership: restrictedTo("purchase:read") });
     const table = await screen.findByRole("table", { name: NOVEMBER_TABLE });
     expect(within(table).queryByRole("columnheader", { name: "Ações" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Lançar nota/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Anexar nota/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Abrir a guia/ })).not.toBeInTheDocument();
   });
 
@@ -313,7 +313,7 @@ describe("WaitingForNote", () => {
     const list = await screen.findByRole("list", { name: NOVEMBER_TABLE });
     const card = within(list).getByRole("listitem");
     expect(plain(card)).toBe(
-      "Pedro03/11/2026SojaCompra de R$ 20.000,00Funrural · 1,63%: R$ 326,00Resposta: Tem notaLançar nota da compra de Pedro em 03/11/2026",
+      "Pedro03/11/2026SojaCompra de R$ 20.000,00Funrural · 1,63%: R$ 326,00Resposta: Tem notaAnexar nota da compra de Pedro em 03/11/2026",
     );
     expect(await seriousAxeViolations()).toEqual([]);
   });

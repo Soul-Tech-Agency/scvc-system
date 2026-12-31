@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -222,6 +222,22 @@ describe("OperationInvoices on a purchase, a purchase of supplies, and a freight
       "href",
       "/fiscal/notas/anexar?operacao=purchase&operacao_id=p1&retorno=%2Fcomercial%2Fcompras%2Fp1",
     );
+  });
+
+  it("says what the screen knows in place of the empty text, or nothing while it is still reading", async () => {
+    listInvoices([[]]);
+    const known = renderInCompany(
+      <OperationInvoices operation="purchase" operationId="p1" empty="A nota está na conta a pagar desta compra." />,
+    );
+    expect(await screen.findByText("A nota está na conta a pagar desta compra.")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Anexar nota" })).toBeInTheDocument();
+    known.unmount();
+
+    const { queryClient } = renderInCompany(<OperationInvoices operation="purchase" operationId="p1" empty={null} />);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.getByRole("link", { name: "Anexar nota" })).toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
   });
 
   it("names the freight in its empty text and hides the button without invoice:create", async () => {

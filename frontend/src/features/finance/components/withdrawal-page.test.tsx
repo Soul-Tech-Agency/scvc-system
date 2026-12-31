@@ -63,7 +63,7 @@ describe("WithdrawalPage", () => {
     expect(screen.getByRole("link", { name: "Ticket 48213" })).toHaveAttribute("href", `/balanca/tickets/${TICKET_ID}`);
     expect(screen.getByRole("link", { name: "Ver o movimento" })).toHaveAttribute("href", `/estoque/movimentos/${MOVEMENT_ID}`);
     expect(screen.getByText("Você pode mudar a taxa ou deixar de cobrar enquanto a conta não tem baixa.")).toBeInTheDocument();
-    expect(screen.getByText(/^Esta retirada veio de um ticket da balança/)).toBeInTheDocument();
+    expect(screen.getByText(/^Esta retirada veio de um ticket\. Para desfazer/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o ticket" })).toBeInTheDocument();
   });
 
@@ -173,7 +173,7 @@ describe("WithdrawalPage", () => {
     dialog = await screen.findByRole("alertdialog", { name: "Não cobrar esta retirada?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Retirada não cobrada."));
-    expect(await screen.findByText("Esta retirada não é cobrada. A conta a receber foi desfeita.")).toBeInTheDocument();
+    expect(await screen.findByText("Esta retirada não é cobrada. A conta a receber foi estornada.")).toBeInTheDocument();
     expect(screen.getByText("Nada a receber: a retirada não é cobrada.")).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir.")).toBeInTheDocument();
   });

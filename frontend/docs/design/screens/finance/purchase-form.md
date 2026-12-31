@@ -83,7 +83,7 @@ A spot purchase, desktop:
 |   Valor da compra       R$ 21.960,00                             |
 |   Funrural (1,63%)      − R$ 357,95                              |
 |   A pagar ao produtor   R$ 21.602,05                             |
-| Vai para a guia do governo: R$ 357,95.                           |
+| Vai para a guia do mês: R$ 357,95.                               |
 |                                                                  |
 |     [ Cancelar ] [ Registrar e adicionar outra ] [ Registrar compra ] |
 +------------------------------------------------------------------+
@@ -95,7 +95,7 @@ With "Não tem nota", the block "Impostos retidos" gives way to this, inside "No
 | (•) Não tem nota                                                 |
 | +--------------------------------------------------------------+ |
 | | O produtor recebe o valor cheio da compra: R$ 21.960,00.     | |
-| | Nada vai para a guia do governo.                             | |
+| | Nada vai para a guia do mês.                                 | |
 | | [ Confirmar que não haverá retenção de Funrural ]            | |
 | +--------------------------------------------------------------+ |
 ```
@@ -152,7 +152,7 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 - **A contract's quantity:** a purchase above what the contract still has ("Falta entregar") shows a non-blocking line "Esta compra passa do que falta no contrato: {x} sc."; the API then asks for a confirmation ("The sacks above a fixed-price contract", at the end).
 - **The installments** exist only when the purchase is priced at once; "Definir depois" hides the whole block. They replace the contract's own term: with a contract and "Parcelar", the line says "As parcelas que você definir valem no lugar do prazo do contrato."
 - **The adicional of a contract a fixar** is the contract's, not typed: it is shown as text ("Adicional do contrato: R$ 1,00 / sc").
-- **The producer's note:** with "Não tem nota" the block "Impostos retidos" is hidden, the request goes with `withholding_tax_ids: []` (also from a member who cannot read the taxes), and the parcelas must add up to the gross value. The taxes the clerk had checked come back if the answer changes to one of the "Sim". Before there is a price or a quantity the text is "O produtor recebe o valor cheio da compra, calculado quando houver preço e quantidade. Nada vai para a guia do governo."
+- **The producer's note:** with "Não tem nota" the block "Impostos retidos" is hidden, the request goes with `withholding_tax_ids: []` (also from a member who cannot read the taxes), and the parcelas must add up to the gross value. The taxes the clerk had checked come back if the answer changes to one of the "Sim". Before there is a price or a quantity the text is "O produtor recebe o valor cheio da compra, calculado quando houver preço e quantidade. Nada vai para a guia do mês."
 - **The taxes** (the block "Impostos retidos"):
   - The form **always sends what it shows**: the list of checked taxes, empty when none, so the producer's setting changing meanwhile never changes what the clerk saw. A member who cannot read the taxes (`withholding_tax:read`) sends nothing, and the API applies the producer's own setting (AC-2, AC-3); the block then says "Os impostos do produtor serão retidos como o cadastro dele manda. Você não tem permissão para ver quais são." and the "Resumo" has no tax lines.
   - **Each amount** is `gross × rate ÷ 10.000`, rounded half up to the cent, for each tax on its own and never on another tax's amount; the net is the gross minus the amounts. The screen works it out as the backend does (`lib/units.ts`, next to `valueOf`) and shows it in the "Resumo"; the API's number is the one saved (AC-5, AC-6).
@@ -201,9 +201,9 @@ A purchase without a time (registered before the field existed), only in the "De
 | A fixed contract | "(preço do contrato)" |
 | A contract a fixar | "(lousa R$ 120,00 + adicional do contrato R$ 1,00)" |
 
-**What goes to the guide** is a line under the `dl`: "Vai para a guia do governo: R$ 357,95." (the sum of the checked taxes), or "Nada vai para a guia do governo." when the note was answered and no tax is checked, or there is no note. Without a note the `dl` keeps "Valor da compra" and "A pagar ao produtor", equal. The line is absent when the company has no active tax and the purchase has a note, and when the member cannot read the taxes.
+**What goes to the guide** is a line under the `dl`: "Vai para a guia do mês: R$ 357,95." (the sum of the checked taxes), or "Nada vai para a guia do mês." when the note was answered and no tax is checked, or there is no note. Without a note the `dl` keeps "Valor da compra" and "A pagar ao produtor", equal. The line is absent when the company has no active tax and the purchase has a note, and when the member cannot read the taxes.
 
-With no price yet the row is "—", and so is "Valor" until the quantity is typed. A hidden polite status repeats the summary in one sentence, at most once per second ("Preço R$ 61,00 / sc (lousa R$ 59,00 + adicional R$ 2,00). Valor da compra R$ 21.960,00. Funrural R$ 357,95. A pagar ao produtor R$ 21.602,05. Vai para a guia do governo: R$ 357,95. A conta a pagar vence em 09/03/2026.").
+With no price yet the row is "—", and so is "Valor" until the quantity is typed. A hidden polite status repeats the summary in one sentence, at most once per second ("Preço R$ 61,00 / sc (lousa R$ 59,00 + adicional R$ 2,00). Valor da compra R$ 21.960,00. Funrural R$ 357,95. A pagar ao produtor R$ 21.602,05. Vai para a guia do mês: R$ 357,95. A conta a pagar vence em 09/03/2026.").
 
 The **due line** says when the conta falls due, from the table of "Titles". It sits in "O pagamento", under the options of "Como pagar" and tied to them by `aria-describedby`; the block is absent for "Definir depois", where "Vencimento" in the Resumo says it instead. A sale's dialog (`sale.md`) writes the same lines with "A conta a receber" and "venda".
 
@@ -235,12 +235,13 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 |---|---|
 | Loading a prefilled contract or partner | the field shows a `Skeleton` for the name |
 | Loading the balance | "Disponível:" with a short `Skeleton`; the form is usable meanwhile |
+| A closed harvest chosen (also one filled in by the address) | at the top, as soon as it is chosen, a `warning` `Alert` (`role="status"`): "A safra {nome} está fechada. Esta compra só será aceita depois que a safra for reaberta.", with the link "Ver a safra" (`harvest:read` and `finance_report:read`) and, for who isn't the owner, "Só o dono da companhia pode reabrir o fechamento.". From `GET /harvest-closings?harvest_id=&per_page=1`, only with `finance_report:read`; nothing while it loads or fails. It does not stop the form: the API is the one that refuses |
 | Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
 | 422 `purchase_above_balance` | under "Quantidade", which takes the focus: the API's message and what to do ("More than the producer has", at the end); what was typed stays, and nothing is asked |
 | 422 `board_price_missing` | under "Lousa usada": the API's message and the button "Lançar lousa" |
 | 422 `board_price_not_in_effect` | under "Lousa usada": the API's message and "Confira o preço e envie de novo."; the list is fetched again and the line and the price updated; nothing is sent by itself |
 | 422 `contract_harvest_mismatch`, `contract_mismatch`, `contract_closed` | under "Contrato": the API's message; the contracts are fetched again |
-| 422 `harvest_closing_in_force` | the form's `Alert`: the API's message, which names the closed harvest and says to reopen it; what was typed stays |
+| 422 `harvest_closing_in_force` | the form's `Alert`: the API's message, which names the closed harvest and says to reopen it, followed by "Só o dono da companhia pode reabrir o fechamento." for who cannot read the closings; the closings are read again, so the warning above shows; what was typed stays |
 | 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | under the sum line: the API's message |
 | 422 `withholding_tax_inactive` ("O imposto {nome} está inativo e não é retido em novas compras.") | under "Impostos retidos": the API's message; the taxes are fetched again (an owner turned one off while the form was open) |
 | 422 `invalid` on `withholding_tax_ids` ("Os impostos retidos somam 100% ou mais do valor da compra.") | under "Impostos retidos": the API's message |

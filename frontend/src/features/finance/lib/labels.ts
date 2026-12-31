@@ -165,7 +165,7 @@ export function isIntercompanyOrigin(origin: string): origin is IntercompanyOrig
 }
 
 export const WITHHELD_TAX_TOTAL_NOTICE =
-  "Esta conta soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda.";
+  "Esta é a guia do mês: ela soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda.";
 
 export const BROKERAGE_ORIGIN = "brokerage";
 

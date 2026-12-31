@@ -49,6 +49,9 @@ test("refuses a purchase of a closed harvest and marks the closing outdated afte
 
   await page.goto(`/comercial/compras/nova?produtor=${producer.id}&produto=${soy.productId}&safra=${soy.harvestId}`);
   await waitForHydration(page);
+  await expect(
+    page.getByText("A safra Safra E2E está fechada. Esta compra só será aceita depois que a safra for reaberta."),
+  ).toBeVisible();
   await page.getByRole("textbox", { name: "Quantidade" }).fill("5");
   await page.getByRole("radio", { name: "Definir depois" }).check();
   await page.getByRole("radio", { name: "Sim, a nota já está aqui" }).check();

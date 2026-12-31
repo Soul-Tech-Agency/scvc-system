@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 import { invoiceKeys } from "@/lib/records/invoices";
 import { anInvoice } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
@@ -312,7 +313,7 @@ describe("ImportBatchPage", () => {
     const imported = (number: string, link_suggestion: ImportLinkSuggestion | null) =>
       rowOf(number, { status: "imported", result_code: "imported", invoice_id: `inv-${number}`, link_suggestion });
 
-    it("takes it from the other equal note at once, and reads the batch and the note again", async () => {
+    it("takes it from the other equal note at once, and reads the batch, the note, and the finance screens again", async () => {
       const answer = Promise.withResolvers<void>();
       const bodies: unknown[] = [];
       let confirmed = false;
@@ -343,6 +344,7 @@ describe("ImportBatchPage", () => {
       );
       const queryClient = createTestQueryClient();
       queryClient.setQueryData(invoiceKeys.detail("inv-4821"), anInvoice({ id: "inv-4821" }));
+      queryClient.setQueryData([FINANCE_SCOPE, "purchases"], []);
       renderPage(<ImportBatchPage batchId={BATCH_ID} />, { queryClient });
       await pressImport("Importar 3 notas");
       expect(await screen.findByRole("button", { name: SECOND })).toBeEnabled();
@@ -357,6 +359,7 @@ describe("ImportBatchPage", () => {
       await waitFor(() => expect(screen.queryByRole("button", { name: THIRD })).not.toBeInTheDocument());
       expect(bodies).toEqual([{ operation: "purchase", operation_id: PURCHASE.id, expected_operation_id: null }]);
       expect(queryClient.getQueryState(invoiceKeys.detail("inv-4821"))?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState([FINANCE_SCOPE, "purchases"])?.isInvalidated).toBe(true);
     });
 
     it("gives it back to both notes when the link is refused", async () => {

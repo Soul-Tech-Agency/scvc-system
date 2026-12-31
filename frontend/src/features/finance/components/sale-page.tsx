@@ -138,7 +138,7 @@ export const SALE_TEXTS = {
   fixPendingAsk:
     "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), peça para cancelar a venda: ela não gera cobrança e o estoque não muda.",
   fixTicket:
-    "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
+    "Esta venda veio de um ticket. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
   fixTransfer:
     "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era, e o valor da venda é estornado na conta a receber, que continua no histórico.",
   fixCharge: "Esta venda veio da cobrança de uma dívida de grão. Por enquanto a cobrança não pode ser estornada.",

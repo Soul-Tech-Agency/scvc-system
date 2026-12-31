@@ -10,6 +10,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { LOST } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
+import { ALREADY_IN_SYSTEM, ASK_WHO_EDITS, SERVER_CONFLICT_MESSAGE, duplicateNote } from "../test/duplicate-note";
 import { aPurchase } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { InvoiceAttachPage, InvoiceEditPage } from "./invoice-attach-form";
@@ -352,31 +353,40 @@ describe("InvoiceAttachPage answers", () => {
   });
 
   it("puts the repeated key under the field with the way to the list, back on the step of the note", async () => {
-    serveAttach(() =>
-      Response.json(errorBody("conflict", "Já existe uma nota com esta chave de acesso."), { status: 409 }),
-    );
+    serveAttach(duplicateNote);
     renderPage(<InvoiceAttachPage />);
 
     await typeTheWholeNote();
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
     await stepHeading("A nota");
-    expect(await screen.findByText("Já existe uma nota com esta chave de acesso.")).toBeInTheDocument();
+    expect(await screen.findByText(ALREADY_IN_SYSTEM)).toBeInTheDocument();
+    expect(screen.queryByText(SERVER_CONFLICT_MESSAGE)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Procurar na lista de notas" })).toHaveAttribute("href", "/fiscal/notas");
     expect(screen.getByRole("textbox", { name: "Chave de acesso" })).toHaveAttribute("aria-invalid", "true");
     expect(politeStatus()).toHaveTextContent("Voltamos para a etapa 2, A nota: corrija o campo marcado.");
   });
 
+  it("sends who can't read the notes to who can edit them, without a way to a list they can't open", async () => {
+    serveAttach(duplicateNote);
+    renderPage(<InvoiceAttachPage />, { membership: restrictedTo("invoice:create") });
+
+    await typeTheWholeNote();
+    await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
+
+    await stepHeading("A nota");
+    expect(await screen.findByText(ASK_WHO_EDITS)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Procurar na lista de notas" })).not.toBeInTheDocument();
+  });
+
   it("moves the focus to the key when the repeated key is put under it", async () => {
-    serveAttach(() =>
-      Response.json(errorBody("conflict", "Já existe uma nota com esta chave de acesso."), { status: 409 }),
-    );
+    serveAttach(duplicateNote);
     renderPage(<InvoiceAttachPage />);
 
     await typeTheWholeNote();
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
-    await screen.findByText("Já existe uma nota com esta chave de acesso.");
+    await screen.findByText(ALREADY_IN_SYSTEM);
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Chave de acesso" })).toHaveFocus(), {
       timeout: 1_500,
     });

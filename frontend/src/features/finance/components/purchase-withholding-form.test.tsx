@@ -280,7 +280,7 @@ describe("PurchaseWithholdingPage", () => {
     await answerNote("Não tem nota");
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(plain(screen.getByText(/^O produtor recebe/))).toBe(
-      "O produtor recebe o valor cheio da compra: R$ 30.000,00. Nada vai para a guia do governo.",
+      "O produtor recebe o valor cheio da compra: R$ 30.000,00. Nada vai para a guia do mês.",
     );
     expect(plain(screen.getByText(/^A parcela de/))).toContain("passa a ser de R$ 30.000,00");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));

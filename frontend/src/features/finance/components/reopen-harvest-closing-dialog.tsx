@@ -143,7 +143,10 @@ export function ReopenHarvestClosingDialog({
             Você poderá fechar a safra de novo, com os números de então. A sobra já lançada entra no resultado do novo
             fechamento; só o que mais tiver saído além do estoque da companhia pode virar sobra nova.
           </li>
-          <li>Compras e retiradas digitadas à mão voltam a ser aceitas. Vendas e tickets da balança continuam como antes.</li>
+          <li>
+            Compras, retiradas e tickets digitados à mão, e o estorno de uma compra ou de um movimento digitado à mão,
+            voltam a ser aceitos. Vendas e tickets da balança continuam como antes.
+          </li>
         </ul>
         <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
           {refusal ? (

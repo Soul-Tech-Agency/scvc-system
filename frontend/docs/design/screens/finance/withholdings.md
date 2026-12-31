@@ -104,7 +104,7 @@ A change in any filter goes back to page 1. "Limpar filtros" puts the period bac
 | Imposto | "{nome} · {percentual}%" (the name and the rate the purchase copied, 7.3) | left | `tax_name`, `rate` |
 | Retido | `Money` | right, `tabular-nums` | `amount` |
 | Situação | the badge of 6.9: **Retido** or **Revertido** | left | `status` (`withheld`, `reverted`) |
-| Competência e vencimento (was "Conta do mês") | "Competência {mm/aaaa} · vence {dd/mm/aaaa}": the month of `competence` (from the nota fiscal, not `purchased_on`) and `due_on`, the conta's own date (DD-8). The sentence is the link to `/financeiro/contas-a-pagar/{title_id}` (with `title:read`; plain text without it), with the hidden suffix ", abrir a conta do mês"; under it the situation badge of the conta (Em aberto, Parcial, Paga) and the mark Vencida when it applies (as 6.9 computes it from the conta's own situation, not from this column). **No conta** (`title_id` and `due_on` `null`): "Competência {mm/aaaa}" only, plain text, no link, no badge, no dash. **Pending competence** (`competence_pending` not `null`): the mark under the sentence (see States) | left | `competence`, `due_on`, `title_id`, `title_status`, `competence_pending`, `competence_pending_reason` |
+| Competência e vencimento (was "Conta do mês") | "Competência {mm/aaaa} · vence {dd/mm/aaaa}": the month of `competence` (from the nota fiscal, not `purchased_on`) and `due_on`, the conta's own date (DD-8). The sentence is the link to `/financeiro/contas-a-pagar/{title_id}` (with `title:read`; plain text without it), with the hidden suffix ", abrir a guia do mês"; under it the situation badge of the conta (Em aberto, Parcial, Paga) and the mark Vencida when it applies (as 6.9 computes it from the conta's own situation, not from this column). **No conta** (`title_id` and `due_on` `null`): "Competência {mm/aaaa}" only, plain text, no link, no badge, no dash. **Pending competence** (`competence_pending` not `null`): the mark under the sentence (see States) | left | `competence`, `due_on`, `title_id`, `title_status`, `competence_pending`, `competence_pending_reason` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 The totals table: "Imposto" (`name`), "Retido no período" (`amount`, which already holds the revertidos), "Revertido" (`reverted`), with a total row only when there is more than one tax. The order of the list is the API's (`purchased_on`, then the purchase's `created_at DESC`); so when the period is by competência, the rows are still newest purchase first, and the column is not sortable.
@@ -116,7 +116,7 @@ The menu button is named "Ações do imposto {nome} da compra de {produtor}".
 | Item | Visible when | What it does |
 |---|---|---|
 | Ver compra | owner or `purchase:read` (always, for who sees the list) | goes to `/comercial/compras/{purchase_id}` |
-| Ver a conta do mês | owner or `title:read`, and the row has a conta (`title_id`) | goes to `/financeiro/contas-a-pagar/{title_id}` |
+| Ver a guia do mês | owner or `title:read`, and the row has a conta (`title_id`) | goes to `/financeiro/contas-a-pagar/{title_id}` |
 
 There is no edit and no remove here: a withholding follows its purchase.
 
@@ -140,12 +140,12 @@ As the module documents it (`withholdings.md`, Routes; Q118, answered by the doc
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the period has none | `Empty` with icon `Percent`, title "Nenhum imposto retido neste período", text "As compras de grão com imposto retido aparecem aqui, com o total de cada imposto. Confira o período ou os filtros.", and, with `withholding_tax:read`, the link "Ver os impostos cadastrados" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma retenção corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
-| Line under the table, when a revertido exists | "Revertido: a compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua na conta do governo daquele mês, para o contador compensar. O sistema não tira esse valor de outro mês." |
-| Line under the table, always | "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês." |
+| Line under the table, when a revertido exists | "Revertido: a compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua nessa guia, para o contador compensar. O sistema não tira esse valor de outro mês." |
+| Line under the table, always | "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da guia do mês." |
 | Month with a conta (normal) | "Competência 11/2026 · vence 18/12/2026" as a link, and the conta's badge under it |
 | Month with a conta, all parcelas paid | the same sentence, with the date of the last parcela, and the badge Paga; no Vencida mark |
 | Month with a conta, overdue | the same sentence and the badge of the conta with the mark Vencida (a word and an icon) |
-| Month without a conta (`title_id` null) | "Competência 11/2026" only: plain text, no link, no badge, no dash. The row menu has no "Ver a conta do mês" |
+| Month without a conta (`title_id` null) | "Competência 11/2026" only: plain text, no link, no badge, no dash. The row menu has no "Ver a guia do mês" |
 | Pending competence (`competence_pending` not null) | "Competência 11/2026" (and the sentence and badge, when the month has a conta) and under it a small `outline` badge with the `Clock` icon and the **mark** of the reason: "Mantida no mês já pago", "Não mudou de mês", "Mês fechado" (only while a month is closed now), or "Passa para 12/2026". The `Tooltip` (also reachable by focus and by tap on the phone, where the sentence is printed under the badge) says the **sentence** of that reason. Marks and sentences are the table "Why the tax stayed in a month" of `purchase.md` (#172, AC-1). No button: the row opens the purchase |
 | Undone and still in the month (`competence_pending` equal to `competence`) | the same badge says "Compra desfeita", with the sentence of its reason (same place in `purchase.md`). No text names a "recálculo forçado": no screen has one |
 | Line under the table, one per month of the page's rows marked "Passa para" | "Passa para {mm/aaaa}: a nota fiscal indica outro mês, mas o valor ainda não foi movido para ele." A tax that stayed ("Mantida no mês já pago", "Não mudou de mês", "Mês fechado", "Compra desfeita") writes no line: nothing is on its way |
@@ -163,7 +163,7 @@ As the module documents it (`withholdings.md`, Routes; Q118, answered by the doc
 - Table `caption` "Impostos retidos no período"; the totals table has the hidden `caption` "Totais do período por imposto". The first column is the link; the situation and the marks are words in badges with icons.
 - **Revertido** is a word with the `Undo2` icon and a `title` with the sentence above, never color alone. The result count is announced politely after a filter changes ("12 retenções encontradas").
 - The period button is named "Período: Este mês" (hidden prefix, 6.2).
-- The month's link has the visible text "Competência 11/2026 · vence 18/12/2026" and the hidden suffix ", abrir a conta do mês", so its name starts with what is seen (WCAG 2.5.3). The due date is a `time` element (`datetime="2026-12-18"`); the "·" stays in the accessible name as written.
+- The month's link has the visible text "Competência 11/2026 · vence 18/12/2026" and the hidden suffix ", abrir a guia do mês", so its name starts with what is seen (WCAG 2.5.3). The due date is a `time` element (`datetime="2026-12-18"`); the "·" stays in the accessible name as written.
 - Overdue and pending are words with icons (`AlertCircle`, `Clock`), never color alone; the contrast of the text and badges is AA in light and dark. The pending badge is focusable (`tabIndex=0`) so the tooltip opens by keyboard; Escape closes it. The sentence of the tooltip is also in the line under the table, so touch users do not depend on it.
 - A row without a conta is read as "Competência 11/2026" and nothing else: no empty cell with a dash that a reader announces as "não informado".
 - Focus after a filter change stays on the control.

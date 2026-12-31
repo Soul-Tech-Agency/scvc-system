@@ -47,7 +47,7 @@ test.describe("Impostos retidos: the withheld amounts of the period", () => {
     await expect(page.getByText("Revertido", { exact: true }).first()).toBeVisible();
     await expect(page.getByText(/^Revertido: a compra foi desfeita, ou deixou de reter o imposto/)).toBeVisible();
     await expect(
-      page.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês."),
+      page.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da guia do mês."),
     ).toBeVisible();
     await expectAccessible(page);
   });
@@ -361,7 +361,7 @@ test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
       "GET /titles/*": () => ({ status: 200, body: { data: { ...MONTHLY, partner_payment_account: null } } }),
     });
 
-    await expect(page.getByText(/^Esta conta soma o imposto retido nas compras do mês/)).toBeVisible();
+    await expect(page.getByText(/^Esta é a guia do mês: ela soma o imposto retido nas compras do mês/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver os impostos retidos" })).toHaveAttribute(
       "href",
       "/financeiro/impostos-retidos",
@@ -422,7 +422,7 @@ test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
     await expect(guide).toBeFocused();
     await expect(guide).toHaveAttribute("aria-expanded", "true");
     await expect(waiting.getByRole("button", { name: /Funrural retido em 02\/2026/ })).toHaveAttribute("aria-expanded", "false");
-    await expect(waiting.getByRole("link", { name: "Lançar nota da compra de Pedro em 10/03/2026" })).toBeVisible();
+    await expect(waiting.getByRole("link", { name: "Anexar nota da compra de Pedro em 10/03/2026" })).toBeVisible();
     await expect(waiting.getByText("Há também 27 compras sem nota em guias já pagas.")).toBeVisible();
     await expectAccessible(page);
   });

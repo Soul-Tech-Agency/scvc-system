@@ -79,6 +79,22 @@ describe("ReverseMovementDialog", () => {
     expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
   });
 
+  it.each([
+    ["purchase", 1],
+    ["input_purchase", 1],
+    ["sale", 0],
+  ] as const)("says where the note linked to the %s stays", async (record, times) => {
+    renderInCompany(<Harness record={record} />);
+
+    const dialog = await openDialog();
+
+    expect(
+      within(dialog).queryAllByText(
+        "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».",
+      ),
+    ).toHaveLength(times);
+  });
+
   it("reverses with no body, toasts, refreshes the stock and the closings, and gives the page the reversed movement", async () => {
     const reversed = aMovement({ reversed_by_id: "01960000-0000-7000-8000-000000000102" });
     server.use(

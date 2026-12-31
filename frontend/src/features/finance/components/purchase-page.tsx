@@ -68,6 +68,7 @@ import {
 import { producerNoteLabel } from "../lib/producer-note";
 import { useSettlementAdvice } from "../lib/settlement-advice";
 import { useCanAll } from "../lib/use-can-all";
+import { usePurchaseNote, type PurchaseNote } from "../lib/use-purchase-note";
 import {
   WITHHOLDING_REASON_TEXTS,
   WITHHOLDING_TEXTS,
@@ -109,7 +110,7 @@ export const PURCHASE_TEXTS = {
   refused: "O estoque recusou esta compra.",
   canceledText: "Esta compra foi cancelada e não gera conta a pagar.",
   undoneText:
-    "O estoque desfez o movimento desta compra. A conta a pagar foi desfeita e o grão voltou ao saldo do produtor.",
+    "O estoque desfez o movimento desta compra. A conta a pagar foi estornada e o grão voltou ao saldo do produtor.",
   revertedText:
     "O estoque desfez o movimento desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la.",
   register: "Registrar compra",
@@ -147,7 +148,8 @@ export const PURCHASE_TEXTS = {
   changeNote: "Mudar a resposta",
   changeTaxesLocked: "A conta a pagar desta compra já tem baixa. Estorne as baixas para mudar os impostos.",
   monthTaxes: "Ver os impostos retidos do mês",
-  taxesGoToMonth: "O imposto vai para a conta do governo do mês. A companhia retém e paga.",
+  taxesGoToMonth: "O imposto vai para a guia do mês. A companhia retém e paga.",
+  noteOnBill: "A nota está na conta a pagar desta compra.",
   grossLabel: "Valor da compra",
   withheldLabel: "Impostos retidos",
   netLabel: "A pagar ao produtor",
@@ -410,13 +412,13 @@ function ValuesSection({ purchase }: { purchase: Purchase }) {
   );
 }
 
-function ProducerNoteRow({ purchase }: { purchase: Purchase }) {
+function ProducerNoteRow({ purchase, note }: { purchase: Purchase; note: PurchaseNote }) {
   const canUpdate = useCan("purchase:update");
   const canReadTaxes = useCan("withholding_tax:read");
   return (
     <LabeledValue
       label={PURCHASE_TEXTS.producerNote}
-      value={producerNoteLabel(purchase.producer_note)}
+      value={producerNoteLabel(purchase.producer_note, note === "linked" || note === "on_bill")}
       action={
         canUpdate && canReadTaxes && canChangeTaxes(purchase) ? (
           <TextLink href={purchaseWithholdingsEditPath(purchase.id)}>
@@ -425,6 +427,21 @@ function ProducerNoteRow({ purchase }: { purchase: Purchase }) {
         ) : undefined
       }
     />
+  );
+}
+
+function NoteOnBill({ titleId }: { titleId: string | null }) {
+  const canSeeTitles = useCan("title:read");
+  return (
+    <>
+      {PURCHASE_TEXTS.noteOnBill}
+      {canSeeTitles && titleId ? (
+        <>
+          {" "}
+          <TextLink href={titleHref(titleId, "payable")}>{PURCHASE_TEXTS.seeTitle}</TextLink>
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -682,6 +699,7 @@ function PurchaseView({
   const canReverseMovements = useCan("movement:create");
   const canSeeHistory = useCan("change_record:read");
   const canReadTaxes = useCan("withholding_tax:read");
+  const note = usePurchaseNote(purchase);
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [pricing, setPricing] = useState(false);
@@ -768,7 +786,7 @@ function PurchaseView({
                 {purchaseMomentText(purchase)}
               </time>
             } />
-          <ProducerNoteRow purchase={purchase} />
+          <ProducerNoteRow purchase={purchase} note={note} />
           {purchase.withholding_reason ? (
             <LabeledValue label={WITHHOLDING_REASON_TEXTS.shown} value={purchase.withholding_reason} />
           ) : null}
@@ -784,7 +802,11 @@ function PurchaseView({
       <ValuesSection purchase={purchase} />
       <WithholdingsSection purchase={purchase} />
       <MoneyAndStock purchase={purchase} />
-      <OperationInvoices operation="purchase" operationId={purchase.id} />
+      <OperationInvoices
+        operation="purchase"
+        operationId={purchase.id}
+        empty={note === "reading" ? null : note === "on_bill" ? <NoteOnBill titleId={purchase.title_id} /> : undefined}
+      />
       <FixSection purchase={purchase} onDefinePrice={() => setPricing(true)} onReverse={openReverse} />
       {canSeeHistory ? (
         <TextLink href={historyPath("purchase", purchase.id)} className="self-start">

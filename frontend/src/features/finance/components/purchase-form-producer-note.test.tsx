@@ -112,7 +112,7 @@ describe("PurchaseFormPage: the producer's note", () => {
     await fillWithoutAnswer();
     await answerNote("Sim, a nota ainda vai chegar");
     await waitFor(() => expect(summary()).toContain("A pagar ao produtorR$ 29.511,00"));
-    expect(summary()).toContain("Vai para a guia do governo: R$ 489,00.");
+    expect(summary()).toContain("Vai para a guia do mês: R$ 489,00.");
     await submit();
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ producer_note: "note_to_come", withholding_tax_ids: [FUNRURAL_ID] });
@@ -125,10 +125,10 @@ describe("PurchaseFormPage: the producer's note", () => {
     expect(screen.queryByRole("heading", { name: "Impostos retidos" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: FUNRURAL })).not.toBeInTheDocument();
     expect(plain(screen.getByText(/^O produtor recebe/, { ignore: "[role=status]" }))).toBe(
-      "O produtor recebe o valor cheio da compra: R$ 30.000,00. Nada vai para a guia do governo.",
+      "O produtor recebe o valor cheio da compra: R$ 30.000,00. Nada vai para a guia do mês.",
     );
     expect(summary()).toContain("A pagar ao produtorR$ 30.000,00");
-    expect(summary()).toContain("Nada vai para a guia do governo.");
+    expect(summary()).toContain("Nada vai para a guia do mês.");
     expect(summary()).not.toContain("Funrural (");
 
     await submit();
@@ -195,7 +195,7 @@ describe("PurchaseFormPage: the producer's note", () => {
     await answerNote("Não tem nota");
     expect(
       screen.getByText(
-        "O produtor recebe o valor cheio da compra, calculado quando houver preço e quantidade. Nada vai para a guia do governo.",
+        "O produtor recebe o valor cheio da compra, calculado quando houver preço e quantidade. Nada vai para a guia do mês.",
       ),
     ).toBeInTheDocument();
     expect(summary()).not.toContain("O valor retido é calculado");

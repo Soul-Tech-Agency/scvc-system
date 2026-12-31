@@ -58,7 +58,7 @@ describe("PurchasePage: taxes withheld", () => {
     const table = within(section).getByRole("table", { name: "Impostos retidos da compra" });
     const rows = within(table).getAllByRole("row");
     expect(rows.map((row) => plain(row))).toEqual(["ImpostoPercentualValorSituação", "Funrural1,63%R$ 489,00Retido"]);
-    expect(within(section).getByText("O imposto vai para a conta do governo do mês. A companhia retém e paga.")).toBeInTheDocument();
+    expect(within(section).getByText("O imposto vai para a guia do mês. A companhia retém e paga.")).toBeInTheDocument();
     expect(within(section).getByRole("link", { name: "Ver os impostos retidos de 03/2026" })).toHaveAttribute(
       "href",
       "/financeiro/impostos-retidos?periodo=personalizado&de=2026-03-01&ate=2026-03-31",
@@ -165,10 +165,10 @@ describe("PurchasePage: taxes withheld", () => {
       "title",
       expect.stringContaining("A compra foi desfeita, ou deixou de reter o imposto"),
     );
-    expect(screen.getByText("Cancelado")).toHaveAttribute("title", "Saiu da conta do governo do mês.");
+    expect(screen.getByText("Cancelado")).toHaveAttribute("title", "Saiu da guia do mês.");
     expect(
       screen.getByText(
-        "A compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua na conta do governo daquele mês, para o contador compensar.",
+        "A compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua nessa guia, para o contador compensar.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Mudar os impostos retidos" })).not.toBeInTheDocument();

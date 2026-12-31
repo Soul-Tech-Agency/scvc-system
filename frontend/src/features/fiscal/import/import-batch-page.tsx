@@ -19,6 +19,7 @@ import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-compan
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 import { invoiceKeys } from "@/lib/records/invoices";
 
 import { isForbidden, isNotFound } from "../lib/page-errors";
@@ -335,6 +336,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
       .finally(() => {
         void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) });
         void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+        void queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
       });
   };
 

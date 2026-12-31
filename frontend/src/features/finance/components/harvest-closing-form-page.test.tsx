@@ -34,6 +34,8 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const SEARCH = `?safra=${POSITION_HARVEST_ID}`;
+const REFUSES =
+  "Compras, retiradas e tickets digitados à mão, e o estorno de uma compra ou de um movimento digitado à mão, são recusados até um dono reabrir a safra. Vendas e tickets da balança continuam sendo aceitos.";
 
 function text(element: Element | null | undefined): string {
   return (element?.textContent ?? "").replace(/[\u00a0\u202f]/g, " ");
@@ -56,6 +58,9 @@ describe("HarvestClosingFormPage", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Fechar safra Soja 2025/26" })).toBeInTheDocument();
     expect(screen.getByText("01/09/2025 a 30/04/2026")).toBeInTheDocument();
+    expect(
+      screen.getByText(`O fechamento guarda a posição da safra como ela está agora, e o que foi guardado não muda. ${REFUSES}`),
+    ).toBeInTheDocument();
     const loads = screen.getByRole("table", { name: "Cargas recusadas por falta de saldo, de Soja" });
     expect(within(loads).getByRole("checkbox", { name: "Incluir o ticket 1201" })).toBeChecked();
     expect(within(loads).getByRole("checkbox", { name: "Incluir todas as cargas de Soja" })).toBeChecked();
@@ -104,6 +109,7 @@ describe("HarvestClosingFormPage", () => {
     expect(within(dialog).getByText("O estoque da companhia ganha 250,00 sc de Soja (sobra técnica).")).toBeInTheDocument();
     expect(within(dialog).getByText("O ticket 1201 volta para o estoque e vira venda para o comprador.")).toBeInTheDocument();
     expect(within(dialog).getByText("Deixado de fora, de Soja: o ticket 1202 continua recusado e sem venda.")).toBeInTheDocument();
+    expect(within(dialog).getByText(REFUSES)).toBeInTheDocument();
     expect(within(dialog).getByText(/Um dono pode reabrir a safra depois/)).toHaveTextContent(
       "O ajuste da sobra não tem estorno; se estiver errado, corrija com outro ajuste.",
     );

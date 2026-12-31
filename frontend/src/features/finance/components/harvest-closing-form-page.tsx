@@ -81,11 +81,13 @@ import { HarvestProductFigures, unpricedListPath } from "./harvest-product-figur
 import { TextLink } from "@/components/shared/text-link";
 import { valueOf } from "@/lib/grain-value";
 
+const CLOSED_HARVEST_REFUSES =
+  "Compras, retiradas e tickets digitados à mão, e o estorno de uma compra ou de um movimento digitado à mão, são recusados até um dono reabrir a safra. Vendas e tickets da balança continuam sendo aceitos.";
+
 export const HARVEST_CLOSING_FORM_TEXTS = {
   title: "Fechar safra",
   harvests: "Safras",
-  intro:
-    "O fechamento guarda a posição da safra como ela está agora. Depois dele, vendas e tickets da balança continuam sendo aceitos, mas o que foi guardado não muda. Compras e retiradas digitadas à mão são recusadas até um dono reabrir a safra.",
+  intro: `O fechamento guarda a posição da safra como ela está agora, e o que foi guardado não muda. ${CLOSED_HARVEST_REFUSES}`,
   loadsExplanation:
     "As cargas abaixo saíram do estoque da companhia e o estoque recusou por falta de saldo. Se a entrada do grão ainda não está no sistema, registre-a antes de fechar. Se a carga é de outra safra ou foi pesada errado, tire-a da lista.",
   noRefusedLoads: "Nenhuma carga da companhia foi recusada por falta de saldo.",
@@ -142,7 +144,7 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   reopenedText:
     "A sobra e as vendas do fechamento anterior continuam como estão e entram no resultado total como «Sobra já lançada». Este fechamento guarda os números de agora e inclui as cargas recusadas depois do anterior e as que ficaram sem entrada ou de fora. Confira a lista.",
   history: "Ver o histórico de fechamentos",
-  accepted: "Depois de fechar, compras e retiradas digitadas à mão são recusadas até um dono reabrir a safra. Vendas e tickets da balança continuam sendo aceitos.",
+  accepted: CLOSED_HARVEST_REFUSES,
   reopenable:
     "Um dono pode reabrir a safra depois: o fechamento fica no histórico, e a sobra e as vendas das cargas continuam como estão.",
   noReversal: "O ajuste da sobra não tem estorno; se estiver errado, corrija com outro ajuste.",

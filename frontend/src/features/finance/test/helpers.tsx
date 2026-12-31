@@ -13,7 +13,7 @@ import { renderInCompany } from "@/test/render";
 
 import { SERVER_CLOCK_PATH } from "../api/server-clock";
 import type { TitleRow } from "../api/titles";
-import { accountTotals, anAccountDetail } from "./factories";
+import { aTitle, accountTotals, anAccountDetail } from "./factories";
 
 type AccountData = components["schemas"]["AccountData"];
 type CardData = components["schemas"]["CardData"];
@@ -539,6 +539,11 @@ export function serveCommissions(
 export function serveNoInvoices(): void {
   server.use(
     http.get("/invoices", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
+    http.get("/titles/{id}", ({ response }) =>
+      response(200).json({
+        data: aTitle({ indicators: { missing_invoice: true, missing_receipt: false, receipt_mismatch: false } }),
+      }),
+    ),
   );
 }
 

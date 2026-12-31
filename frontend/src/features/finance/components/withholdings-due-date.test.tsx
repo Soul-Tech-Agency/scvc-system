@@ -26,7 +26,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const LINK_NAME = "Competência 11/2026 · vence 20/12/2026, abrir a conta do mês";
+const LINK_NAME = "Competência 11/2026 · vence 20/12/2026, abrir a guia do mês";
 
 const november = aWithheldAmount({
   purchased_on: "2026-12-02",
@@ -87,7 +87,7 @@ describe("WithholdingsPage: competence and due date", () => {
     expect(within(rows[1]).queryByText("—")).not.toBeInTheDocument();
     await userEvent.click(within(rows[1]).getByRole("button", { name: "Ações do imposto PIS da compra de Pedro" }));
     const menu = await screen.findByRole("menu");
-    expect(within(menu).queryByRole("menuitem", { name: "Ver a conta do mês" })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: "Ver a guia do mês" })).not.toBeInTheDocument();
   });
 
   it("marks an open month past its date as Vencida and a paid one only as Paga", async () => {
@@ -185,7 +185,7 @@ describe("WithholdingsPage: competence and due date", () => {
     const rows = await firstRows();
     expect(within(rows[1]).queryByRole("link", { name: /Competência/ })).not.toBeInTheDocument();
     expect(plain(rows[1])).toContain("Competência 11/2026 · vence 20/12/2026");
-    expect(plain(rows[1])).not.toContain("abrir a conta do mês");
+    expect(plain(rows[1])).not.toContain("abrir a guia do mês");
   });
 
   it("asks by competence by default and by purchase date through the URL", async () => {

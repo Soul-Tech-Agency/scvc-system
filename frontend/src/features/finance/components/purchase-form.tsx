@@ -17,6 +17,7 @@ import {
 } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
+import { CLOSED_HARVEST_TEXTS } from "@/components/shared/closed-harvest-hint";
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -37,7 +38,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
-import { isApiError } from "@/lib/api/api-error";
+import { ApiError, isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
@@ -52,6 +53,7 @@ import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatPercent } from "@/lib/percent";
 import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import { harvestKeys } from "@/lib/records/harvests";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
@@ -117,6 +119,7 @@ import {
   type SentMoment,
 } from "../schemas/purchase-schema";
 import { BOARD_PRICE_SELECT_TEXTS } from "./board-price-select";
+import { ClosedHarvestNotice } from "./closed-harvest-notice";
 import { CONTRACT_SELECT_TEXTS } from "./contract-select";
 import { InfoNotice } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
@@ -188,6 +191,8 @@ const prefillParsers = {
   ticket: parseAsString,
 };
 
+const HARVEST_CLOSED = "harvest_closing_in_force";
+
 const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
   codes: {
     [PURCHASE_ABOVE_BALANCE]: "quantity",
@@ -197,7 +202,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract_mismatch: "contract",
     contract_closed: "contract",
     harvest_crop_mismatch: "harvest",
-    harvest_closing_in_force: "alert",
+    [HARVEST_CLOSED]: "alert",
     product_not_grain: "product",
     withholding_tax_inactive: "withholdings",
     installments_total_mismatch: "none",
@@ -555,6 +560,7 @@ function PurchaseForm({
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
   const canReadPurchases = useCan("purchase:read");
+  const canReadClosings = useCan("finance_report:read");
   const leavePath = canReadPurchases ? COMMERCIAL_PATHS.purchases : "/";
   const another = useRef(false);
   const lastAnother = useRef(false);
@@ -805,6 +811,7 @@ function PurchaseForm({
     if (error.code === "withholding_tax_inactive") {
       void queryClient.invalidateQueries({ queryKey: producerWithholdingKeys.all });
     }
+    if (error.code === HARVEST_CLOSED) void queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
   };
 
   const onSubmit = async (valid: PurchaseFormValues) => {
@@ -859,6 +866,13 @@ function PurchaseForm({
       }
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) return;
+      if (isApiError(error) && error.code === HARVEST_CLOSED && !canReadClosings) {
+        throw new ApiError({
+          status: error.status,
+          code: error.code,
+          message: `${error.message} ${CLOSED_HARVEST_TEXTS.ownerReopens}`,
+        });
+      }
       throw error;
     }
     answerLost.current = false;
@@ -967,6 +981,7 @@ function PurchaseForm({
         {ticketAlert}
         <InfoNotice messages={prefill.ticket && filledByTicket ? [filledByTicketText(prefill.ticket)] : []} />
         <InfoNotice messages={blockers} />
+        <ClosedHarvestNotice harvestId={withoutHarvest ? null : harvest} />
         <section aria-labelledby={`${formId}-about`} className="flex min-w-0 flex-col gap-4">
           <h2 id={`${formId}-about`} className="text-lg font-semibold">
             {PURCHASE_FORM_TEXTS.about}

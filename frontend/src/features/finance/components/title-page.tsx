@@ -147,7 +147,7 @@ export const TITLE_PAGE_TEXTS = {
   more: "Mais ações",
   hasSettlements: "Estorne as baixas antes.",
   withheldTax:
-    "Esta conta soma o imposto retido nas compras do mês. Ela cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
+    "Esta é a guia do mês: ela soma o imposto retido nas compras do mês. Cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
   seeWithholdings: "Ver os impostos retidos",
   withheldTaxDue: "O vencimento pode ser mudado à mão enquanto não houver baixa.",
   brokerage:

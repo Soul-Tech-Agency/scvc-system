@@ -276,6 +276,11 @@ describe("HarvestClosingPage", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Reabrir safra" }));
     const dialog = await screen.findByRole("dialog", { name: "Reabrir a safra Soja 2025/26?" });
     expect(within(dialog).getByText(/só o que mais tiver saído além do estoque da companhia pode virar sobra nova\.$/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Compras, retiradas e tickets digitados à mão, e o estorno de uma compra ou de um movimento digitado à mão, voltam a ser aceitos. Vendas e tickets da balança continuam como antes.",
+      ),
+    ).toBeInTheDocument();
     const reason = within(dialog).getByLabelText("Motivo da reabertura");
     await waitFor(() => expect(reason).toHaveFocus());
     await user.click(within(dialog).getByRole("button", { name: "Reabrir safra" }));

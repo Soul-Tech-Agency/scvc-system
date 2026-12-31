@@ -1,6 +1,6 @@
 # Purchases waiting for the producer's note
 
-**Where:** a block on `/financeiro/impostos-retidos`, one notice on `/financeiro/contas-a-pagar/{id}`, and one on `/comercial/compras/{id}`; no page and no menu entry of its own · **Users:** financial clerk, purchasing clerk, owner · **Permission:** `purchase:read`, which the page already needs; "Lançar nota" needs `invoice:create`, "Abrir a guia" needs `title:read`; "Reter o imposto" needs `purchase:update` and `withholding_tax:read` · **Company kinds:** grain merchant only
+**Where:** a block on `/financeiro/impostos-retidos`, one notice on `/financeiro/contas-a-pagar/{id}`, and one on `/comercial/compras/{id}`; no page and no menu entry of its own · **Users:** financial clerk, purchasing clerk, owner · **Permission:** `purchase:read`, which the page already needs; "Anexar nota" needs `invoice:create`, "Abrir a guia" needs `title:read`; "Reter o imposto" needs `purchase:update` and `withholding_tax:read` · **Company kinds:** grain merchant only
 
 Rules: `docs/product/features/withholding-guides-history.md` (AC-1 to AC-11, AC-40). Extends `withholdings.md`, `title.md`, `purchase.md`, and `purchase-withholding-form.md`. The screen computes no money: it shows what the API sends. A **guide** is a month's withheld-tax conta.
 
@@ -11,21 +11,21 @@ On the "Retenções" tab, between `SectionNav` and the page's filters. It is abo
 ```
 | Compras à espera de nota                                                      |
 | 14 compras · R$ 2.412,30 de imposto · 2 guias                                 |
-| Confira se a nota do produtor já existe e não foi lançada. Uma compra         |
-| respondida «Tem nota» fica aqui até a nota ser lançada no sistema.            |
+| Confira se a nota do produtor já existe e ainda não foi anexada. Uma compra   |
+| respondida «Tem nota» fica aqui até a nota ser anexada.                       |
 | [ Guias: A pagar v ]  [ Mês: Todos v ]                                        |
 | v Funrural retido em 11/2026 · vence 18/12/2026 · 3 compras · R$ 586,80       |
 |   Ainda dá tempo de conferir: vence em 8 dias.              Abrir a guia      |
 |   Compra          Produto  Valor da compra  Imposto          Resposta         |
 |   Pedro           Soja     R$ 20.000,00     Funrural · 1,63% Tem nota         |
-|   03/11/2026                                R$ 326,00            [Lançar nota]|
+|   03/11/2026                                R$ 326,00            [Anexar nota]|
 | > Funrural retido em 12/2026 · vence 20/01/2027 · 11 compras · R$ 1.825,50    |
 | Há também 27 compras sem nota em guias já pagas.  Ver essas compras           |
 ```
 
 - Summary line: distinct purchases, tax amount and number of guides of what the two filters select. A purchase with two taxes counts once here and is in each tax's guide (AC-4).
 - One `Collapsible` per guide, earliest due date first. The first starts open, also after a filter changes. Its rows are read when it opens, 20 at a time, oldest first, with "Mostrar mais (mais 11)".
-- "Lançar nota" is "Anexar nota" of the purchase (`attachHref`), and comes back to this block with that guide open.
+- "Anexar nota" is the one of the purchase's page (`attachHref`), and comes back to this block with that guide open.
 - The list writes nothing and blocks no payment. It is read again on each visit: attaching a note takes the purchase out of it.
 
 | Control | Options (default first) | URL | API |
@@ -59,7 +59,7 @@ On the "Retenções" tab, between `SectionNav` and the page's filters. It is abo
 | Error on "Mostrar mais" | the rows already shown stay; the `Alert` is under them |
 | 404 | the block isn't drawn |
 
-"Há também {n} compras sem nota em guias já pagas." ("1 compra") and "Ver essas compras" show only in "A pagar". In "Já pagas" the text under the summary starts with "Estas guias já foram pagas. Lançar a nota não muda o valor pago." (question M-1).
+"Há também {n} compras sem nota em guias já pagas." ("1 compra") and "Ver essas compras" show only in "A pagar". In "Já pagas" the text under the summary starts with "Estas guias já foram pagas. Anexar a nota não muda o valor pago." (question M-1).
 
 ## 2. The conta of a guide (AC-5)
 
@@ -95,14 +95,14 @@ The button opens the purchase's taxes page with `?nota=sim` (`purchase-withholdi
 
 ## Phone and accessibility
 
-- 320 px: the filters are stacked, full width. The guide's header has the description, "vence…" and the counts on a line each. Each purchase is a card that ends with "Lançar nota", full width, 44 px. "Reter o imposto" is full width.
-- Section with `h2` (id `compras-a-espera-de-nota`); each trigger is a `button` inside an `h3`. Each table has a hidden `caption` "Compras à espera de nota da guia {descrição}"; "Lançar nota" has the hidden suffix " da compra de {produtor} em {data}".
+- 320 px: the filters are stacked, full width. The guide's header has the description, "vence…" and the counts on a line each. Each purchase is a card that ends with "Anexar nota", full width, 44 px. "Reter o imposto" is full width.
+- Section with `h2` (id `compras-a-espera-de-nota`); each trigger is a `button` inside an `h3`. Each table has a hidden `caption` "Compras à espera de nota da guia {descrição}"; "Anexar nota" has the hidden suffix " da compra de {produtor} em {data}".
 - After a filter changes, "{n} compras à espera de nota" is announced. The buttons that leave the screen when used ("Ver essas compras", "Ver guias a pagar", "Ver todos os meses") hand the focus to the `h2`; "Mostrar mais" hands it to the first new row's link.
 
 ## Defaults waiting for the user
 
 | # | Question (pt-BR) | Built |
 |---|---|---|
-| M-1 | Numa guia já paga, a lista deve dizer que lançar a nota não muda o valor pago? | sim |
+| M-1 | Numa guia já paga, a lista deve dizer que anexar a nota não muda o valor pago? | sim |
 | M-2 | Na conta de uma guia já paga, o aviso ainda diz "Confira antes de pagar"? | não: já foi paga |
 | Q-2 | Aviso no sino antes do vencimento? | não |
