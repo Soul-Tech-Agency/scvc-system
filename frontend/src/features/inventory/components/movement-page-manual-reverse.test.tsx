@@ -563,6 +563,29 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
   });
 
+  it("says that the sale of the exit has a note, links to it, and leaves only Fechar", async () => {
+    const message = "A nota fiscal 1203 desta venda está autorizada. Cancele a nota antes de desfazer a venda.";
+    serveMovement();
+    serveReverse(() =>
+      refusal(422, {
+        code: "sale_invoiced",
+        message,
+        details: [
+          { path: "invoice_id", message: "n1" },
+          { path: "invoice_number", message: "1203" },
+        ],
+      }),
+    );
+    renderPage(<MovementPage id="m1" />);
+
+    const dialog = await openDialog("Estornar a saída de Score Flexi?");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("link", { name: "Ver a nota 1203" })).toHaveAttribute("href", "/fiscal/notas/n1");
+    expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
+  });
+
   it("keeps the reason on a lost connection and lets the person try again", async () => {
     serveMovement();
     serveReverse(() => HttpResponse.error());

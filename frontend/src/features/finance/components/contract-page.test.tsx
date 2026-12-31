@@ -362,6 +362,34 @@ describe("ContractPage", () => {
     expect(FIXATION_ID).toBeTruthy();
   });
 
+  it("keeps the refusal of a fixation whose loads have notes in the dialog, with a link to each note", async () => {
+    const message =
+      "Esta fixação deu o preço de vendas com nota fiscal autorizada ou em processamento na SEFAZ: 1203, 1204. Cancele as notas antes de remover a fixação.";
+    const details = [
+      { path: "invoice_id", message: "n1" },
+      { path: "invoice_number", message: "1203" },
+      { path: "invoice_id", message: "n2" },
+      { path: "invoice_number", message: "1204" },
+    ];
+    serveSaleContract();
+    server.use(
+      http.delete("/fixations/{id}", ({ response }) =>
+        response.untyped(
+          Response.json({ error: { code: "sale_invoiced", message, field: null, details } }, { status: 422 }),
+        ),
+      ),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("link", { name: "Ver a nota 1203" })).toHaveAttribute("href", "/fiscal/notas/n1");
+    expect(within(dialog).getByRole("link", { name: "Ver a nota 1204" })).toHaveAttribute("href", "/fiscal/notas/n2");
+  });
+
   it("shows the API's message when the fixation's title is marked as paid for a sócio", async () => {
     const failed = vi.spyOn(notify, "error");
     const message = "Esta conta está marcada como paga em nome de um sócio. Desmarque antes de excluir definitivamente.";
