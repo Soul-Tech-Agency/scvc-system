@@ -21,7 +21,7 @@ const ROLLOUT: &str = "negative_balance_rollout";
 const PERIOD_REOPENED: &str = "period_reopened";
 /// A run whose tickets fail one after the other for this long gives up: the other quick jobs wait
 /// behind it.
-const GIVE_UP_AFTER: Duration = Duration::from_secs(20);
+pub(super) const GIVE_UP_AFTER: Duration = Duration::from_secs(20);
 
 pub struct RepostDueTicketsRequest;
 
@@ -31,25 +31,48 @@ pub struct RepostDueTicketsResponse {
     pub failures: Vec<UseCaseError>,
 }
 
-struct Run {
-    reposted: Vec<Ticket>,
+/// What a run did with its tickets. One that keeps failing must not block the others: it is tried
+/// again on the next run.
+pub(super) struct Run {
+    saved: Vec<Ticket>,
     failures: Vec<UseCaseError>,
     first_failed: Option<TicketKey>,
     /// When the first of the failures in a row began.
     failing_since: Option<Instant>,
     give_up_after: Duration,
-    gave_up: bool,
+    pub(super) gave_up: bool,
 }
 
 impl Run {
-    fn new(give_up_after: Duration) -> Self {
+    pub(super) fn new(give_up_after: Duration) -> Self {
         Self {
-            reposted: Vec::new(),
+            saved: Vec::new(),
             failures: Vec::new(),
             first_failed: None,
             failing_since: None,
             give_up_after,
             gave_up: false,
+        }
+    }
+
+    /// Whether the ticket was saved.
+    pub(super) fn record(
+        &mut self,
+        key: &TicketKey,
+        started: Instant,
+        result: Result<Option<Ticket>, UseCaseError>,
+    ) -> bool {
+        match result {
+            Ok(ticket) => {
+                self.failing_since = None;
+                let saved = ticket.is_some();
+                self.saved.extend(ticket);
+                saved
+            }
+            Err(error) => {
+                self.failed(key, error, started, Instant::now());
+                false
+            }
         }
     }
 
@@ -60,8 +83,8 @@ impl Run {
         self.gave_up = now.duration_since(since) >= self.give_up_after;
     }
 
-    /// One line for all the failures of the run, whatever their number.
-    fn finish(self) -> RepostDueTicketsResponse {
+    /// The tickets saved and the failures, with one log line for all of them, whatever their number.
+    pub(super) fn finish(self, what_failed: &str) -> (Vec<Ticket>, Vec<UseCaseError>) {
         if let (Some(key), Some(error)) = (self.first_failed, self.failures.first()) {
             tracing::error!(
                 failed = self.failures.len(),
@@ -69,14 +92,16 @@ impl Run {
                 first_ticket_id = %key.id,
                 first_company_id = %key.company_id,
                 error = %root_cause(error),
-                "tickets could not be reposted; they are tried again next run"
+                "{what_failed}; they are tried again next run"
             );
         }
-        RepostDueTicketsResponse {
-            data: self.reposted,
-            failures: self.failures,
-        }
+        (self.saved, self.failures)
     }
+}
+
+fn response(run: Run) -> RepostDueTicketsResponse {
+    let (data, failures) = run.finish("tickets could not be reposted");
+    RepostDueTicketsResponse { data, failures }
 }
 
 fn root_cause(error: &UseCaseError) -> &(dyn Error + 'static) {
@@ -117,7 +142,7 @@ impl RepostDueTicketsUseCase {
             self.attempt(caller, &key, ROLLOUT, &mut run).await;
         }
         if run.gave_up {
-            return Ok(run.finish());
+            return Ok(response(run));
         }
 
         let open = self.reopened().await?;
@@ -142,25 +167,14 @@ impl RepostDueTicketsUseCase {
             }
         }
 
-        Ok(run.finish())
+        Ok(response(run))
     }
 
-    /// Whether the ticket was reposted. One that keeps failing must not block the others: it is
-    /// tried again on the next run.
+    /// Whether the ticket was reposted.
     async fn attempt(&self, caller: &Caller, key: &TicketKey, cause: &str, run: &mut Run) -> bool {
         let started = Instant::now();
-        match self.repost(caller, key, cause).await {
-            Ok(ticket) => {
-                run.failing_since = None;
-                let reposted = ticket.is_some();
-                run.reposted.extend(ticket);
-                reposted
-            }
-            Err(error) => {
-                run.failed(key, error, started, Instant::now());
-                false
-            }
-        }
+        let result = self.repost(caller, key, cause).await;
+        run.record(key, started, result)
     }
 
     /// The (company, month) awaited by a ticket that are open again.

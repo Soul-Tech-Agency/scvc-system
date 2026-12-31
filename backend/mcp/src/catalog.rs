@@ -44,6 +44,7 @@ const ALSO_NEEDED: &[(&str, &str)] = &[
     ("finance_offset_encontro_author_list", "title:read"),
     ("finance_offset_list", "title:read"),
     ("finance_sale_allocation_suggestion", "contract:read"),
+    ("weighing_ticket_covering_exit_list", "ticket:read"),
 ];
 
 /// `None` for an optional body with no field left: the operation then takes no body.

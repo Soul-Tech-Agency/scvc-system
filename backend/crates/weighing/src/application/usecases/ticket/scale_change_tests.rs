@@ -115,17 +115,21 @@ impl Bench {
         request
     }
 
-    async fn resolve(&self) -> Vec<Ticket> {
+    fn resolver(&self) -> ResolveScaleChangesUseCase {
         ResolveScaleChangesUseCase::new(
             self.world.store.clone(),
             self.world.store.clone(),
             self.world.aliases(),
             self.links.clone(),
         )
-        .handle(&system_caller(), ResolveScaleChangesRequest)
-        .await
-        .unwrap()
-        .data
+    }
+
+    async fn resolve(&self) -> Vec<Ticket> {
+        self.resolver()
+            .handle(&system_caller(), ResolveScaleChangesRequest { after: None })
+            .await
+            .unwrap()
+            .data
     }
 
     /// The state a version with the automatic reversal left while the stock answered.
@@ -1172,6 +1176,48 @@ async fn a_failed_reading_of_the_links_is_never_taken_as_no_links() {
         stored.pending_scale_change().unwrap().links_checked_at(),
         None
     );
+}
+
+#[tokio::test]
+async fn a_run_goes_on_from_the_last_change_the_run_before_it_tried() {
+    let bench = Bench::new();
+    let unread = producer_change_held(&bench).await;
+    bench.links.fail_for(unread.id());
+    let mut request = bench.world.request();
+    request.external_id = "9002".to_string();
+    let next = bench.world.import_request(request).await;
+    bench.world.store.update_ticket(next.id(), |ticket| {
+        ticket.record_posted(Uuid::now_v7(), None);
+    });
+    let refused = bench
+        .send(bench.version("e-3", |request| {
+            request.external_id = "9002".to_string();
+            request.participants[0].external_id = "16".to_string();
+        }))
+        .await;
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    let run = async |after| {
+        let mut resolver = bench.resolver();
+        resolver.batch = 1;
+        resolver.pages_per_run = 1;
+        let response = resolver
+            .handle(&system_caller(), ResolveScaleChangesRequest { after })
+            .await
+            .unwrap();
+        let resolved: Vec<_> = response.data.iter().map(Ticket::id).collect();
+        (resolved, response.stopped_after)
+    };
+
+    let (first, stopped_first) = run(None).await;
+    let (second, stopped_second) = run(stopped_first).await;
+    let (third, stopped_third) = run(stopped_second).await;
+
+    assert!(first.is_empty());
+    assert_eq!(stopped_first.map(|due| due.key.id), Some(unread.id()));
+    assert_eq!(second, [next.id()]);
+    assert_eq!(stopped_second.map(|due| due.key.id), Some(next.id()));
+    assert!(third.is_empty());
+    assert_eq!(stopped_third, None);
 }
 
 #[tokio::test]

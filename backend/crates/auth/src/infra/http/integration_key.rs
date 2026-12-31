@@ -127,7 +127,7 @@ pub struct IntegrationKeyListBody {
         (status = 403, description = "Missing `integration_key:create`, or a permission the member does not hold; or `ticket:create` given by who does not have `manual_ticket:manage`, whose `message` says why: a ticket sent by a key never waits for approval; or permissions that show each person's pay, given by who does not see it, whose `message` says why too (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another key of the company has this name (`integration_key_name_in_use`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`), or the company already has 50 keys that aren't revoked (`integration_key_limit`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

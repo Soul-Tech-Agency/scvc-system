@@ -10072,7 +10072,17 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`)",
+            "description": "Invalid data (`invalid`, with `field`), or this user already created 30 companies that aren't removed (`company_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "This user already created 5 companies in the last 24 hours, the removed ones included (`company_day_limit`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31622,7 +31632,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`)",
+            "description": "Invalid data (`invalid`, with `field`), or the company already has 50 keys that aren't revoked (`integration_key_limit`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55174,6 +55184,16 @@
               }
             }
           },
+          "429": {
+            "description": "This user already issued 60 documents in the last 10 minutes (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -78654,7 +78674,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It also answers for a ticket still in the stock. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket",
+            "description": "The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It also answers for a ticket still in the stock. The partner and the quantities of a manual `Exit` are `null` without `movement:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -78684,7 +78704,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "description": "Missing `ticket:update` or `ticket:read`, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {

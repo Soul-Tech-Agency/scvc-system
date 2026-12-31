@@ -563,7 +563,8 @@ impl PartnerRepository for PgPartnerRepository {
             "UPDATE party.partners SET
                name = $3, normalized_name = $4, phone = $5, document = $6, person_kind = $7,
                types = $8, state_registration = $9, deleted_at = $10
-             WHERE id = $1 AND company_id = $2 AND document IS NOT DISTINCT FROM $11",
+             WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+               AND document IS NOT DISTINCT FROM $11",
         )
         .bind(partner.id())
         .bind(partner.company_id())
@@ -829,6 +830,50 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partner_removed_since_it_was_read_is_neither_edited_nor_removed_again(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let read = partner(company.id(), "João", "52998224725");
+        repository
+            .register(&read, &action(read.id()))
+            .await
+            .unwrap();
+        let (mut edited, mut removed) = (read.clone(), read.clone());
+        edited.rename("João da Silva").unwrap();
+        removed.remove();
+        repository
+            .save(&removed, read.document(), &action(read.id()))
+            .await
+            .unwrap();
+        let stored = repository.find_any(company.id(), read.id()).await.unwrap();
+
+        for late in [&edited, &removed] {
+            assert!(matches!(
+                repository
+                    .save(late, read.document(), &action(read.id()))
+                    .await,
+                Err(RepositoryError::Conflict(_))
+            ));
+        }
+
+        assert!(stored.as_ref().unwrap().deleted_at().is_some());
+        assert_eq!(
+            repository.find_any(company.id(), read.id()).await.unwrap(),
+            stored
+        );
+        let active_documents: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM party.partner_documents
+             WHERE partner_id = $1 AND removed_at IS NULL",
+        )
+        .bind(read.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(active_documents, 0);
     }
 
     #[sqlx::test(migrations = false)]

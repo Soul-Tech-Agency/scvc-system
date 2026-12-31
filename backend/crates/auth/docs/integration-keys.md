@@ -45,7 +45,7 @@ integration_key:create  integration_key:read  integration_key:update  integratio
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `integration_key:create` | name unique within the company; see the rules for a key's permissions; the response has `data` (the key without the secret) and `key` (the full key, the only time it is shown) |
+| register | owner or `integration_key:create` | name unique within the company; at most 50 keys not revoked per company (`KEYS_OF_A_COMPANY`), counted in the same transaction, under an advisory lock of the company; see the rules for a key's permissions; the response has `data` (the key without the secret) and `key` (the full key, the only time it is shown) |
 | get / list | owner or `integration_key:read` | never returns the secret |
 | update | owner or `integration_key:update` | only the name and the permissions can change; see the rules for a key's permissions |
 | remove | owner or `integration_key:delete` | revokes the key |
@@ -69,6 +69,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | Code | Status | Message | When |
 |---|---|---|---|
 | `integration_key_name_in_use` | 409 | Já existe uma chave de integração com este nome nesta companhia. | integration key `register` or `update` with the name of another key of the company, not revoked |
+| `integration_key_limit` | 422 | Esta companhia já tem 50 chaves de integração, o máximo. Revogue uma que não usa mais para criar outra. | integration key `register` in a company that already has 50 keys not revoked |
 
 - The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
 - A `Restricted` member breaking the rules for a key's permissions gets 403 `forbidden`. For `ticket:create` given by who can't approve, the message is "Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão "Criar" em Tickets."

@@ -7,8 +7,10 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{Inbox, paginate};
-use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
-use crate::enterprise::entities::integration_key::IntegrationKey;
+use crate::application::repositories::traits::integration_key_repository::{
+    IntegrationKeyRepository, KEYS_OF_A_COMPANY_CONFLICT,
+};
+use crate::enterprise::entities::integration_key::{IntegrationKey, KEYS_OF_A_COMPANY};
 
 fn shares_a_name(stored: &IntegrationKey, other: &IntegrationKey) -> bool {
     stored.id() != other.id()
@@ -106,6 +108,11 @@ impl IntegrationKeyRepository for FakeIntegrationKeyRepository {
         key: &IntegrationKey,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        if self.active(key.company_id()).len() as i64 >= KEYS_OF_A_COMPANY {
+            return Err(RepositoryError::Conflict(
+                KEYS_OF_A_COMPANY_CONFLICT.to_string(),
+            ));
+        }
         let mut keys = self.keys.lock().unwrap();
         if keys
             .iter()

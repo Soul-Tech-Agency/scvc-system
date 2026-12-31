@@ -5077,6 +5077,7 @@ mod tests {
             Arc::new(FakeTicketLinkDirectory::default()),
             crate::infra::database::testing::open_months(),
             None,
+            Arc::default(),
         )
         .await
         .unwrap();

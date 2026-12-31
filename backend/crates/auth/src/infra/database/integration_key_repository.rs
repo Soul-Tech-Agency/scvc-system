@@ -3,12 +3,16 @@ use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::value_objects::Permission;
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, inbox, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt};
-use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
-use crate::enterprise::entities::integration_key::{IntegrationKey, IntegrationKeyRecord};
+use crate::application::repositories::traits::integration_key_repository::{
+    IntegrationKeyRepository, KEYS_OF_A_COMPANY_CONFLICT,
+};
+use crate::enterprise::entities::integration_key::{
+    IntegrationKey, IntegrationKeyRecord, KEYS_OF_A_COMPANY,
+};
 use crate::enterprise::value_objects::secret::SecretHash;
 
 macro_rules! select_keys {
@@ -70,6 +74,27 @@ impl PgIntegrationKeyRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+}
+
+/// The company's creations wait for one another until the end of the transaction, so two at once
+/// don't both take the last place.
+async fn check_place(conn: &mut PgConnection, company_id: Uuid) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("auth.integration_keys.company:{company_id}"))
+        .execute(&mut *conn)
+        .await?;
+    let keys: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM auth.integration_keys WHERE company_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_one(conn)
+    .await?;
+    if keys >= KEYS_OF_A_COMPANY {
+        return Err(RepositoryError::Conflict(
+            KEYS_OF_A_COMPANY_CONFLICT.to_string(),
+        ));
+    }
+    Ok(())
 }
 
 #[async_trait]
@@ -156,6 +181,7 @@ impl IntegrationKeyRepository for PgIntegrationKeyRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        check_place(&mut tx, key.company_id()).await?;
         sqlx::query(
             "INSERT INTO auth.integration_keys
                (id, company_id, name, secret_hash, last_four, permissions, created_by,
@@ -365,6 +391,36 @@ mod tests {
             None
         );
         assert_eq!(outbox_types(&pool).await, ["ActionPerformed"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_company_has_fifty_keys_not_revoked_even_with_two_at_once(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgIntegrationKeyRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let named = |name: &str| key(company_id, name, &["ticket:read"]);
+        let mut revoked = named("Chave antiga");
+        registered(&repository, &revoked).await;
+        revoked.revoke(Utc::now());
+        repository.save(&revoked, &action(&revoked)).await.unwrap();
+        for number in 1..=49 {
+            registered(&repository, &named(&format!("Chave {number}"))).await;
+        }
+        let (one, other) = (named("Balança"), named("Sistema da loja"));
+        let (of_one, of_other) = (action(&one), action(&other));
+
+        let (first, second) = tokio::join!(
+            repository.register(&one, &of_one),
+            repository.register(&other, &of_other)
+        );
+
+        assert_ne!(first.is_ok(), second.is_ok());
+        assert!(matches!(
+            first.and(second),
+            Err(RepositoryError::Conflict(limit)) if limit == KEYS_OF_A_COMPANY_CONFLICT
+        ));
+        let of_another = key(Uuid::now_v7(), "Balança", &["ticket:read"]);
+        registered(&repository, &of_another).await;
     }
 
     #[sqlx::test(migrations = false)]

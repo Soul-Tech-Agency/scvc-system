@@ -296,6 +296,7 @@ mod tests {
             digits.iter().map(u32::to_string).collect()
         }
 
+        /// Created two days ago: a person creates only five a day.
         async fn farm(pool: &PgPool, owner: &User, seed: u32) -> Company {
             let company = Company::new(
                 "Fazenda",
@@ -311,6 +312,13 @@ mod tests {
                 )
                 .await
                 .unwrap();
+            sqlx::query(
+                "UPDATE party.companies SET created_at = created_at - INTERVAL '2 days' WHERE id = $1",
+            )
+            .bind(company.id())
+            .execute(pool)
+            .await
+            .unwrap();
             company
         }
 
