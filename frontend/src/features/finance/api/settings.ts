@@ -9,7 +9,6 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 export type FinanceSettings = components["schemas"]["SettingsData"];
 export type FinanceSettingsUpdate = components["schemas"]["SettingsUpdateBody"];
 export type UpdateSettingsBody = components["schemas"]["UpdateSettingsBody"];
-export type DefaultTerm = components["schemas"]["DefaultTermData"];
 
 export const PENDING_WITHDRAWALS_PARAMS: WithdrawalListParams = {
   status: "pending",
@@ -41,16 +40,6 @@ export function financeSettingsQueryOptions() {
 
 export function useFinanceSettings({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ ...financeSettingsQueryOptions(), enabled });
-}
-
-export function useDefaultDue(on: string | null) {
-  return useQuery({
-    queryKey: [...financeSettingsKeys.defaultDue(), on] as const,
-    queryFn: async ({ signal }) =>
-      dataOf(await api.GET("/finance/default-due", { params: { query: { on: on ?? "" } }, signal })).data,
-    enabled: on !== null,
-    staleTime: 0,
-  });
 }
 
 export function usePendingWithdrawalCount({ enabled = true }: { enabled?: boolean } = {}) {

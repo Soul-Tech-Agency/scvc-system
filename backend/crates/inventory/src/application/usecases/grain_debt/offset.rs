@@ -292,7 +292,6 @@ impl OffsetGrainDebtUseCase {
             }),
             ChargeOutcome::Overflow(line) => Err(balance_overflow(line)),
             ChargeOutcome::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
-            ChargeOutcome::Residue => Err(UseCaseError::NotFound(GRAIN_DEBT)),
             ChargeOutcome::PeriodClosed(closed) => Err(period_closed(closed, None)),
         }
     }

@@ -613,6 +613,13 @@ async fn brokered_split(pg: &Pg) -> Brokered {
     }
 }
 
+async fn had_payment(pool: &PgPool) -> Vec<Option<bool>> {
+    sqlx::query_scalar("SELECT had_payment FROM finance.commission_reversals")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
 async fn commission_statuses(pool: &PgPool) -> Vec<(String, i64)> {
     sqlx::query_as(
         "SELECT status, value FROM finance.commissions
@@ -654,6 +661,7 @@ async fn a_part_whose_last_payment_is_reversed_leaves_only_its_contract_with_its
         ]
     );
     assert!(rows(&pool, "broker_debit_proposals").await.is_empty());
+    assert_eq!(had_payment(&pool).await, [Some(false)]);
     let [gone, kept] = &split.broker_bills;
     assert_eq!(pg.receivable(gone.origin()).await, None);
     assert_eq!(
@@ -679,6 +687,7 @@ async fn a_paid_commission_of_a_released_part_is_only_proposed_as_the_brokers_de
             .await
             .unwrap();
     assert_eq!(proposed, [(pg.kit.broker, 6_000)]);
+    assert_eq!(had_payment(&pool).await, [Some(true)]);
     assert_eq!(rows(&pool, "titles").await.len(), titles);
     let kept = pg.receivable(split.broker_bills[0].origin()).await.unwrap();
     assert_eq!((kept.amount(), kept.settled()), (6_000, 6_000));

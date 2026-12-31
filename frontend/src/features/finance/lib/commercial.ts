@@ -1,3 +1,4 @@
+import { spotDueSentence, type TitleWord } from "@/components/shared/due-date";
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
 import { addDays } from "@/lib/period";
 import { formatQuantity } from "@/lib/units";
@@ -5,10 +6,17 @@ import { isCalendarDate } from "@/lib/validators";
 
 import type { Purchase } from "../api/purchases";
 import type { Sale, SaleItem } from "../api/sales";
-import type { DefaultTerm } from "../api/settings";
 import type { Withdrawal } from "../api/withdrawals";
 import type { ContractTerms } from "./contracts";
 import { brasiliaParts } from "./moment";
+
+export {
+  defaultDueSentence,
+  keptDueSentence,
+  spotDueSentence,
+  typedDueSentence,
+  type TitleWord,
+} from "@/components/shared/due-date";
 
 export const REMOVED_PRODUCER_LABEL = "Produtor removido";
 export const NO_BUYER_LABEL = "Sem comprador";
@@ -253,8 +261,6 @@ export function fixationReceivables(sale: Pick<Sale, "items">): FixationReceivab
   return [...seen.values()];
 }
 
-export type TitleWord = "pagar" | "receber";
-
 function daysAfter(days: number, operation: string): string {
   return days === 1 ? `1 dia depois da ${operation}` : `${formatCount(days)} dias depois da ${operation}`;
 }
@@ -284,26 +290,6 @@ export function contractDueDate(terms: Pick<ContractTerms, "modality" | "days" |
   if (terms.modality === "on_delivery") return date;
   if (terms.modality === "term" && terms.dueOn) return terms.dueOn < date ? date : terms.dueOn;
   return addDays(date, terms.days ?? 0);
-}
-
-export function spotDueSentence(date: string, word: TitleWord): string {
-  return `A conta a ${word} vence em ${formatCalendarDate(date)}.`;
-}
-
-export function defaultDueSentence(term: DefaultTerm, word: TitleWord, fromToday = false): string {
-  const days = plural(term.business_days, "dia útil", "dias úteis");
-  const start = fromToday ? "de hoje" : word === "pagar" ? "da compra" : "da venda";
-  return `A conta a ${word} vence em ${formatCalendarDate(term.due_on)}: ${days} depois ${start}, o prazo padrão da companhia.`;
-}
-
-export function keptDueSentence(date: string, word: TitleWord): string {
-  return `A conta a ${word} vence em ${formatCalendarDate(date)}, como já estava.`;
-}
-
-export function typedDueSentence(due: string, standard: string | null, word: TitleWord, kept = false): string {
-  const sentence = spotDueSentence(due, word);
-  if (standard === null) return sentence;
-  return `${sentence} ${kept ? "Antes, vencia em" : "O padrão seria"} ${formatCalendarDate(standard)}.`;
 }
 
 export function installmentsDueSentence(dates: readonly string[]): string | null {

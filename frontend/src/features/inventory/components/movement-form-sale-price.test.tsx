@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aCompany, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -14,6 +14,7 @@ import { renderPage } from "../test/helpers";
 import {
   chooseProduct,
   continueStep,
+  freezeClock,
   quantityBox,
   serveMovementForm,
   type FormHarness,
@@ -232,5 +233,86 @@ describe("MovementFormPage, the price of a Venda of grain", () => {
     expect(buyerBox()).toHaveAccessibleDescription("A venda fica sem preço até alguém que pode editar vendas informar.");
     expect(screen.queryByText(/lousa/i)).toBeNull();
     expect(screen.queryByRole("link", { name: SETTINGS_LINK })).toBeNull();
+  });
+
+  describe("and when its conta falls due (FIN-02)", () => {
+    const DUE: Record<string, string> = { "2026-10-15": "2026-10-22", "2026-10-05": "2026-10-13" };
+
+    beforeEach(() => freezeClock());
+
+    afterEach(() => vi.useRealTimers());
+
+    function serveTerm() {
+      const days: string[] = [];
+      server.use(
+        http.get("/finance/default-due", ({ request, response }) => {
+          const on = new URL(request.url).searchParams.get("on") ?? "";
+          days.push(on);
+          const sale = { business_days: 5, due_on: DUE[on] ?? on };
+          return response(200).json({ data: { sale, purchase: { business_days: 1, due_on: "2026-12-31" } } });
+        }),
+      );
+      return days;
+    }
+
+    it("counts the buyers' term from the day of the sale, and warns when that day has passed", async () => {
+      serveTerm();
+      await reachGrainDestination();
+
+      expect(
+        await screen.findByText(
+          "A conta a receber vence em 22/10/2026: 5 dias úteis depois da venda, o prazo padrão da companhia.",
+        ),
+      ).toBeInTheDocument();
+      expect(await priceBox()).toHaveAccessibleDescription(/vence em 22\/10\/2026/);
+      expect(screen.queryByText("Essa data já passou: a conta nasce vencida. Confira.")).toBeNull();
+
+      await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
+      const date = screen.getByRole("textbox", { name: "Data" });
+      await userEvent.clear(date);
+      await userEvent.type(date, "05102026");
+
+      expect(
+        await screen.findByText(
+          "A conta a receber vence em 13/10/2026: 5 dias úteis depois da venda, o prazo padrão da companhia.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Essa data já passou: a conta nasce vencida. Confira.")).toBeInTheDocument();
+      expect(screen.queryByText(/22\/10\/2026/)).toBeNull();
+    });
+
+    it("is the day of the sale without a term, as on a farm", async () => {
+      await reachGrainDestination({ company: aCompany({ kind: "farm" }) });
+
+      expect(await screen.findByText("A conta a receber vence em 15/10/2026.")).toBeInTheDocument();
+    });
+
+    it("says nothing to who doesn't type the price, because the sale may stay without one", async () => {
+      const days = serveTerm();
+      await reachGrainDestination({
+        membership: restrictedTo("movement:create", "product:read", "harvest:read", "partner:read", "stock_balance:read"),
+      });
+
+      expect(await screen.findByText(/O financeiro cobra/)).toBeInTheDocument();
+      expect(screen.queryByText(/vence em|vencimento/)).toBeNull();
+      expect(days).toEqual([]);
+    });
+
+    it.each([
+      [
+        "can't be read",
+        http.get("/finance/default-due", ({ response }) => response(500).json(errorBody("internal", "Falha."))),
+        0,
+      ],
+      ["is still on its way", http.get("/finance/default-due", () => new Promise<never>(() => undefined)), 1],
+    ])("never holds the sale when the date %s", async (_why, handler, lines) => {
+      server.use(handler);
+      await reachGrainDestination();
+      await userEvent.type(await priceBox(), "12000");
+
+      await waitFor(() => expect(screen.queryAllByText(/vencimento/)).toHaveLength(lines));
+      await submit();
+      await waitFor(() => expect(harness.sent).toHaveLength(1));
+    });
   });
 });

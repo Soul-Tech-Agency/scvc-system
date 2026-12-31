@@ -1951,9 +1951,10 @@ const COMMISSIONS_HEADER: &str = "Id;Id da corretagem;Origem;Id da origem;Ganha 
                                   Motivo do estorno";
 const COMMISSION_REVERSALS_HEADER: &str = "Id;Id da comissão;Valor estornado;Código do motivo;\
                                            Motivo;Estornada em;Criado por;Criado em;\
-                                           Id do Não cobrado";
+                                           Id do Não cobrado;Já tinha algo pago";
 const BROKER_DEBITS_HEADER: &str = "Id;Id do corretor;Id da corretagem;Id da comissão;\
                                     Id do estorno;Valor já pago;Criado em";
+const BROKER_DEBIT_EVENTS_HEADER: &str = "Id;Id do débito;Ordem;Mudança;Causa;Valor depois da mudança;Id da conta a receber;Motivo;Criado por;Criado em";
 const COMMISSION_PAYMENTS_HEADER: &str = "Id da baixa;Id da comissão;Valor";
 const QUALITY_STANDARDS_HEADER: &str =
     "Id do produto;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
@@ -2002,7 +2003,7 @@ const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fecha
 const MONTH_MARKS_HEADER: &str =
     "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
-fn headers() -> [(&'static str, &'static str); 80] {
+fn headers() -> [(&'static str, &'static str); 81] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2061,6 +2062,10 @@ fn headers() -> [(&'static str, &'static str); 80] {
         (
             "financeiro/debitos_dos_corretores.csv",
             BROKER_DEBITS_HEADER,
+        ),
+        (
+            "financeiro/historico_dos_debitos_dos_corretores.csv",
+            BROKER_DEBIT_EVENTS_HEADER,
         ),
         (
             "financeiro/comissoes_das_baixas.csv",
@@ -2223,7 +2228,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 80] = [
+    let rows: [Vec<String>; 81] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2523,6 +2528,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.canceled_commission, s.ended_brokerage, s.canceled_sale
             ),
         ],
+        vec![],
         vec![],
         vec![],
         vec![],

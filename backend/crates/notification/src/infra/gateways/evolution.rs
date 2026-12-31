@@ -331,6 +331,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_a_number_that_is_not_on_whatsapp_is_refused_for_good() {
+        type Case = (fn() -> Response, Option<SendFailure>);
         let unknown = || {
             let body = json!({ "status": 400, "error": "Bad Request", "response": { "message": [
                 { "jid": "5514999999999@s.whatsapp.net", "exists": false, "number": "5514999999999" },
@@ -343,9 +344,8 @@ mod tests {
             } });
             (StatusCode::BAD_REQUEST, Json(body)).into_response()
         };
-        let answers: [(fn() -> Response, Option<SendFailure>); 2] =
-            [(unknown, Some(SendFailure::Refused)), (connecting, None)];
-        for (answer, failure) in answers {
+        let cases: [Case; 2] = [(unknown, Some(SendFailure::Refused)), (connecting, None)];
+        for (answer, failure) in cases {
             let (address, _) = fake_evolution(answer).await;
             let gateway = EvolutionGateway::new(settings(address, "fazenda")).unwrap();
 

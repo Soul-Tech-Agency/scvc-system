@@ -16,6 +16,7 @@ use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::allocation::EndReason;
 use crate::enterprise::value_objects::billing_basis::BillingBasis;
+use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
 use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
 use crate::enterprise::value_objects::card_kind::CardKind;
@@ -78,6 +79,15 @@ async fn every_value_the_code_writes_passes_its_check(pool: PgPool) {
         .await;
     stored
         .column("finance.accounts.kind", all!(AccountKind))
+        .await;
+    stored
+        .column(
+            "finance.broker_debit_events.kind",
+            all!(BrokerDebitEventKind),
+        )
+        .await;
+    stored
+        .column("finance.broker_debit_events.cause", all!(BrokerDebitCause))
         .await;
     stored
         .column("finance.brokerages.leftover", all!(BrokerLeftover))
