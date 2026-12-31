@@ -174,7 +174,10 @@ function HarvestCosts({ id }: { id: string }) {
   const harvest = useHarvest(id);
   const costs = useHarvestCosts(id);
   const canRegister = useCanAny(REGISTER_MOVEMENT);
-  const canApply = useCan("field_application:create");
+  const canCreateApplication = useCan("field_application:create");
+  const canReadFields = useCan("field:read");
+  const canReadProducts = useCan("product:read");
+  const canApply = canCreateApplication && canReadFields && canReadProducts;
   const isFarm = useActiveCompany()?.company.kind === "farm";
 
   if (isForbidden(harvest.error) || isForbidden(costs.error)) return <ForbiddenState />;
