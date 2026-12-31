@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, a fixacao usada excluida, a pagina da
-fazenda e o que entrou na 46c. A imagem que nao baixou tenta de novo. SO NA NUVEM.
+fazenda e o que entrou na 46c, na 47k, na 47t e na 48d. A imagem que nao baixou tenta de novo. SO NA NUVEM.
 
   python3 ensaio_publicacao-r9.py --antiga A --nova N --volta V --pasta PASTA_NOVA
   python3 ensaio_publicacao-r9.py --autoteste
@@ -8,6 +8,8 @@ fazenda e o que entrou na 46c. A imagem que nao baixou tenta de novo. SO NA NUVE
 Cada grupo de chave so roda se ela estiver ligada na nova. Ver LEIA-r9.md.
 """
 import datetime as dt
+import hashlib
+import hmac
 import importlib.util
 import re
 import sys
@@ -20,9 +22,10 @@ r8 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(r8)
 r7, r1 = r8.r7, r8.r7.r1
 Parada, T, MOTIVO = r8.Parada, r8.T, r8.MOTIVO
+APAGADO = "Removido a pedido do titular"
 
-r7.NOVA = "2c61a36697a43a2bd552f7bdff36a7a9639358f7"
-r7.VOLTA = "93b385001ef6bf3978b9cbbcae02f1a3c0fee5c6"
+r7.NOVA = "a6df39e5c6a4a8ed473c7ef12c80289a410a3c05"
+r7.VOLTA = "e1e28c5f3e085e5b7538313e792f355c377413ac"
 
 FASES = ("nova", "volta", "ida")
 GRUPOS = {
@@ -74,10 +77,33 @@ CHAVE = (
     "nova: chave de integração com uma permissão que a volta não conhece",
     "volta: as permissões da chave mudam, e a que ela não conhece fica",
     "ida de novo: a chave tem a permissão da nova e a da volta")
-DA_46C = {"mes": MES, "guias": GUIAS, "semente": SEMENTE, "chave": CHAVE}
-MARCA_DA_46C = "backend/crates/inventory/migrations/20270310110000_add_products_package_grams.up.sql"
+RETIRADAS = (
+    "nova: saída da companhia sem venda fica registrada, com o motivo ou à espera dele",
+    "volta: desfazer o ticket desfaz a retirada, excluir quem recebeu apaga o motivo, e venda cancelada lá não entra",
+    "ida de novo: a desfeita sai da lista, e a que esperava é respondida")
+NAVEGADOR = (
+    "nova: a entrada grava o cookie do navegador, e no banco fica só o hash dele",
+    "volta: a sessão da nova vale, e a pessoa entra com esse cookie, que lá ninguém grava",
+    "ida de novo: a sessão da volta vale, e o navegador é o mesmo de antes")
+LISTA_GUIAS = (
+    "nova: a lista de guias do mês soma igual à guia do imposto",
+    "volta: gravar compra lá não muda a guia anotada em cada retenção, nem a compra de cada estorno",
+    "ida de novo: a lista de guias soma com a compra da volta")
+RECEBIMENTO = (
+    "nova: a entrada de um insumo grava vazio o recebimento dela, que nenhuma compra manda ainda",
+    "volta: lê essa entrada e a desfaz, como hoje",
+    "ida de novo: a entrada continua desfeita, e nem ela nem o estorno têm recebimento")
+# (linha em que entrou, a migracao que diz se a nova a tem, os grupos dela)
+POR_LINHA = (
+    ("46c", "inventory/migrations/20270310110000_add_products_package_grams",
+     {"mes": MES, "guias": GUIAS, "semente": SEMENTE, "chave": CHAVE}),
+    ("47k", "auth/migrations/20270311110000_add_sessions_device_hash",
+     {"retiradas": RETIRADAS, "navegador": NAVEGADOR}),
+    ("47t", "finance/migrations/20270309100000_add_withholding_guides", {"lista_guias": LISTA_GUIAS}),
+    ("48d", "inventory/migrations/20270312100000_add_movements_input_receipt", {"recebimento": RECEBIMENTO}))
 SAIDAS, CAPACIDADE = "/movements/at-grain-merchants", "/finance/reports/receiving-capacity"
 A_ESPERA, SEM_SALARIO = "/purchase-withholdings/waiting-for-note", "title_without_salary:read"
+SEM_VENDA, GUIAS_DO_MES = "/company-withdrawals", "/purchase-withholdings/guides"
 PREMIO, RETIDO, EMBALAGEM = 50_000, 3_000, 20_000  # R$ 500,00; 1,5% de uma compra de R$ 2.000,00; 20 kg
 V_PAGINAS = "volta: as páginas e listas do que as chaves gravaram abrem"
 VALOR, SACA_FIXA = 5_000_000, 13_000  # centavos: contrato de R$ 50.000,00 a R$ 130,00 a saca
@@ -137,10 +163,11 @@ class Estado(r8.Estado):
             self.grupos.append(("fazenda", FAZENDA))
         else:
             self.nota("página das saídas da fazenda: não existe na nova: parte pulada")
-        if r7.git("cat-file", "-e", f"{r1.NOVA}:{MARCA_DA_46C}").returncode == 0:
-            self.grupos += DA_46C.items()
-        else:
-            self.nota(f"o que entrou na 46c não existe na nova: partes puladas: {', '.join(DA_46C)}")
+        for linha, marca, grupos in POR_LINHA:
+            if r7.git("cat-file", "-e", f"{r1.NOVA}:backend/crates/{marca}.up.sql").returncode == 0:
+                self.grupos += grupos.items()
+            else:
+                self.nota(f"o que entrou na {linha} não existe na nova: partes puladas: {', '.join(grupos)}")
         for chave, (nome, itens) in GRUPOS.items():
             if self.ligada(chave) and (nome != "formulario" or self.ligada("CONTRACTS_BY_VALUE_OPEN")):
                 self.grupos.append((nome, itens))
@@ -184,7 +211,7 @@ class Estado(r8.Estado):
     def cria_dados(self):
         mes = super().cria_dados()
         for nomes, passo in ((("negativo",), self.prepara_cevada), (("fazenda",), self.prepara_vinculo),
-                             (("fixacao", "aprovacao", "valor", "formulario"), self.prepara_sorgo)):
+                             (("fixacao", "aprovacao", "valor", "formulario", "retiradas"), self.prepara_sorgo)):
             itens = [item for nome, itens in self.grupos if nome in nomes for item in itens]
             if itens:
                 self.tenta(itens, passo)
@@ -335,6 +362,151 @@ class Estado(r8.Estado):
     def ida_guias(self):
         self.confere(GUIAS[2], self.confere_guia(2), "duas compras, R$ 60,00 em todos")
 
+    # ---------- a lista de guias do mes, e as duas colunas que so a nova conhece ----------
+
+    def confere_lista_guias(self, compras):
+        veio = self.pede_ok(self.f, "GET", f"{GUIAS_DO_MES}?from={self.hoje:%Y-%m}-01&to={self.hoje}")
+        numeros = ("title_id", "number", "original", "reversed", "paid", "open", "difference")
+        linhas, total = [[guia[n] for n in numeros] for guia in veio["data"]], veio["meta"]
+        valor = compras * RETIDO
+        certo = [[self.guia, 1, valor, 0, 0, valor, 0]], {
+            "in_force": valor, "paid": 0, "open": valor, "count": 1, "reversed_count": 0}
+        return [] if (linhas, total) == certo else [f"(guias, total): {(linhas, total)}, e não {certo}"]
+
+    def anotadas(self):
+        """A guia de cada retencao e a compra de cada estorno; vazias enquanto nenhuma versao as grava."""
+        return dict(self.sql(
+            "SELECT 'retencao ' || purchase_id || ' ' || tax_id, coalesce(guide_title_id::text, '') "
+            "FROM finance.purchase_withholdings UNION ALL "
+            "SELECT 'estorno ' || id, coalesce(purchase_id::text, '') FROM finance.offsets"))
+
+    def nova_lista_guias(self):
+        self.na_nova = self.anotadas()
+        self.confere(LISTA_GUIAS[0], self.confere_lista_guias(1), "uma guia, R$ 30,00 em aberto")
+
+    def volta_lista_guias(self):
+        codigo, veio = self.pede(self.f, "GET", GUIAS_DO_MES)[0], self.anotadas()
+        erros = [] if codigo == 404 else [f"o endereço da lista respondeu {codigo}"]
+        mudou = sum(veio.get(linha) != valor for linha, valor in self.na_nova.items())
+        if mudou:
+            erros.append(f"{mudou} linha(s) mudaram ou sumiram")
+        self.confere(LISTA_GUIAS[1], erros, f"404 no endereço; {len(self.na_nova)} linhas iguais")
+
+    def ida_lista_guias(self):
+        self.confere(LISTA_GUIAS[2], self.confere_lista_guias(2), "uma guia, R$ 60,00 em aberto")
+
+    # ---------- saida da companhia sem venda ----------
+
+    def sai_sem_venda(self, placa, bruto, **motivo):
+        """Ticket de saida sem comprador, com a venda dele cancelada: com o motivo, ou sem."""
+        ticket, venda = self.saida_de_sorgo(placa, bruto)
+        self.pede_ok(self.f, "POST", f"/sales/{venda}/cancel", motivo or None)
+        return ticket
+
+    def confere_no_banco(self, **certas):
+        """A volta nao mostra as retiradas: aqui, (situacao, motivo) da doada e da que espera."""
+        veio = {ticket: (situacao, motivo) for ticket, situacao, motivo in self.sql(
+            "SELECT ticket_id, status, coalesce(reason, '') FROM finance.company_withdrawals "
+            f"WHERE company_id = '{self.f}'")}
+        certo = {self.doada: certas["doada"], self.sem_resposta: ("waiting", "")}
+        return [] if veio == certo else [f"retiradas: {sorted(veio.values())}, e não {sorted(certo.values())}"]
+
+    def confere_sem_venda(self, filtro, *certas):
+        """(ticket, situacao, para que, motivo, gramas) de cada uma da lista, e as gramas do total."""
+        veio = self.pede_ok(self.f, "GET", f"{SEM_VENDA}?per_page=100{filtro}")
+        linhas = sorted([r["ticket_id"], r["status"], r["purpose"] or "", r["reason"] or "", r["quantity"]]
+                        for r in veio["data"])
+        soma, certo = veio["meta"]["totals"]["quantity"], sorted(map(list, certas))
+        self.da_lista = {r["ticket_id"]: r for r in veio["data"]}
+        return [] if (linhas, soma) == (certo, sum(c[-1] for c in certo)) else [
+            f"lista{filtro}: {[linha[1:] for linha in linhas]}, total {soma} g, e não {[c[1:] for c in certo]}"]
+
+    def nova_retiradas(self):
+        self.recebeu = self.pessoa_nova("Comunidade Exemplo", "customer", self.f)
+        self.doada = self.sai_sem_venda("MNO7P34", 19_000, purpose="donation", reason=MOTIVO,
+                                        recipient_id=self.recebeu)
+        self.sem_resposta = self.sai_sem_venda("MNO8P34", 21_000)
+        erros = self.confere_sem_venda("", (self.doada, "answered", "donation", MOTIVO, 4 * T),
+                                       (self.sem_resposta, "waiting", "", "", 6 * T))
+        self.confere(RETIRADAS[0], erros + self.confere_no_banco(doada=("answered", MOTIVO)),
+                     "4 t doadas, com motivo, e 6 t à espera; total 10 t")
+
+    def volta_retiradas(self):
+        erros = self.confere_no_banco(doada=("answered", MOTIVO))
+        self.sai_sem_venda("MNO9P34", 17_000)
+        self.pede_desfazer(self.doada, "feito")
+        self.espera(120, "a retirada desfeita", lambda: not self.confere_no_banco(doada=("undone", MOTIVO)))
+        for metodo, caminho in (("DELETE", ""), ("POST", "/purge")):
+            self.pede_ok(self.f, metodo, f"/partners/{self.recebeu}{caminho}")
+        self.espera(120, "o motivo apagado", lambda: not self.confere_no_banco(doada=("undone", APAGADO)))
+        self.confere(RETIRADAS[1], erros, "a doada desfeita e sem o motivo; a que espera igual; a de lá fora")
+
+    def ida_retiradas(self):
+        espera = [self.sem_resposta, "waiting", "", "", 6 * T]
+        erros = self.confere_sem_venda("&status=undone", (self.doada, "undone", "donation", APAGADO, 4 * T))
+        erros += self.confere_sem_venda("", espera)
+        linha = self.da_lista[self.sem_resposta]
+        self.pede_ok(self.f, "PATCH", f"{SEM_VENDA}/{linha['id']}", {
+            "version": linha["version"], "purpose": "own_use", "reason": MOTIVO})
+        erros += self.confere_sem_venda("", (self.sem_resposta, "answered", "own_use", MOTIVO, 6 * T))
+        self.confere(RETIRADAS[2], erros, "só a de 6 t na lista; respondida como uso próprio")
+
+    # ---------- entrada com o cookie do navegador ----------
+
+    def com_cookie(self, cookie, pedido):
+        dono, self.sessao = self.sessao, cookie
+        try:
+            return pedido()
+        finally:
+            self.sessao = dono
+
+    def entra_de_novo(self, navegador=None):
+        """A pessoa do ensaio entra outra vez: a sessao, o cookie do navegador e o que ficou dele no banco."""
+        contato = {"contact": "pessoa@ensaio.invalid"}
+        self.com_cookie(None, lambda: self.api("POST", "/auth/codes", contato, aceita=(202,)))
+        guardado = self.espera(60, "o código de entrada no banco", lambda: self.sql(
+            f"SELECT code_hash FROM auth.login_codes WHERE user_id = '{self.pessoa}' AND used_at IS NULL "
+            "ORDER BY created_at DESC LIMIT 1"))[0][0]
+        codigo = next((c for c in (f"{n:06d}" for n in range(1_000_000)) if hmac.new(
+            self.chave_dos_codigos, c.encode(), hashlib.sha256).hexdigest() == guardado), None)
+        if codigo is None:
+            raise Parada("nenhum código de 6 dígitos bate com o guardado")
+        _, cabeca, corpo = self.com_cookie(navegador and f"device={navegador}", lambda: self.api(
+            "POST", "/auth/sessions", {**contato, "code": codigo}, inteiro=True))
+        cookies = dict(c.split(";")[0].split("=", 1) for c in cabeca.get_all("Set-Cookie"))
+        self.segredos += cookies.values()  # antes de qualquer nota: eles nao podem ir para o log
+        no_banco = self.sql("SELECT id, coalesce(device_hash, '') FROM auth.sessions "
+                            f"WHERE id = '{corpo['data']['id']}'")[0][1]
+        return f"session={cookies['session']}", cookies.get("device"), no_banco
+
+    def confere_sessao(self, sessao, de):
+        lista = self.com_cookie(sessao, lambda: self.api("GET", "/auth/sessions?per_page=100"))
+        return [] if sum(s["current"] for s in lista) == 1 else [f"a sessão {de} não é a da lista"]
+
+    def nova_navegador(self):
+        self.sessao_da_nova, self.navegador, no_banco = self.entra_de_novo()
+        certo = self.navegador and hashlib.sha256(self.navegador.encode()).hexdigest()
+        erros = [] if certo and no_banco == certo else [
+            f"veio o cookie do navegador: {bool(self.navegador)}; o hash dele no banco: {no_banco == certo}"]
+        self.confere(NAVEGADOR[0], erros + self.confere_sessao(self.sessao_da_nova, "da nova"),
+                     "o cookie veio, e o banco tem o hash dele")
+
+    def volta_navegador(self):
+        erros = self.confere_sessao(self.sessao_da_nova, "da nova")
+        self.sessao_da_volta, navegador, no_banco = self.entra_de_novo(self.navegador)
+        if navegador or no_banco:
+            erros.append(f"cookie novo do navegador: {bool(navegador)}; hash no banco: {bool(no_banco)}")
+        self.confere(NAVEGADOR[1], erros + self.confere_sessao(self.sessao_da_volta, "da volta"),
+                     "as duas sessões valem; a da volta sem hash do navegador")
+
+    def ida_navegador(self):
+        erros = self.confere_sessao(self.sessao_da_volta, "da volta")
+        _, navegador, no_banco = self.entra_de_novo(self.navegador)
+        iguais = navegador == self.navegador, no_banco == hashlib.sha256(self.navegador.encode()).hexdigest()
+        if iguais != (True, True):
+            erros.append(f"(mesmo cookie, mesmo hash): {iguais}")
+        self.confere(NAVEGADOR[2], erros, "a sessão da volta vale; mesmo cookie e mesmo hash")
+
     # ---------- peso da embalagem da semente ----------
 
     def confere_semente(self, nome, peso):
@@ -355,6 +527,36 @@ class Estado(r8.Estado):
 
     def ida_semente(self):
         self.confere(SEMENTE[2], self.confere_semente("Semente da volta", EMBALAGEM), "nome da volta e 20 kg")
+
+    # ---------- entrada de insumo, com o recebimento vazio ----------
+
+    def confere_entrada(self, desfeita):
+        """A pagina do movimento e o saldo do insumo; no banco, o recebimento dele e o do estorno."""
+        m = self.api("GET", f"/movements/{self.do_insumo}", empresa=self.f)
+        saldo = self.sql("SELECT coalesce(sum(quantity), 0) FROM inventory.stock_balances "
+                         f"WHERE product_id = '{self.insumo}'")[0][0]
+        recebimentos = [vazio for _, vazio in self.sql(
+            "SELECT id, coalesce(input_receipt_id::text, '') FROM inventory.movements "
+            f"WHERE '{self.do_insumo}' IN (id, origin_id)")]
+        veio = m["kind"], bool(m["reversed_by_id"]), int(saldo), recebimentos
+        certo = ("entry", True, 0, ["", ""]) if desfeita else ("entry", False, T, [""])
+        return [] if veio == certo else [f"(tipo, desfeita, gramas, recebimentos): {veio}, e não {certo}"]
+
+    def nova_recebimento(self):
+        self.insumo = self.api("POST", "/products", {
+            "name": "Semente recebida", "category": "seed", "subcategory": "wheat", "unit": "kilogram"},
+            empresa=self.f)["id"]
+        self.do_insumo = self.api("POST", "/movements", {"kind": "entry", "lines": [
+            {"product_id": self.insumo, "quantity": T, "cost": 100_000}]}, empresa=self.f)["id"]
+        self.confere(RECEBIMENTO[0], self.confere_entrada(False), "1 t no estoque, sem recebimento")
+
+    def volta_recebimento(self):
+        erros = self.confere_entrada(False)
+        self.pede_ok(self.f, "POST", f"/movements/{self.do_insumo}/reverse", {})
+        self.confere(RECEBIMENTO[1], erros + self.confere_entrada(True), "1 t lida; desfeita, saldo zero")
+
+    def ida_recebimento(self):
+        self.confere(RECEBIMENTO[2], self.confere_entrada(True), "saldo zero; os dois sem recebimento")
 
     # ---------- chave de integracao com permissao so da nova ----------
 
@@ -549,12 +751,16 @@ class Estado(r8.Estado):
 
     # ---------- contrato por valor ----------
 
-    def carga_do_contrato(self, placa, bruto, contrato):
+    def saida_de_sorgo(self, placa, bruto, **mais):
+        """O ticket de saida e a venda que ele abre."""
         ticket = self.manual(placa, bruto, direction="outbound", product_id=self.produtos["sorghum"],
-                             harvest_id=self.safras["sorghum"], partners={"customer": self.cliente})
+                             harvest_id=self.safras["sorghum"], **mais)
         self.espera_estoque(ticket, "posted")
-        venda = self.espera(120, "a venda da carga", lambda: self.api(
+        return ticket, self.espera(120, "a venda da carga", lambda: self.api(
             "GET", f"/sales?ticket_id={ticket}", empresa=self.f))[0]["id"]
+
+    def carga_do_contrato(self, placa, bruto, contrato):
+        _, venda = self.saida_de_sorgo(placa, bruto, partners={"customer": self.cliente})
         self.pede_ok(self.f, "PATCH", f"/sales/{venda}", {"contract_id": contrato})
         return venda
 
@@ -805,15 +1011,17 @@ def mais_escritas():
         rotas("post", "/tickets/{id}/repost", "/manual-tickets/{id}/approve", "/manual-tickets/{id}/refuse",
               "/contracts", "/fixations", "/titles", "/settlements", "/transactions", "/partner-credits/{id}/use",
               "/partner-credits/{id}/return", modelo, modelo + "/{id}/publish", modelo + "/{id}/issue-preview",
-              "/employee-payments", "/employee-payments/{id}/cancel", "/products", "/integration-keys")
+              "/employee-payments", "/employee-payments/{id}/cancel", "/products", "/integration-keys",
+              "/sales/{id}/cancel", "/auth/codes", "/auth/sessions")
         + rotas("put", modelo + "/{id}/draft") + rotas("patch", "/contracts/{id}")
         + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}",
                 "/partner-credits/{id}/moves/{move_id}"))
     r7.ESCRITAS["volta"] += (
         rotas("post", "/tickets", "/tickets/{id}/repost", "/manual-tickets", "/movements", "/contracts", "/fixations",
-              modelo + "/{id}/issue-preview", "/employee-payments")
+              modelo + "/{id}/issue-preview", "/employee-payments", "/sales/{id}/cancel", "/partners/{id}/purge",
+              "/auth/codes", "/auth/sessions")
         + rotas("patch", "/contracts/{id}", "/sales/{id}", "/products/{id}", "/integration-keys/{id}")
-        + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}"))
+        + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}", "/partners/{id}"))
 
 
 def instala_chaves():
@@ -866,9 +1074,10 @@ def autoteste_da_rede():
 def autoteste():
     r8.autoteste()
     autoteste_da_rede()
-    grupos = [("fixacao", FIXACAO), ("fazenda", FAZENDA), *DA_46C.items(), *GRUPOS.values()]
+    por_linha = [grupo for _, _, grupos in POR_LINHA for grupo in grupos.items()]
+    grupos = [("fixacao", FIXACAO), ("fazenda", FAZENDA), *por_linha, *GRUPOS.values()]
     nomes = [item for _, itens in grupos for item in itens] + [V_PAGINAS]
-    assert len(set(nomes)) == len(nomes) == 36
+    assert len(set(nomes)) == len(nomes) == 48
     assert not set(nomes) & {*r7.ESPERAS, *r7.NOVOS, *r8.ITENS}
     for nome, itens in grupos:
         for fase, _ in zip(FASES, itens):
