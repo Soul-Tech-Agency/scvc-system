@@ -17,7 +17,7 @@ Facts that shape the design:
 
 ## Decision drivers
 
-1. Company isolation: nothing of the cerealista crosses but the linked partner's balance quantity (AC-14), and only to a user who is a member of both with the permission (AC-10).
+1. Company isolation: nothing of the cerealista crosses but the linked partner's own balance quantity (AC-14), inbound tickets, and exits (the last two by the amendment of 2026-12-31), never a buyer, a price, a plate, or a driver, and only to a user who is a member of both with the permission (AC-10).
 2. Reuse the transfer's pattern (membership check in the usecase through a port, then the module's own tables with the other company's id), so there is one way to read across companies.
 3. No new event, no copy of data across companies, no cache: reads stop at once when a link or a membership goes away (AC-6).
 4. Additive storage only.

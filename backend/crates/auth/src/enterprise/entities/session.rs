@@ -12,6 +12,7 @@ pub struct Session {
     id: Uuid,
     user_id: Uuid,
     token_hash: SecretHash,
+    device_hash: Option<SecretHash>,
     ip: Option<String>,
     user_agent: Option<String>,
     created_at: DateTime<Utc>,
@@ -23,6 +24,7 @@ pub struct SessionRecord {
     pub id: Uuid,
     pub user_id: Uuid,
     pub token_hash: SecretHash,
+    pub device_hash: Option<SecretHash>,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -43,12 +45,18 @@ impl Session {
             id: Uuid::now_v7(),
             user_id,
             token_hash,
+            device_hash: None,
             ip: clean(ip, MAX_TEXT_LENGTH),
             user_agent: clean(user_agent, MAX_TEXT_LENGTH),
             created_at,
             expires_at: created_at + LIFETIME,
             ended_at: None,
         })
+    }
+
+    pub fn with_device(mut self, device_hash: SecretHash) -> Self {
+        self.device_hash = Some(device_hash);
+        self
     }
 
     pub fn restore(record: SessionRecord) -> Result<Self, DomainError> {
@@ -63,6 +71,7 @@ impl Session {
             id: record.id,
             user_id: record.user_id,
             token_hash: record.token_hash,
+            device_hash: record.device_hash,
             ip: record.ip,
             user_agent: record.user_agent,
             created_at: record.created_at,
@@ -81,6 +90,11 @@ impl Session {
 
     pub fn token_hash(&self) -> &SecretHash {
         &self.token_hash
+    }
+
+    /// The hash of the browser's cookie. It never leaves `auth`: not even the audit carries it.
+    pub fn device_hash(&self) -> Option<&SecretHash> {
+        self.device_hash.as_ref()
     }
 
     pub fn ip(&self) -> Option<&str> {
@@ -207,13 +221,15 @@ mod tests {
 
     #[test]
     fn restore_keeps_every_field() {
-        let mut session = session(Some("203.0.113.7"), Some("Mozilla/5.0"));
+        let mut session = session(Some("203.0.113.7"), Some("Mozilla/5.0"))
+            .with_device(SecretHash::of("browser"));
         session.end(Utc::now());
 
         let restored = Session::restore(SessionRecord {
             id: session.id(),
             user_id: session.user_id(),
             token_hash: session.token_hash().clone(),
+            device_hash: session.device_hash().cloned(),
             ip: session.ip().map(str::to_string),
             user_agent: session.user_agent().map(str::to_string),
             created_at: session.created_at(),
@@ -234,6 +250,7 @@ mod tests {
                 id: Uuid::now_v7(),
                 user_id: Uuid::now_v7(),
                 token_hash: SecretHash::of("token"),
+                device_hash: None,
                 ip: None,
                 user_agent: None,
                 created_at: now,

@@ -829,6 +829,7 @@ mod tests {
     mod fix_invoice_detail_matching;
     mod int84_flags;
     mod linked_ticket_permission;
+    mod login_device;
     mod note_tickets;
     mod partner_incomplete;
     mod partner_purge_blocks;
