@@ -11,7 +11,7 @@ use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
 use super::card_repository::{
     check_account_without_card, lock_names, lock_payment_cards, write_card, write_mark,
 };
-use super::contract_attachment_repository::{kept_of, mark_removed};
+use super::contract_attachment_repository::mark_removed;
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
 use super::harvest_closing_repository::{insert_closing, update_closing};
@@ -3086,14 +3086,6 @@ impl PgUnitOfWork {
                 return Err(conflict("partner_contract_attachments"));
             }
         }
-        for change in &changes.contracts {
-            let contract = change.entity();
-            if contract.deleted_at().is_some()
-                && kept_of(&mut tx, contract.company_id(), contract.id()).await? > 0
-            {
-                return Err(conflict("contract_attachments"));
-            }
-        }
         for change in &changes.tolerance_percents {
             let updated = sqlx::query(
                 "UPDATE finance.contracts SET tolerance_hundredths = $3
@@ -3290,6 +3282,24 @@ impl PgUnitOfWork {
             .execute(&mut *tx)
             .await?;
             super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
+            super::company_withdrawals::forget_reasons(&mut tx, company_id, partner_id).await?;
+            sqlx::query(
+                "UPDATE finance.contracts c
+                 SET removal_reason = CASE WHEN c.removal_reason IS NOT NULL THEN $3 END,
+                     reopen_reason = CASE WHEN c.reopen_reason IS NOT NULL THEN $3 END
+                 WHERE c.company_id = $1
+                   AND (c.removal_reason IS NOT NULL OR c.reopen_reason IS NOT NULL)
+                   AND (c.partner_id = $2
+                        OR EXISTS (SELECT 1 FROM finance.contract_buyers b
+                                   WHERE b.contract_id = c.id AND b.partner_id = $2)
+                        OR EXISTS (SELECT 1 FROM finance.brokerages k
+                                   WHERE k.contract_id = c.id AND k.broker_id = $2))",
+            )
+            .bind(company_id)
+            .bind(partner_id)
+            .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
+            .execute(&mut *tx)
+            .await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
@@ -3348,7 +3358,19 @@ impl PgUnitOfWork {
         write_shareholder(&mut tx, &changes.shareholder).await?;
         check_titles_cover_settlements(&mut tx, &changes.titles).await?;
         let settled = settled_salaries(&mut tx, &changes).await?;
-        let actions: Vec<ActionPerformed> = changes.actions.iter().cloned().chain(seeded).collect();
+        let undone = match &changes.undone_exit {
+            Some((actor, movement_id)) => {
+                super::company_withdrawals::undo(&mut tx, actor, *movement_id).await?
+            }
+            None => None,
+        };
+        let actions: Vec<ActionPerformed> = changes
+            .actions
+            .iter()
+            .cloned()
+            .chain(seeded)
+            .chain(undone)
+            .collect();
         if settled.is_empty() {
             enqueue(&mut tx, &actions, &changes.events).await?;
         } else {

@@ -42,6 +42,22 @@ pub fn unavailable() -> UseCaseError {
     )
 }
 
+/// The next version undoes the use of a credit in the credit itself; this one only shows it.
+pub fn settlement_of_credit() -> UseCaseError {
+    rule(
+        "settlement_of_customer_credit",
+        "Esta baixa usou o crédito do cliente. Por enquanto, ela não pode ser estornada.",
+    )
+}
+
+pub fn transaction_of_credit() -> UseCaseError {
+    rule(
+        "transaction_of_customer_credit",
+        "Este lançamento é a devolução do crédito de um cliente. Por enquanto, ele não pode ser \
+         mudado nem removido.",
+    )
+}
+
 /// The credits of the customer of this receivable. Why and by whom each was kept goes only to who
 /// could already read it in the audit: a user with `change_record:read`, not through the assistant.
 pub async fn credits_of_title(

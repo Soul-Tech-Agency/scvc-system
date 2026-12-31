@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
 
+/// How many a person asks for in 24 hours, the canceled ones included.
+pub const PURGE_REQUESTS_A_DAY: i64 = 3;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanyPurgeRequest {
     id: Uuid,

@@ -659,18 +659,11 @@ async fn the_contract_shows_its_attachments_and_the_list_filters_by_signed() {
 }
 
 #[tokio::test]
-async fn removing_the_contract_removes_its_attachments_and_deletes_their_objects() {
+async fn removing_the_contract_keeps_its_attachments_and_their_objects() {
     let kit = Kit::new();
     let contract = contract(&kit);
     let owner = kit.owner();
-    let first = sent(&kit, &owner, contract.id(), &pdf("a")).await;
-    let second = sent(
-        &kit,
-        &owner,
-        contract.id(),
-        &photo(32, 32, ImageFormat::Png),
-    )
-    .await;
+    let copy = sent(&kit, &owner, contract.id(), &pdf("a")).await;
     let remover = kit.member(&["contract:delete"]);
 
     let removed = RemoveContractUseCase::new(
@@ -682,51 +675,14 @@ async fn removing_the_contract_removes_its_attachments_and_deletes_their_objects
     .await
     .unwrap();
 
-    let attachments = stored(&kit);
-    assert!(attachments.iter().all(|attachment| {
-        attachment.removal().map(|removal| removal.removed_by) == remover.user_id()
-    }));
-    assert!(!removed.data.signed());
-    assert_eq!(removed.data.attachments, attachments);
-    assert!(kit.storage.keys().is_empty());
-    let names = kit.store.action_names();
-    assert_eq!(
-        names
+    assert_eq!(stored(&kit), std::slice::from_ref(&copy));
+    assert_eq!(removed.data.attachments, std::slice::from_ref(&copy));
+    assert_eq!(kit.storage.keys(), [copy.key()]);
+    assert!(
+        kit.store
+            .action_names()
             .iter()
-            .filter(|name| *name == "finance.contract_attachment.remove")
-            .count(),
-        2
-    );
-    let actions = kit.store.actions();
-    let removal_ids: Vec<String> = actions
-        .iter()
-        .filter(|action| action.action == "finance.contract_attachment.remove")
-        .map(|action| {
-            action.after.as_ref().unwrap()["id"]
-                .as_str()
-                .unwrap()
-                .to_string()
-        })
-        .collect();
-    assert_eq!(
-        removal_ids,
-        [first.id().to_string(), second.id().to_string()]
-    );
-    let removal_names: Vec<&str> = actions
-        .iter()
-        .filter(|action| action.action == "finance.contract_attachment.remove")
-        .map(|action| {
-            action.after.as_ref().unwrap()["file_name"]
-                .as_str()
-                .unwrap()
-        })
-        .collect();
-    assert_eq!(
-        removal_names,
-        [
-            first.file_name(contract.number(), 1),
-            second.file_name(contract.number(), 2)
-        ]
+            .all(|name| name != "finance.contract_attachment.remove")
     );
 }
 

@@ -314,6 +314,32 @@ async fn write_purge_requests(
     Ok(())
 }
 
+/// How many other purges the person asked for in the 24 hours before this request. His requests wait
+/// for one another until the end of the transaction, so two at once don't both take the last place;
+/// the one awaiting its code in the same company doesn't count, because this one replaces it.
+async fn other_purges_asked(
+    conn: &mut PgConnection,
+    request: &CompanyPurgeRequest,
+) -> Result<i64, RepositoryError> {
+    let person = request.requested_by();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "party.company_purge_requests.requested_by:{person}"
+        ))
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM party.company_purge_requests
+         WHERE requested_by = $1 AND created_at > $2
+           AND NOT (company_id = $3 AND status = 'awaiting_code')",
+    )
+    .bind(person)
+    .bind(request.created_at() - chrono::TimeDelta::hours(24))
+    .bind(request.company_id())
+    .fetch_one(conn)
+    .await?)
+}
+
 async fn write_members(
     conn: &mut PgConnection,
     members: &[&Member],
@@ -474,6 +500,25 @@ impl CompanyRepository for PgCompanyRepository {
         outbox::enqueue(&mut tx, action, events).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn save_purge_request(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(request) = company.purge_request()
+            && other_purges_asked(&mut tx, request).await?
+                >= crate::enterprise::entities::company_purge_request::PURGE_REQUESTS_A_DAY
+        {
+            return Ok(false);
+        }
+        write_companies(&mut tx, std::slice::from_ref(company)).await?;
+        outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     async fn find_any(&self, id: Uuid) -> Result<Option<Company>, RepositoryError> {
@@ -1111,6 +1156,75 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(purge_rows(&pool, company.id()).await.len(), 2);
+    }
+
+    async fn asks_for_the_purge(pool: &PgPool, company_id: Uuid, user_id: Uuid) -> bool {
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut company = repository.find_by_id(company_id).await.unwrap().unwrap();
+        company.request_purge(user_id, Channel::Email).unwrap();
+        repository
+            .save_purge_request(&company, &action(company_id), &[])
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_person_asks_for_three_purges_in_24_hours_even_with_two_at_once(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, company) = registered_company(&pool).await;
+        let ana = ana();
+        users(&pool, &[&ana]).await;
+        let repository = PgCompanyRepository::new(pool.clone());
+        let mut farm = Company::new(
+            "Fazenda",
+            Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            owner.id(),
+        )
+        .unwrap();
+        farm.add_member(ana.id(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        repository
+            .register(&farm, &action(farm.id()))
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            assert!(asks_for_the_purge(&pool, company.id(), owner.id()).await);
+            let mut asked = repository.find_by_id(company.id()).await.unwrap().unwrap();
+            asked.cancel_purge(owner.id()).unwrap().unwrap();
+            repository
+                .save(&asked, &action(company.id()), &[])
+                .await
+                .unwrap();
+        }
+
+        let (of_company, of_farm) = tokio::join!(
+            asks_for_the_purge(&pool, company.id(), owner.id()),
+            asks_for_the_purge(&pool, farm.id(), owner.id())
+        );
+
+        assert_ne!(of_company, of_farm);
+        let (third, fourth) = if of_company {
+            (company.id(), farm.id())
+        } else {
+            (farm.id(), company.id())
+        };
+        assert!(
+            purge_rows(&pool, fourth)
+                .await
+                .iter()
+                .all(|(status, _)| status == "canceled")
+        );
+        assert!(asks_for_the_purge(&pool, third, owner.id()).await);
+        assert!(!asks_for_the_purge(&pool, fourth, owner.id()).await);
+        assert!(asks_for_the_purge(&pool, farm.id(), ana.id()).await);
+        sqlx::query(
+            "UPDATE party.company_purge_requests SET created_at = created_at - INTERVAL '24 hours'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(asks_for_the_purge(&pool, fourth, owner.id()).await);
     }
 
     #[sqlx::test(migrations = false)]

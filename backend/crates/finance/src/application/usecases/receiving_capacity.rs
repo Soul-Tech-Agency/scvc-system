@@ -74,6 +74,8 @@ pub struct ReceivingCapacity {
     /// `cash` = `cash_in_accounts` - `cash_on_cards`, both only for who has `account:read`.
     pub cash_in_accounts: Option<i64>,
     pub cash_on_cards: Option<i64>,
+    /// What is left of the customers' credits: in `cash`, and theirs.
+    pub customer_credits: i64,
     pub receivable_titles: i64,
     pub contracts_to_deliver: i64,
     pub receivable: i64,
@@ -134,6 +136,11 @@ impl ReceivingCapacityUseCase {
                 AccountKind::Bank | AccountKind::Cash => view.balance,
             }))?;
         let cash = sum([in_accounts, -on_cards].into_iter())?;
+        let customer_credits = self
+            .repositories
+            .settlements
+            .open_partner_credits(company_id)
+            .await?;
         let reads_accounts = actor.has("account:read");
         let accounts = views
             .into_iter()
@@ -256,6 +263,7 @@ impl ReceivingCapacityUseCase {
         let capacity = match (missing_board_prices.is_empty(), producer_payables) {
             (true, Some(payables)) => Some(cents(
                 i128::from(cash) + i128::from(receivable)
+                    - i128::from(customer_credits)
                     - i128::from(payables)
                     - third_party
                         .iter()
@@ -310,6 +318,7 @@ impl ReceivingCapacityUseCase {
                 cash,
                 cash_in_accounts: reads_accounts.then_some(in_accounts),
                 cash_on_cards: reads_accounts.then_some(on_cards),
+                customer_credits,
                 receivable_titles,
                 contracts_to_deliver,
                 receivable,

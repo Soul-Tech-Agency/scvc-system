@@ -9,6 +9,7 @@ use crate::application::gateways::message_gateway::{Message, MessageGateway};
 pub struct FakeMessageGateway {
     sent: Mutex<Vec<Message>>,
     successes_left: Option<Mutex<usize>>,
+    refused: Vec<String>,
 }
 
 impl FakeMessageGateway {
@@ -16,6 +17,14 @@ impl FakeMessageGateway {
         Self {
             sent: Mutex::default(),
             successes_left: Some(Mutex::new(successes)),
+            refused: Vec::new(),
+        }
+    }
+
+    pub fn refusing(destinations: &[&str]) -> Self {
+        Self {
+            refused: destinations.iter().map(ToString::to_string).collect(),
+            ..Self::default()
         }
     }
 
@@ -36,6 +45,12 @@ impl MessageGateway for FakeMessageGateway {
                 });
             }
             *successes_left -= 1;
+        }
+        if self.refused.contains(&message.destination) {
+            return Err(UseCaseError::Gateway {
+                service: "fake",
+                source: message.destination.clone().into(),
+            });
         }
 
         let mut sent = self.sent.lock().unwrap();

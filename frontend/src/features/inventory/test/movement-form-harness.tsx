@@ -48,7 +48,7 @@ export const newHarvest = aHarvest({
   id: "h2",
   name: "Soja 2026/27",
   starts_on: "2026-09-01",
-  ends_on: "2027-04-30",
+  ends_on: "2099-04-30",
 });
 export const joao = aPartner({ id: "pj" });
 export const dieselBalance = aStockBalance({

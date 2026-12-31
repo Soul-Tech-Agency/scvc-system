@@ -158,7 +158,7 @@ impl Db {
             title_text: title,
             description: Some("Descrição"),
             notes: None,
-            area_id: area.id(),
+            area_id: Some(area.id()),
             sector_id: None,
             requester_id: Uuid::now_v7(),
             rules: &RESPONSIBLES,
@@ -900,7 +900,7 @@ async fn an_observation_and_the_task_it_opens_are_saved_together_and_found_by_or
             title_text: "Fixar a escada",
             description: None,
             notes: None,
-            area_id: area.id(),
+            area_id: Some(area.id()),
             sector_id: Some(silo.id()),
             requester_id: observation.author_id(),
             rules: &RESPONSIBLES,
@@ -1409,7 +1409,7 @@ fn task_with(db: &Db, area: &Area, title: &str, people: &[PersonRef]) -> TaskToN
         title_text: title,
         description: None,
         notes: None,
-        area_id: area.id(),
+        area_id: Some(area.id()),
         sector_id: None,
         requester_id: Uuid::now_v7(),
         rules: &RESPONSIBLES,
@@ -1729,6 +1729,95 @@ async fn qa_the_responsibles_migration_keeps_member_rows_and_returns_the_same_sc
 
     assert_eq!(members(&pool).await, rows, "up must keep every member row");
     assert_eq!(signature(&pool).await, schema_up);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_task_saved_here_keeps_the_notice_the_next_version_gave_to_who_stays(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let (joao, pedro, ana) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let new = task_with(&db, &area, "Cerca", &PersonRef::members(&[joao, pedro]));
+    let id = new.task.id();
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    sqlx::query("UPDATE tasks.task_responsibles SET assigned_at = now(), assigned_by = $1")
+        .bind(ana)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let order = PersonRef::members(&[ana, pedro]);
+
+    let mut task = db.tasks.find(db.company_id, id).await.unwrap().unwrap();
+    task.set_responsibles(&RESPONSIBLES, &order).unwrap();
+    db.commit(Changes {
+        tasks: vec![task],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+
+    let task = db.tasks.find(db.company_id, id).await.unwrap().unwrap();
+    assert_eq!(task.responsibles(), order);
+    let told: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT user_id, assigned_at IS NOT NULL FROM tasks.task_responsibles ORDER BY position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(told, [(ana, false), (pedro, true)]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_keeps_a_task_without_area_and_the_photo_of_its_observation(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let new = task_with(&db, &area, "Cerca", &[PersonRef::Member(Uuid::now_v7())]);
+    let id = new.task.id();
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    sqlx::query("UPDATE tasks.tasks SET area_id = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let observation = db
+        .observe(
+            RecordOf::Task(id),
+            None,
+            day(0),
+            None,
+            ObservationSituation::Done,
+        )
+        .await;
+    sqlx::query(
+        "INSERT INTO tasks.attachments
+           (id, company_id, observation_id, kind, content_type, size_bytes, sha256, uploaded_by,
+            uploaded_at)
+         VALUES ($1, $2, $3, 'photo', 'image/jpeg', 1, repeat('a', 64), $1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(db.company_id)
+    .bind(observation.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
+
+    let tasks = text_of(&entries, "tarefas/tarefas.csv");
+    assert!(tasks.contains(&format!("{id};1;Cerca;;;;;;;")), "{tasks}");
+    let photos = text_of(&entries, "tarefas/fotos_e_videos.csv");
+    assert!(
+        photos.contains("/sem-area/sem-setor/sem-ponto/"),
+        "{photos}"
+    );
 }
 
 /// DBA F1 (ADR 0021 E2): with the primary key gone, a lookup of a task's responsibles by

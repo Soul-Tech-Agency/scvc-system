@@ -13,9 +13,8 @@ use crate::application::repositories::traits::unit_of_work::{ContractMark, Contr
 use crate::application::usecases::brokerage::{
     Book, books_json, brokers, linked_refusal, remove_brokerages, write_books,
 };
-use crate::application::usecases::contract_attachment::{delete_objects, removal_action, remover};
+use crate::application::usecases::contract_attachment::remover;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
-use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -31,19 +30,17 @@ pub struct RemoveContractResponse {
 pub struct RemoveContractUseCase {
     repositories: Repositories,
     ports: Ports,
-    file_storage: Arc<dyn FileStorage>,
 }
 
 impl RemoveContractUseCase {
     pub fn new(
         repositories: Repositories,
         ports: Ports,
-        file_storage: Arc<dyn FileStorage>,
+        _file_storage: Arc<dyn FileStorage>,
     ) -> Self {
         Self {
             repositories,
             ports,
-            file_storage,
         }
     }
 
@@ -126,46 +123,12 @@ impl RemoveContractUseCase {
             .periods
             .extend(books.iter().flat_map(Book::touched_months));
         changes.deleted_links = links;
-        let mut removed = Vec::new();
-        let kept: Vec<&ContractAttachment> = attachments
-            .iter()
-            .filter(|attachment| !attachment.is_removed())
-            .collect();
-        if !kept.is_empty() {
-            let removed_by = remover(actor)?;
-            for kept in kept {
-                let mut attachment = kept.clone();
-                attachment.remove(removed_by);
-                changes.actions.push(removal_action(
-                    actor,
-                    &contract,
-                    &attachments,
-                    kept,
-                    &attachment,
-                ));
-                removed.push(attachment);
-            }
-        }
-        changes.removed_attachments = removed.clone();
         self.repositories
             .unit_of_work
             .commit(changes)
             .await
             .map_err(linked_refusal)?;
-        for attachment in &removed {
-            delete_objects(&*self.file_storage, attachment).await;
-        }
 
-        let attachments = attachments
-            .into_iter()
-            .map(|attachment| {
-                removed
-                    .iter()
-                    .find(|removed| removed.id() == attachment.id())
-                    .cloned()
-                    .unwrap_or(attachment)
-            })
-            .collect();
         let data = ContractView::plain(
             contract,
             current.figures,

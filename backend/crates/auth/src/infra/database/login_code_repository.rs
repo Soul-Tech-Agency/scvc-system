@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
@@ -13,6 +15,27 @@ use crate::application::repositories::traits::login_code_repository::{
 use crate::enterprise::entities::login_code::{
     FAILED_TRY_LIMIT, LimitScope, LoginCode, LoginCodeRecord, MAX_ATTEMPTS, SendLimit,
 };
+
+static SIGN_UPS_BY_EMAIL_LOGGED: AtomicI64 = AtomicI64::new(0);
+static SIGN_UPS_BY_WHATSAPP_LOGGED: AtomicI64 = AtomicI64::new(0);
+static CONTACT_CHANGES_LOGGED: AtomicI64 = AtomicI64::new(0);
+
+/// The last hour in which a sum of the whole system was logged as reached; `None` for a limit
+/// of one destination or user, which is never logged.
+fn logged_hour(scope: LimitScope, channel: Channel) -> Option<&'static AtomicI64> {
+    match (scope, channel) {
+        (LimitScope::Destination | LimitScope::User, _) => None,
+        (LimitScope::SignUps, Channel::Email) => Some(&SIGN_UPS_BY_EMAIL_LOGGED),
+        (LimitScope::SignUps, Channel::WhatsApp) => Some(&SIGN_UPS_BY_WHATSAPP_LOGGED),
+        (LimitScope::ContactChanges, _) => Some(&CONTACT_CHANGES_LOGGED),
+    }
+}
+
+/// Whether nothing was logged yet in the hour of `now`; `logged` keeps the last hour that was.
+fn first_in_the_hour(logged: &AtomicI64, now: DateTime<Utc>) -> bool {
+    let hour = now.timestamp() / 3600;
+    logged.swap(hour, Ordering::Relaxed) != hour
+}
 
 #[derive(sqlx::FromRow)]
 struct LoginCodeRow {
@@ -96,8 +119,31 @@ async fn count_sent(
             .await?
         }
         LimitScope::User => sent_to_user(conn, code.user_id(), since).await?,
+        LimitScope::SignUps if code.purpose() != LoginCodePurpose::SignUp => 0,
+        LimitScope::ContactChanges if code.purpose() != LoginCodePurpose::ContactChange => 0,
+        LimitScope::SignUps => {
+            sent_in_the_system(conn, code.purpose(), Some(code.channel()), since).await?
+        }
+        LimitScope::ContactChanges => sent_in_the_system(conn, code.purpose(), None, since).await?,
     };
     Ok(count)
+}
+
+async fn sent_in_the_system(
+    conn: &mut PgConnection,
+    purpose: LoginCodePurpose,
+    channel: Option<Channel>,
+    since: DateTime<Utc>,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM auth.login_codes
+         WHERE purpose = $1 AND ($2::text IS NULL OR channel = $2) AND created_at > $3",
+    )
+    .bind(purpose.as_str())
+    .bind(channel.map(|channel| channel.as_str()))
+    .bind(since)
+    .fetch_one(conn)
+    .await?)
 }
 
 async fn sent_to_user(
@@ -204,10 +250,31 @@ impl LoginCodeRepository for PgLoginCodeRepository {
             tx.commit().await?;
             return Ok(Issue::Limited);
         }
+        let sum = match code.purpose() {
+            LoginCodePurpose::SignUp => Some("auth.login_codes.sign_ups"),
+            LoginCodePurpose::ContactChange => Some("auth.login_codes.contact_changes"),
+            LoginCodePurpose::Login | LoginCodePurpose::CompanyPurge => None,
+        };
+        if let Some(sum) = sum {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(sum)
+                .execute(&mut *tx)
+                .await?;
+        }
         for limit in limits {
             let sent =
                 count_sent(&mut tx, code, limit.scope, code.created_at() - limit.window).await?;
             if sent >= limit.max {
+                if let Some(logged) = logged_hour(limit.scope, code.channel())
+                    && first_in_the_hour(logged, Utc::now())
+                {
+                    tracing::error!(
+                        purpose = code.purpose().as_str(),
+                        channel = code.channel().as_str(),
+                        max = limit.max,
+                        "the codes reached the limit of the whole system"
+                    );
+                }
                 tx.commit().await?;
                 return Ok(Issue::Limited);
             }
@@ -505,6 +572,177 @@ mod tests {
 
         assert_eq!(issue(&repository, &full).await, Issue::Limited);
         assert_eq!(issue(&repository, &room).await, Issue::Issued);
+    }
+
+    async fn insert_codes(pool: &PgPool, purpose: LoginCodePurpose, count: i32, minutes_ago: i32) {
+        sqlx::query(
+            "INSERT INTO auth.login_codes
+               (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at)
+             SELECT gen_random_uuid(), gen_random_uuid(), $1, 'email',
+                    gen_random_uuid()::text || '@example.com', 'h',
+                    now() - make_interval(mins => $3 - 10), now() - make_interval(mins => $3)
+             FROM generate_series(1, $2)",
+        )
+        .bind(purpose.as_str())
+        .bind(count)
+        .bind(minutes_ago)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn sign_up_code(destination: &str) -> LoginCode {
+        code_for(Uuid::now_v7(), LoginCodePurpose::SignUp, destination)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_101st_sign_up_code_in_an_hour_is_limited_and_a_login_code_is_not(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        insert_codes(&pool, LoginCodePurpose::SignUp, 99, 30).await;
+        insert_codes(&pool, LoginCodePurpose::SignUp, 5, 61).await;
+        insert_codes(&pool, LoginCodePurpose::Login, 100, 30).await;
+
+        let last = issue(&repository, &sign_up_code("bia@example.com")).await;
+        let next = issue(&repository, &sign_up_code("caio@example.com")).await;
+        let login = code_for(Uuid::now_v7(), LoginCodePurpose::Login, "ana@example.com");
+
+        assert_eq!(last, Issue::Issued);
+        assert_eq!(next, Issue::Limited);
+        assert_eq!(issue(&repository, &login).await, Issue::Issued);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_301st_sign_up_code_in_a_day_is_limited(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        insert_codes(&pool, LoginCodePurpose::SignUp, 299, 120).await;
+        insert_codes(&pool, LoginCodePurpose::SignUp, 5, 24 * 60 + 1).await;
+
+        let last = issue(&repository, &sign_up_code("bia@example.com")).await;
+        let next = issue(&repository, &sign_up_code("caio@example.com")).await;
+
+        assert_eq!(last, Issue::Issued);
+        assert_eq!(next, Issue::Limited);
+    }
+
+    fn code_by_whatsapp(purpose: LoginCodePurpose, destination: &str) -> LoginCode {
+        LoginCode::new(
+            Uuid::now_v7(),
+            purpose,
+            None,
+            Channel::WhatsApp,
+            destination,
+            secret().hash(&Code::parse("123456").unwrap()),
+        )
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_sign_up_codes_by_email_at_their_limit_leave_the_ones_by_whatsapp_open(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        insert_codes(&pool, LoginCodePurpose::SignUp, 100, 30).await;
+
+        let by_email = issue(&repository, &sign_up_code("bia@example.com")).await;
+        let by_whatsapp = issue(
+            &repository,
+            &code_by_whatsapp(LoginCodePurpose::SignUp, "+5514988888888"),
+        )
+        .await;
+
+        assert_eq!(by_email, Issue::Limited);
+        assert_eq!(by_whatsapp, Issue::Issued);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_101st_contact_change_code_in_24_hours_is_limited_on_any_channel(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        insert_codes(&pool, LoginCodePurpose::ContactChange, 99, 23 * 60).await;
+        insert_codes(&pool, LoginCodePurpose::ContactChange, 5, 24 * 60 + 1).await;
+        insert_codes(&pool, LoginCodePurpose::SignUp, 99, 30).await;
+
+        let last = issue(
+            &repository,
+            &code_by_whatsapp(LoginCodePurpose::ContactChange, "+5514988888888"),
+        )
+        .await;
+        let next = code_for(
+            Uuid::now_v7(),
+            LoginCodePurpose::ContactChange,
+            "caio@example.com",
+        );
+
+        assert_eq!(last, Issue::Issued);
+        assert_eq!(issue(&repository, &next).await, Issue::Limited);
+        assert_eq!(
+            issue(&repository, &sign_up_code("bia@example.com")).await,
+            Issue::Issued
+        );
+    }
+
+    async fn issued_at_once(pool: &PgPool, purpose: LoginCodePurpose) -> usize {
+        let repository = Arc::new(PgLoginCodeRepository::new(pool.clone()));
+        let tasks: Vec<_> = (0..8)
+            .map(|number| {
+                let repository = repository.clone();
+                tokio::spawn(async move {
+                    let destination = format!("{}{number}@example.com", purpose.as_str());
+                    let code = code_for(Uuid::now_v7(), purpose, &destination);
+                    issue(&repository, &code).await
+                })
+            })
+            .collect();
+        let mut issued = 0;
+        for task in tasks {
+            if task.await.unwrap() == Issue::Issued {
+                issued += 1;
+            }
+        }
+        issued
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn simultaneous_codes_never_pass_the_limit_of_the_whole_system(pool: PgPool) {
+        migrate(&pool).await;
+        for purpose in [LoginCodePurpose::SignUp, LoginCodePurpose::ContactChange] {
+            insert_codes(&pool, purpose, 99, 30).await;
+
+            assert_eq!(issued_at_once(&pool, purpose).await, 1, "{purpose:?}");
+        }
+    }
+
+    #[test]
+    fn each_sum_of_the_whole_system_has_its_own_mark_in_the_log() {
+        let marks = [
+            logged_hour(LimitScope::SignUps, Channel::Email).unwrap(),
+            logged_hour(LimitScope::SignUps, Channel::WhatsApp).unwrap(),
+            logged_hour(LimitScope::ContactChanges, Channel::Email).unwrap(),
+        ];
+
+        for (index, mark) in marks.iter().enumerate() {
+            for other in &marks[index + 1..] {
+                assert!(!std::ptr::eq(*mark, *other));
+            }
+        }
+        assert!(std::ptr::eq(
+            marks[2],
+            logged_hour(LimitScope::ContactChanges, Channel::WhatsApp).unwrap()
+        ));
+        assert!(logged_hour(LimitScope::User, Channel::Email).is_none());
+    }
+
+    #[test]
+    fn a_reached_sum_is_logged_once_in_each_hour() {
+        let logged = AtomicI64::new(0);
+        let at = |time: &str| time.parse::<DateTime<Utc>>().unwrap();
+
+        assert!(first_in_the_hour(&logged, at("2026-12-31T10:05:00Z")));
+        assert!(!first_in_the_hour(&logged, at("2026-12-31T10:59:59Z")));
+        assert!(first_in_the_hour(&logged, at("2026-12-31T11:00:00Z")));
     }
 
     #[sqlx::test(migrations = false)]

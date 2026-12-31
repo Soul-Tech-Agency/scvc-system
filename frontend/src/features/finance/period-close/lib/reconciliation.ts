@@ -1,4 +1,5 @@
 import { CARD_BILL_TEXTS } from "../../lib/card-bill-texts";
+import { CREDIT_RETURN, CUSTOMER_CREDIT_TEXTS } from "../../lib/customer-credit-texts";
 import type { CanClose, Reconciliation, StatementLine, SystemRow } from "../api/types";
 import { RECONCILIATION_TEXTS } from "./texts";
 
@@ -137,6 +138,8 @@ export function originLine(row: SystemRow): string {
       return CARD_BILL_TEXTS.payment;
     case "card_refund":
       return CARD_BILL_TEXTS.refund;
+    case CREDIT_RETURN:
+      return CUSTOMER_CREDIT_TEXTS.returned;
     default:
       return RECONCILIATION_TEXTS.manualOrigin(row.category_name);
   }
