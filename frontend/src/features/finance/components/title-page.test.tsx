@@ -184,6 +184,21 @@ describe("TitlePage", () => {
     expect(dialog).not.toHaveTextContent("volta a ficar em aberto");
   });
 
+  it.each([
+    ["cancele o pagamento e registre de novo", ["employee_payment:create", "partner:read", "category:read"]],
+    ["peça a quem pode cancelar o pagamento e registrar de novo", []],
+  ])("explains how to correct a payment to an employee: %s", async (how, permissions) => {
+    serveTitle(() => aTitle({ origin: "employee_payment", origin_id: "01960000-0000-7000-8000-0000000005a1" }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "employee_payment:delete", ...permissions),
+    });
+    expect(
+      await screen.findByText(
+        `Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, ${how}. O vencimento pode ser mudado enquanto não houver baixa.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("redirects a conta opened with the other route", async () => {
     resetNavigation();
     serveTitle(() => aTitle({ kind: "receivable" }));

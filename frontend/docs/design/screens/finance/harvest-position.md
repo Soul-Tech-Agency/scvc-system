@@ -142,9 +142,11 @@ A `Table` with a hidden caption "Cobertura das vendas de {produto}", then the st
 
 | Row | Content | API field |
 |---|---|---|
-| A entregar em contratos de venda | `Quantity` in sc | `to_deliver` |
+| A entregar em contratos de venda | `Quantity` in sc; under it, what is left of contracts by value | `to_deliver`; `to_deliver_by_value` |
 | Estoque da companhia na safra | `Quantity` in sc | `company_stock` |
-| A receber em contratos de compra | `Quantity` in sc | `to_receive` |
+| A receber em contratos de compra | `Quantity` in sc; under it, what is left of contracts by value | `to_receive`; `to_receive_by_value` |
+
+The two lines of contracts by value are in `contract-by-value.md`, 6.1.
 
 The status line is the only place where `uncovered` is read, and it shows a badge, the sentence, and the sum in `text-muted-foreground`:
 

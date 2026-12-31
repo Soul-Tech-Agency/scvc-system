@@ -271,7 +271,7 @@ describe("TransactionsPage", () => {
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver a conta",
-      "EditarVem de uma baixa: corrija a baixa na conta.",
+      "EditarVem de uma baixa: peça a quem pode corrigir a baixa.",
     ]);
     expect(within(menu).getByRole("menuitem", { name: /Editar/ })).toHaveAttribute("aria-disabled", "true");
   });

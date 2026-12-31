@@ -25,7 +25,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
-import { notify } from "@/lib/notify";
+import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,7 @@ import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import {
   NOT_REIMBURSED_ORIGINS,
+  hasReimbursement,
   installmentsForOther,
   peopleToReimburse,
   pendingReimbursementOf,
@@ -151,6 +152,8 @@ export const TITLE_PAGE_TEXTS = {
     "Esta conta soma as comissões do corretor neste contrato. Ela cresce a cada entrega do contrato e diminui se uma entrega for desfeita.",
   brokerageDate: "A data desta conta vem do contrato.",
   seeCommissions: "Ver as comissões",
+  brokerBillLeft:
+    "Pagamento estornado. A conta do corretor saiu, porque a carga foi desfeita e nada mais é devido.",
   howToPay: "Como pagar",
   noPaymentAccount: "ainda não tem conta para pagamento.",
   newPaymentAccount: "Cadastrar conta para pagamento",
@@ -259,11 +262,12 @@ function BrokerageNotice({ brokerageId }: { brokerageId: string | null }) {
 }
 
 function CreatedByNotice({ title }: { title: TitleDetail }) {
+  const canRedo = useCanAll("employee_payment:delete", "employee_payment:create", "partner:read", "category:read");
   return (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-1">
-        <p>{createdByNotice(title.origin)}</p>
+        <p>{createdByNotice(title.origin, canRedo)}</p>
         <OriginLink title={title} />
       </AlertDescription>
     </Alert>
@@ -1406,6 +1410,10 @@ function LoadingTitle({ kind }: { kind: TitleKind }) {
   );
 }
 
+function leavesWithItsPayment(title: TitleDetail): boolean {
+  return title.origin === BROKERAGE_ORIGIN && (title.has_settlements || hasReimbursement(title));
+}
+
 function TitleLoader({ id, kind, companyId }: { id: string; kind: TitleKind; companyId: string | undefined }) {
   const router = useRouter();
   const title = useTitle(id, { companyId });
@@ -1417,7 +1425,15 @@ function TitleLoader({ id, kind, companyId }: { id: string; kind: TitleKind; com
     if (mismatch && actual) router.replace(titleHref(id, actual));
   }, [mismatch, actual, id, router]);
 
-  if (title.isPending || mismatch) return <LoadingTitle kind={kind} />;
+  const brokerBillLeft = isNotFound(titleError) && title.data !== undefined && leavesWithItsPayment(title.data);
+
+  useEffect(() => {
+    if (!brokerBillLeft) return;
+    notify.success(TITLE_PAGE_TEXTS.brokerBillLeft, { duration: LONG_TOAST_DURATION });
+    router.replace(titleListPath(kind));
+  }, [brokerBillLeft, kind, router]);
+
+  if (title.isPending || mismatch || brokerBillLeft) return <LoadingTitle kind={kind} />;
   if (isForbidden(titleError)) return <ForbiddenState />;
   if (isNotFound(titleError)) {
     return <NotFoundState listName={TITLE_KIND_TEXTS[kind].listLower} listHref={titleListPath(kind)} />;

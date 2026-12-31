@@ -100,6 +100,12 @@ Contracts by value add 0 to every saca figure; what is left of contracts by valu
 
 Table: "Quantidade" shows the value "R$ 100.000,00" with "por valor" under it; "A entregar" shows "R$ 64.000,00"; "Fixado" shows the badge "Fixo". "Encerrado sem entregar" counts only contracts by quantity; a closed one by value adds "Encerrado sem entregar em contratos por valor: R$ 64.000,00".
 
+### 6.1 Harvest closing of a grain merchant (AC-8)
+
+"Fechar safra" (`harvest-closing-form.md`), in the coverage of each grain: under "A entregar em contratos de venda" and "A receber em contratos de compra", the line of section 5, "Mais R$ 64.000,00 em 1 contrato por valor", from `to_deliver_by_value` and `to_receive_by_value`; with any of the two, "Sem contar contratos por valor." after the coverage. A kept closing doesn't have these figures and shows none.
+
+**Waits for the server:** `GET /harvest-closings/preview` doesn't send the two fields yet (`GET /finance/reports/harvest-position` does). The lines appear as soon as it sends them, with no change on the screen.
+
 ## 7. Printing (slice 3)
 
 In the issue of a contract by value, when the template uses a quantity: `Alert` `warning` above "Emitir": "Este contrato é por valor. A quantidade de sacas vai sair como «—»." Issuing stays allowed; "Cancelar" has the initial focus.
@@ -110,7 +116,7 @@ Loading, empty, error, no permission, and 409 are those of each screen (`contrac
 
 ## Acceptance criteria
 
-AC-1, AC-3, AC-3a, AC-7, AC-7a, AC-11, AC-19 section 1 · AC-4, AC-5, AC-6, AC-17 sections 2, 3 · AC-3c section 4 · AC-8 sections 5, 6 · AC-10 sections 2, 3 · AC-12 section 2 · AC-16 section 7.
+AC-1, AC-3, AC-3a, AC-7, AC-7a, AC-11, AC-19 section 1 · AC-4, AC-5, AC-6, AC-17 sections 2, 3 · AC-3c section 4 · AC-8 sections 5, 6, 6.1 · AC-10 sections 2, 3 · AC-12 section 2 · AC-16 section 7.
 
 ## Gaps and choices
 

@@ -233,10 +233,10 @@ export function generatedTitleHint(origin: string): string {
   return `Vem de ${words.indefinite}: desfaça ${words.definite}.`;
 }
 
-export function createdByNotice(origin: string): string {
+export function createdByNotice(origin: string, canRedo = true): string {
   if (ORIGIN_UNDO[origin]) return ORIGIN_UNDO[origin].notice;
   if (origin === "employee_payment") {
-    return "Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, cancele o pagamento e registre de novo. O vencimento pode ser mudado enquanto não houver baixa.";
+    return `Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, ${canRedo ? "cancele o pagamento e registre de novo" : "peça a quem pode cancelar o pagamento e registrar de novo"}. O vencimento pode ser mudado enquanto não houver baixa.`;
   }
   const operation = isRefundOrigin(origin)
     ? "um reembolso entre companhias"

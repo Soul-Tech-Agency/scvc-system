@@ -84,6 +84,7 @@ export const TRANSACTION_EDIT_TEXTS = {
   transferConflict: "Esta transferência foi alterada por outra pessoa. Atualize e tente de novo.",
   conflictLoses: "Ao atualizar, o que você digitou é trocado pelo que está salvo.",
   fromSettlement: "Este lançamento é de uma baixa: estorne a baixa e registre outra.",
+  fromSettlementAsk: "Este lançamento é de uma baixa: peça a quem pode estornar a baixa e registrar outra.",
   seeTitle: "Ver a conta",
   back: "Voltar",
   notFoundTitle: "Lançamento não encontrado",
@@ -415,13 +416,14 @@ function EditForm({
 function FromSettlement({ transaction, back }: { transaction: VersionedTransaction; back: string | null }) {
   const router = useRouter();
   const canSeeTitles = useCan("title:read");
+  const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
   const direction = transaction.direction === "in" ? "in" : "out";
   return (
     <div className="flex flex-col items-start gap-4">
       <Alert variant="info" role="status">
         <Info aria-hidden="true" />
         <AlertDescription className="flex flex-col items-start gap-1">
-          <p>{TRANSACTION_EDIT_TEXTS.fromSettlement}</p>
+          <p>{canRedo ? TRANSACTION_EDIT_TEXTS.fromSettlement : TRANSACTION_EDIT_TEXTS.fromSettlementAsk}</p>
           {canSeeTitles && transaction.title_id ? (
             <Link href={titlePath(transaction.title_id, direction)} className="font-medium">
               {TRANSACTION_EDIT_TEXTS.seeTitle}

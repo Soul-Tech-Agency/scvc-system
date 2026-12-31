@@ -90,7 +90,7 @@ export const TRANSACTIONS_TEXTS = {
     "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   fromSettlement: "Vem de uma baixa: estorne a baixa na conta.",
   edit: "Editar",
-  editFromSettlement: "Vem de uma baixa: corrija a baixa na conta.",
+  editFromSettlement: "Vem de uma baixa: peça a quem pode corrigir a baixa.",
   payableSettlement: "Baixa de conta a pagar",
   receivableSettlement: "Baixa de conta a receber",
   customerCredit: " · ficou como crédito do cliente",
