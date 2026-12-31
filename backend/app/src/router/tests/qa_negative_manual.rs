@@ -353,7 +353,7 @@ async fn qa_ac10_undo_by_the_opposite_movement_or_by_reversing_the_adjustment(po
         .await;
     assert_eq!(world.soy(a, h).await, -2_000_000);
     let reason = format!(
-        "Desfaz o movimento {} de 29/09/2026.",
+        "Desfaz o movimento {} de 15/09/2026.",
         decrease["data"]["id"].as_str().unwrap()
     );
     let undo = world

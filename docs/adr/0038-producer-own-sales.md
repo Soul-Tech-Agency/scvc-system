@@ -9,7 +9,7 @@
 
 ## Context
 
-**The cases (user, 2026-12-01 17:40 and 18:20).** Two contracts were registered as company sale contracts and are not:
+**The cases (user, 2026-12-01 17:40 and 18:20).** Two contracts were registered as company sale contracts and are not (which ones, their buyers, quantities and prices are a decision kept by the owner):
 
 | | Contract A | Contract B |
 |---|---|---|

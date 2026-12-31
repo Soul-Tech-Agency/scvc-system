@@ -1645,8 +1645,8 @@ mod tests {
             .unwrap()
     }
 
-    /// The #82 case (0196000c): a manual increase of 71.226,04 kg on a
-    /// partner whose balance is now 34.467,56 kg.
+    /// The #82 case, with invented numbers: a manual increase of 48.315,62 kg on a
+    /// partner whose balance is now 21.902,96 kg.
     struct Increase {
         movements: Arc<FakeMovementRepository>,
         product: Product,
@@ -1664,7 +1664,7 @@ mod tests {
             MovementKind::Adjustment,
             partner,
             harvest,
-            71_226_040,
+            48_315_620,
             0,
             None,
         );
@@ -1672,7 +1672,7 @@ mod tests {
         let movements = Arc::new(
             FakeMovementRepository::default()
                 .with_movement(increase.clone())
-                .with_balance(key, 34_467_560, 0),
+                .with_balance(key, 21_902_960, 0),
         );
         Increase {
             movements,
@@ -1776,21 +1776,21 @@ mod tests {
                 assert_eq!(code, "negative_balance_unconfirmed");
                 assert_eq!(
                     (shortfall.current, shortfall.resulting),
-                    (34_467_560, -36_758_480)
+                    (21_902_960, -26_412_660)
                 );
                 assert_eq!(shortfall.owner_id, world.key.2);
                 assert_eq!(shortfall.harvest_id, world.key.3);
             }
             other => panic!("expected the unconfirmed balance, got {:?}", other.err()),
         }
-        assert_eq!(world.movements.balance(world.key), (34_467_560, 0));
+        assert_eq!(world.movements.balance(world.key), (21_902_960, 0));
         assert_eq!(world.movements.stored().len(), 1);
         assert!(world.movements.actions().is_empty());
         assert!(world.movements.events().is_empty());
     }
 
     #[tokio::test]
-    async fn ac6_the_confirmed_reversal_of_the_increase_takes_the_partner_to_minus_36_758_48_kg() {
+    async fn ac6_the_confirmed_reversal_of_the_increase_takes_the_partner_below_zero() {
         let world = partner_increase();
 
         let reversed = usecase(world.movements.clone(), vec![world.product.clone()])
@@ -1806,9 +1806,9 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(world.movements.balance(world.key), (-36_758_480, 0));
+        assert_eq!(world.movements.balance(world.key), (-26_412_660, 0));
         assert_eq!(reversed.negative_balances.len(), 1);
-        assert_eq!(reversed.negative_balances[0].quantity, -36_758_480);
+        assert_eq!(reversed.negative_balances[0].quantity, -26_412_660);
         let reversal = reversal_of(&world.movements, &world.increase);
         assert_eq!(
             reversal.reason(),
@@ -1859,7 +1859,7 @@ mod tests {
                 "{:?}",
                 result.err()
             );
-            assert_eq!(world.movements.balance(world.key), (34_467_560, 0));
+            assert_eq!(world.movements.balance(world.key), (21_902_960, 0));
         }
     }
 

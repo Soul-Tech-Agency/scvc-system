@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::actor::{Actor, Caller, CallerKind};
 use crate::error::{
     Detailed, DetailedStatus, DomainError, PathMessage, RepositoryError, StockShortfall,
-    UseCaseError,
+    UseCaseError, root_cause,
 };
 use crate::idempotency::RequestKey;
 
@@ -139,10 +139,10 @@ pub struct ErrorBalance {
     pub unit: String,
     /// The balance before the line, in the product's smallest unit; `null` without
     /// `stock_balance:read`.
-    #[schema(required = true, example = -131234940)]
+    #[schema(required = true, example = -97418530)]
     pub current: Option<i64>,
     /// `current` plus the line's quantity; `null` without `stock_balance:read`.
-    #[schema(required = true, example = -202460980)]
+    #[schema(required = true, example = -145734150)]
     pub resulting: Option<i64>,
 }
 
@@ -307,7 +307,7 @@ impl UseCaseError {
                 (StatusCode::CONFLICT, body("conflict", CONFLICT_MESSAGE))
             }
             UseCaseError::Repository(RepositoryError::Unexpected(source)) => {
-                tracing::error!(error = %source, "unexpected repository error");
+                tracing::error!(error = %root_cause(&*source), "unexpected repository error");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     body("internal", INTERNAL_MESSAGE),

@@ -58,14 +58,14 @@ paths:
                     open_payables_truncated: false
                     open_payables:
                       - title_id: "0c000000-0000-4000-8000-000000000010"
-                        description: "Compra de milho 23/09/2026"
+                        description: "Compra de milho 16/09/2026"
                         origin: purchase
                         category_name: "Compra de grão"
                         next_due_on: "2026-09-30"
                         amount: 15000000
                         settled_amount: 0
                         open_amount: 15000000
-                        purchase: { purchase_id: "0c000000-0000-4000-8000-000000000011", occurred_on: "2026-09-23", gross_value: 15248550, withheld: 248550, net_value: 15000000 }
+                        purchase: { purchase_id: "0c000000-0000-4000-8000-000000000011", occurred_on: "2026-09-16", gross_value: 15248550, withheld: 248550, net_value: 15000000 }
                   shareholder_owes:
                     total: 23405980
                     paid_bills:

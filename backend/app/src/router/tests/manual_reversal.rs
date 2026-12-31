@@ -6,8 +6,8 @@
 
 use super::*;
 
-const INCREASE: i64 = 71_226_040;
-const LEFT: i64 = 34_467_560;
+const INCREASE: i64 = 48_315_620;
+const LEFT: i64 = 21_902_960;
 
 impl NegativeStockWorld<'_> {
     async fn moved(&self, body: Value) -> String {
@@ -47,8 +47,8 @@ impl NegativeStockWorld<'_> {
             .unwrap()
     }
 
-    /// The #82 case (0196000c): an increase of 71.226,04 kg on a partner,
-    /// whose balance then drops to 34.467,56 kg.
+    /// The #82 case, with invented numbers: an increase of 48.315,62 kg on a partner,
+    /// whose balance then drops to 21.902,96 kg.
     async fn partner_increase(&self) -> (String, String) {
         let partner = self
             .producer("Magno Filho", "(14) 98888-7101", "529.982.247-25")
@@ -198,7 +198,7 @@ async fn mr_ac1_ac18_an_exit_reversed_after_a_later_purchase_comes_back_at_its_c
 }
 
 #[sqlx::test]
-async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_to_minus_36_758_48_kg_only_confirmed(
+async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_below_zero_only_confirmed(
     pool: PgPool,
 ) {
     let api = Running::start(pool).await;
@@ -228,11 +228,11 @@ async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_to_minus_36_758_48_k
         .await;
 
     assert_eq!(status, StatusCode::OK, "{out}");
-    assert_eq!(LEFT - INCREASE, -36_758_480);
-    assert_eq!(world.balance_of(Some(&partner)).await, -36_758_480);
+    assert_eq!(LEFT - INCREASE, -26_412_660);
+    assert_eq!(world.balance_of(Some(&partner)).await, -26_412_660);
     assert_eq!(
         out["negative_balances"],
-        json!([{ "product_id": world.soy, "owner_id": partner, "harvest_id": world.harvest, "quantity": -36_758_480 }]),
+        json!([{ "product_id": world.soy, "owner_id": partner, "harvest_id": world.harvest, "quantity": -26_412_660 }]),
         "{out}"
     );
     let audited: Value = api

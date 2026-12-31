@@ -39,10 +39,10 @@ describe("the position CSV (AC-29a)", () => {
   it("lists every block in order, the purchase split, the grain and the net in words", () => {
     const lines = positionCsv(aPosition()).slice(1).split("\r\n");
     expect(lines[1]).toBe("Posição do sócio;Magno Antônio Moreira Lemos;;11/12/2026;;");
-    expect(lines[2]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Compra de grão;30/09/2026;;150000,00");
-    expect(lines[3]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Bruto;23/09/2026;;152485,50");
-    expect(lines[4]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Retido;23/09/2026;;2485,50");
-    expect(lines[5]).toBe("A Cerealista deve ao sócio;Compra de milho 23/09/2026;Líquido;23/09/2026;;150000,00");
+    expect(lines[2]).toBe("A Cerealista deve ao sócio;Compra de milho 16/09/2026;Compra de grão;30/09/2026;;150000,00");
+    expect(lines[3]).toBe("A Cerealista deve ao sócio;Compra de milho 16/09/2026;Bruto;16/09/2026;;152485,50");
+    expect(lines[4]).toBe("A Cerealista deve ao sócio;Compra de milho 16/09/2026;Retido;16/09/2026;;2485,50");
+    expect(lines[5]).toBe("A Cerealista deve ao sócio;Compra de milho 16/09/2026;Líquido;16/09/2026;;150000,00");
     expect(lines[6]).toBe("Contas pagas pela Cerealista em nome do sócio;Energia fazenda;Copel;10/08/2026;;40000,00");
     expect(lines[7]).toContain("Grão devido;Milho safrinha 2026;Valor de referência (R$");
     expect(lines[7]).toMatch(/;3234,33;194059,80$/);

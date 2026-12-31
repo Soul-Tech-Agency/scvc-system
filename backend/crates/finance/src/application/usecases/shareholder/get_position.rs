@@ -261,7 +261,7 @@ mod tests {
         let purchase =
             crate::application::repositories::traits::shareholder_repository::PurchaseBreakdown {
                 purchase_id: Uuid::now_v7(),
-                occurred_on: crate::application::usecases::fixtures::date("2026-09-23"),
+                occurred_on: crate::application::usecases::fixtures::date("2026-09-16"),
                 gross_value: 15_248_550,
                 withheld: 248_550,
             };

@@ -14223,7 +14223,7 @@ export interface components {
              * Format: int64
              * @description The balance before the line, in the product's smallest unit; `null` without
              *     `stock_balance:read`.
-             * @example -131234940
+             * @example -97418530
              */
             current: number | null;
             /**
@@ -14251,7 +14251,7 @@ export interface components {
             /**
              * Format: int64
              * @description `current` plus the line's quantity; `null` without `stock_balance:read`.
-             * @example -202460980
+             * @example -145734150
              */
             resulting: number | null;
             unit: components["schemas"]["ErrorBalanceUnit"];
@@ -19233,7 +19233,7 @@ export interface components {
             /**
              * Format: int64
              * @description The balance before this line, after the earlier lines of the batch.
-             * @example -131234940
+             * @example -97418530
              */
             current: number;
             /** Format: uuid */
@@ -19248,7 +19248,7 @@ export interface components {
             product_id: string;
             /**
              * Format: int64
-             * @example -202460980
+             * @example -145734150
              */
             resulting: number;
             /** @example kilogram */
@@ -19319,7 +19319,7 @@ export interface components {
             product_id: string;
             /**
              * Format: int64
-             * @example 428773960
+             * @example 451684380
              */
             resulting: number;
             /** @example kilogram */
@@ -26512,7 +26512,7 @@ export interface components {
             amount: number;
             /** @example Compra de grão */
             category_name: string | null;
-            /** @example Compra de milho 23/09/2026 */
+            /** @example Compra de milho 16/09/2026 */
             description: string;
             /**
              * Format: int64

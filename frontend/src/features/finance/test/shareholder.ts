@@ -29,7 +29,7 @@ export function aSummary(overrides: Partial<ShareholderPositionSummary> = {}): S
 export function aPayable(overrides: Partial<ShareholderPayableLine> = {}): ShareholderPayableLine {
   return {
     title_id: "0c000000-0000-4000-8000-000000000010",
-    description: "Compra de milho 23/09/2026",
+    description: "Compra de milho 16/09/2026",
     origin: "purchase",
     category_name: "Compra de grão",
     next_due_on: "2026-09-30",
@@ -39,7 +39,7 @@ export function aPayable(overrides: Partial<ShareholderPayableLine> = {}): Share
     open_amount: 15000000,
     purchase: {
       purchase_id: "0c000000-0000-4000-8000-000000000011",
-      occurred_on: "2026-09-23",
+      occurred_on: "2026-09-16",
       gross_value: 15248550,
       withheld: 248550,
       net_value: 15000000,

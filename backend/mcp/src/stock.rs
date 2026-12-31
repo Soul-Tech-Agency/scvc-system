@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn quantities_show_in_the_products_unit_in_pt_br() {
         assert_eq!(quantity(-1_000_000, "kilogram"), "-1.000,00 kg");
-        assert_eq!(quantity(-72_226_040, "kilogram"), "-72.226,04 kg");
+        assert_eq!(quantity(-49_315_620, "kilogram"), "-49.315,62 kg");
         assert_eq!(quantity(1_005, "liter"), "1,01 L");
         assert_eq!(quantity(0, "kilogram"), "0,00 kg");
         assert_eq!(quantity(-1_234, "unit"), "-1.234 un");

@@ -365,7 +365,7 @@ mod reversal_tests {
                 Uuid::now_v7(),
                 owner_id,
                 Some(Uuid::now_v7()),
-                71_226_040,
+                48_315_620,
                 LineCost::Known(0),
             )],
         })

@@ -122,7 +122,7 @@ describe("Posição do sócio: permissions matrix (spec section 10)", () => {
     await screen.findByRole("heading", { level: 1, name: /Posição de Magno/ });
     expect(screen.queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Energia fazenda" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Compra de milho 23/09/2026" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Compra de milho 16/09/2026" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver todas em Contas a pagar" })).not.toBeInTheDocument();
     expect(screen.getByText("Energia fazenda")).toBeInTheDocument();
   });
@@ -239,7 +239,7 @@ describe("Posição do sócio: states and texts", () => {
     fail = true;
     await userEvent.click(screen.getByRole("button", { name: "Atualizar a posição" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Atualizar a posição" })).toBeEnabled());
-    expect(screen.getByText("Compra de milho 23/09/2026")).toBeInTheDocument();
+    expect(screen.getByText("Compra de milho 16/09/2026")).toBeInTheDocument();
     expect(screen.getByText(/Erro interno\.|Sem conexão|Não foi possível/)).toBeInTheDocument();
   });
 });
@@ -256,7 +256,7 @@ describe("Posição do sócio: refresh failure retry", () => {
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
     await waitFor(() => expect(screen.queryByText("Erro interno.")).not.toBeInTheDocument());
-    expect(screen.getByText("Compra de milho 23/09/2026")).toBeInTheDocument();
+    expect(screen.getByText("Compra de milho 16/09/2026")).toBeInTheDocument();
   });
 });
 

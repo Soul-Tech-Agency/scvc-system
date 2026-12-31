@@ -106,7 +106,7 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | A Cerealista deve ao sócio                                          R$ 150.000,00          |
 | +----------------------------------------------------------------------------------------+ |
 | | Conta                         Vencimento   Valor da conta   Já pago     Em aberto       | |
-| | Compra de milho 23/09/2026    30/09/2026   R$ 150.000,00    R$ 0,00     R$ 150.000,00  | |
+| | Compra de milho 16/09/2026    30/09/2026   R$ 150.000,00    R$ 0,00     R$ 150.000,00  | |
 | |   Bruto R$ 152.485,50 · Retido R$ 2.485,50 · Líquido R$ 150.000,00 (conta pelo líquido) | |
 | |----------------------------------------------------------------------------------------| |
 | | Total                                                                   R$ 150.000,00  | |
@@ -470,7 +470,7 @@ Words the screen avoids: "lançar", "cobrar", "acertar" and "encontro de contas"
 
 ## Acceptance criteria covered
 
-AC-25 (the grain lines in sacas as the system has them, with the reference value, and "Sem preço de referência" with "Saldo sem o valor do grão"), AC-25a (the price dialog: owner only, above zero, capped, no default; posts nothing), AC-26 (the two sides line by line, what never enters, the "Não cobrado" block), AC-26a (the mark on the conta, the lines, the unmark with a reason; the candidates are found in Contas a pagar), AC-27 (the net, in words, with the equation), AC-28 (the notice on screen and print, no posting action), AC-29 (gross, withheld and net of the 23/09/2026 purchase side by side), AC-29a (CSV and print to PDF), AC-22 (menu hidden, 403 → `ForbiddenState`, Q-6 permissions), AC-23 (a farm: not available), AC-9 (writes audited by the API; reads and exports write none), AC-21 has no screen. AC-30 ("Não cobrar") is #127 S3; only its display (`not_charged`) is here.
+AC-25 (the grain lines in sacas as the system has them, with the reference value, and "Sem preço de referência" with "Saldo sem o valor do grão"), AC-25a (the price dialog: owner only, above zero, capped, no default; posts nothing), AC-26 (the two sides line by line, what never enters, the "Não cobrado" block), AC-26a (the mark on the conta, the lines, the unmark with a reason; the candidates are found in Contas a pagar), AC-27 (the net, in words, with the equation), AC-28 (the notice on screen and print, no posting action), AC-29 (gross, withheld and net of the 16/09/2026 purchase side by side), AC-29a (CSV and print to PDF), AC-22 (menu hidden, 403 → `ForbiddenState`, Q-6 permissions), AC-23 (a farm: not available), AC-9 (writes audited by the API; reads and exports write none), AC-21 has no screen. AC-30 ("Não cobrar") is #127 S3; only its display (`not_charged`) is here.
 
 ## Open points
 

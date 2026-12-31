@@ -202,7 +202,7 @@ Other transactions, transfers, settlements and card entries are locked by the cl
 ## Rollout and production data
 
 - The release adds tables and checks only; no existing row changes ([production data](../../../backend/docs/production-data.md)).
-- Before the first close of a month, these must be applied in production, or later only through an authorized reopen: the ADR 0038 reclassification of the partner sales and its settlement title; a sócio's history in the sócio current account (#128, P-2: his old bills, the grain bought from him included); the inventory fixes of [manual-movement-reversal](manual-movement-reversal.md) (the correction transfer of 71.226,04 kg **dated 29/09/2026** would be refused once 09/2026 is closed, from slice 2b on).
+- Before the first close of a month, these must be applied in production, or later only through an authorized reopen: the ADR 0038 reclassification of the partner sales and its settlement title; a sócio's history in the sócio current account (#128, P-2: his old bills, the grain bought from him included); the inventory fixes of [manual-movement-reversal](manual-movement-reversal.md) (a correction transfer **dated in a month** is refused once that month is closed, from slice 2b on; the transfer's weight and date are a decision kept by the owner).
 - The scale tickets 2148 to 2156 (2026-12-04 to 12-10) enter before 12/2026 is closed.
 - Each account's first month to close is the owner's choice (Q-8).
 

@@ -153,11 +153,11 @@ describe("Posição do sócio (detail)", () => {
     expect(net.querySelector(".text-destructive")).toBeNull();
 
     const payables = screen.getByRole("table", { name: "Contas a pagar em aberto ao sócio" });
-    expect(within(payables).getByRole("link", { name: "Compra de milho 23/09/2026" })).toHaveAttribute(
+    expect(within(payables).getByRole("link", { name: "Compra de milho 16/09/2026" })).toHaveAttribute(
       "href",
       "/financeiro/contas-a-pagar/0c000000-0000-4000-8000-000000000010",
     );
-    expect(plain(payables)).toContain("Compra de 23/09/2026");
+    expect(plain(payables)).toContain("Compra de 16/09/2026");
     expect(plain(payables)).toContain("BrutoR$ 152.485,50");
     expect(plain(payables)).toContain("RetidoR$ 2.485,50");
     expect(plain(payables)).toContain("LíquidoR$ 150.000,00");

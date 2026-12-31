@@ -103324,7 +103324,7 @@
             ],
             "format": "int64",
             "description": "The balance before the line, in the product's smallest unit; `null` without\n`stock_balance:read`.",
-            "example": -131234940
+            "example": -97418530
           },
           "harvest_id": {
             "type": [
@@ -103366,7 +103366,7 @@
             ],
             "format": "int64",
             "description": "`current` plus the line's quantity; `null` without `stock_balance:read`.",
-            "example": -202460980
+            "example": -145734150
           },
           "unit": {
             "$ref": "#/components/schemas/ErrorBalanceUnit"
@@ -117568,7 +117568,7 @@
             "type": "integer",
             "format": "int64",
             "description": "The balance before this line, after the earlier lines of the batch.",
-            "example": -131234940
+            "example": -97418530
           },
           "harvest_id": {
             "type": [
@@ -117601,7 +117601,7 @@
           "resulting": {
             "type": "integer",
             "format": "int64",
-            "example": -202460980
+            "example": -145734150
           },
           "unit": {
             "type": "string",
@@ -117800,7 +117800,7 @@
           "resulting": {
             "type": "integer",
             "format": "int64",
-            "example": 428773960
+            "example": 451684380
           },
           "unit": {
             "type": "string",
@@ -138390,7 +138390,7 @@
           },
           "description": {
             "type": "string",
-            "example": "Compra de milho 23/09/2026"
+            "example": "Compra de milho 16/09/2026"
           },
           "encontro_amount": {
             "type": "integer",

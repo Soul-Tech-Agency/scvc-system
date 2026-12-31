@@ -87,7 +87,7 @@ async fn purchase(pool: &PgPool, kit: &Shareholders) -> Uuid {
     sqlx::query(
         "INSERT INTO finance.purchases
            (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
-         VALUES ($1, $2, $3, $4, 152485500, '2026-09-23', 'priced', now())",
+         VALUES ($1, $2, $3, $4, 152485500, '2026-09-16', 'priced', now())",
     )
     .bind(id)
     .bind(kit.kit.company_id)
@@ -231,7 +231,7 @@ async fn the_position_reads_the_lines_the_totals_and_the_purchase_breakdown(pool
         (15_000_000, 0, 15_000_000)
     );
     let breakdown = payable.purchase.as_ref().unwrap();
-    assert_eq!(breakdown.occurred_on, date("2026-09-23"));
+    assert_eq!(breakdown.occurred_on, date("2026-09-16"));
     assert_eq!(
         (breakdown.gross_value, breakdown.withheld),
         (15_248_550, 248_550)

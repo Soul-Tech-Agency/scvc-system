@@ -2,12 +2,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use shared_kernel::RepositoryError;
 use shared_kernel::events::{
     CompanyPurgeRequested, ContactChangeRequested, Event, EventEnvelope, EventSubscriber,
     LoginCodeRequested, UserRegistered,
 };
 use shared_kernel::outbox;
+use shared_kernel::{RepositoryError, root_cause};
 use sqlx::postgres::PgListener;
 use sqlx::{PgConnection, PgPool};
 use tokio_util::sync::CancellationToken;
@@ -137,7 +137,7 @@ impl Dispatcher {
         match connected {
             Ok(listener) => Some(listener),
             Err(error) => {
-                tracing::warn!(error = %error, "could not listen to the outbox channel; polling only");
+                tracing::warn!(error = %root_cause(&error), "could not listen to the outbox channel; polling only");
                 None
             }
         }
@@ -158,7 +158,7 @@ impl Dispatcher {
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(error = %error, "lost the outbox channel");
+                    tracing::warn!(error = %root_cause(&error), "lost the outbox channel");
                     return false;
                 }
             }

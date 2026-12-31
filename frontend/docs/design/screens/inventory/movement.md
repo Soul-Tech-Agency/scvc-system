@@ -201,7 +201,7 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 +--------------------------------------------------------------+
 | O saldo do produtor vai ficar negativo                       |
 | O saldo de Magno Filho em Soja na safra Soja 2025/26 vai     |
-| ficar em −612,64 sc (−36.758,48 kg). Estornar assim?         |
+| ficar em −440,21 sc (−26.412,66 kg). Estornar assim?         |
 | Depois, transfira grão para ele.                             |
 |                                                              |
 |                         [ Voltar ] [ Estornar assim ]        |

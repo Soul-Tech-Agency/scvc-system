@@ -76,7 +76,7 @@ The "pago pela Cerealista" bills of W-10 are **not** among them: they exist only
 | D-31 | Residues (quirera) may or may not be charged, case by case: nothing charges them automatically. | 2026-12-15 |
 | D-32 | Q-4 (não cobrar), [ADR 0048](../../adr/0048-encontro-de-contas.md): on a partner's data-deletion request (LGPD), the reasons of his "Não cobrado" (and "Perdoado pelo credor") and their reversal reasons become "Removido a pedido do titular", as decided for the encontro de contas (#126 Q-3 (encontro)); amounts, dates and who did it are kept (legal retention). Rejected: keep the reasons as the titles' descriptions are kept. | 2026-12-15 night |
 | D-33 | K-14 (não cobrar): on a partner's purge, the reason of a grain or quirera "Deixar de cobrar" (AC-24 to AC-26) also becomes "Removido a pedido do titular"; built in `inventory` by #127 ([inventory-reality](inventory-reality.md), ADR 0046), never through `finance`'s bypass. | 2026-12-15 night |
-| D-21 | A sócio's current account also receives his grain debt (priced per saca, less the opening quantity the user gives, #127 Q-23) and his corn residue (quirera). | 2026-12-14 night, 2 |
+| D-21 | A sócio's current account also receives his grain debt (priced per saca, less the opening quantity the user gives, #127 Q-23; the price is a decision kept by the owner) and his corn residue (quirera). | 2026-12-14 night, 2 |
 
 ## User stories
 
@@ -331,7 +331,7 @@ Answered 2026-12-15 (night): K-14 (não cobrar), sim (D-33; feito no estoque pel
 | K-3 | #131 Q-1, Q-6 | open in the #131 spec | **resolved** by Z-2 (owner of both); the #131 PO records it |
 | K-4 | #127 AC-12 and ADR 0042 D2.4 | reason 1 to 500 characters (#127), 1 to 200 (ADR) | the user: 10 to 200 (Z-3). The #127 PO aligns AC-12; the Architect raises the minimum from 1 to 10 in the CHECKs and the validation (a narrowing only of the new columns, which hold no rows yet) |
 | K-5 | ADR 0042 status | proposed; M1 not built (#121 R2/B3 also needs M1's schema) | N1 builds M1's schema without M1a: the Maestro sequences `finance`, the Architect confirms the split |
-| K-6 | #126 Q-17 and #128 P-2 vs the first night's "encontro de contas" wording | a sócio's encontro only in his current account; the 2026-09-23 purchase goes there | **resolved** by D-18 (night, 2): both go into S1's current account, with no encontro. The #128 PO records it; the quirera's price per saca in that account is open for #128 |
+| K-6 | #126 Q-17 and #128 P-2 vs the first night's "encontro de contas" wording | a sócio's encontro only in his current account; the corn bought from him goes there | **resolved** by D-18 (night, 2): both go into S1's current account, with no encontro. The #128 PO records it; the quirera's price per saca in that account is open for #128 |
 | K-10 | #123 (`shareholder-withdrawals-fee-free.md`): a per-company switch, off by default | the sócio fee-free rule applies only when the switch is on | D-20: sócios never pay storage, cleaning or drying, whatever the switch says. The #123 PO aligns it (keep the switch on everywhere, or remove it) |
 | K-7 | #127 Q-6 (a) (D-4) vs D-17 | a grain waiver needs the company's own stock | **resolved** by D-27: quirera enters own stock first (#127 S5); the #127 PO orders S5 before the quirera part of its S3 |
 | K-8 | ADR 0042 D8.6 `find_negative_grain_balances` | `Grain` products only | quirera is a residue product: "Dívidas de grão" must include it (AC-27), and the sócio's position too if a sócio's quirera is to show there: the Architect |

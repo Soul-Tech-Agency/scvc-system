@@ -28,7 +28,7 @@ paths:
                       code: negative_balance_unconfirmed
                       message: "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
                       field: lines.0.quantity
-                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -131234940, resulting: -202460980 }
+                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -97418530, resulting: -145734150 }
                 company_stock:
                   value:
                     error:
@@ -62,15 +62,15 @@ paths:
                 - kind: adjustment
                   direction: decrease
                   reason: "Desfaz o movimento 5e000000-0000-4000-8000-000000000005 de 19/11/2026"
-                  occurred_at: "2026-09-29T12:00:00Z"
-                  lines: [ { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 4d000000-0000-4000-8000-000000000004, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: 71226040 } ]
+                  occurred_at: "2026-09-15T12:00:00Z"
+                  lines: [ { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 4d000000-0000-4000-8000-000000000004, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: 48315620 } ]
                 - kind: transfer
                   transfer_purpose: correction
-                  occurred_at: "2026-09-29T12:00:00Z"
+                  occurred_at: "2026-09-15T12:00:00Z"
                   confirm_negative_balance: true
                   lines:
-                    - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: 71226040 }
-                    - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 4d000000-0000-4000-8000-000000000004, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: 71226040 }
+                    - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: 48315620 }
+                    - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 4d000000-0000-4000-8000-000000000004, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: 48315620 }
       responses:
         "201":
           description: Every movement registered, in item order.
@@ -107,10 +107,10 @@ paths:
                 data:
                   balance_checked: true
                   balances:
-                    - { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 4d000000-0000-4000-8000-000000000004, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: 500000000, resulting: 428773960, below_zero: false }
-                    - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -131234940, resulting: -202460980, below_zero: true }
+                    - { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 4d000000-0000-4000-8000-000000000004, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: 500000000, resulting: 451684380, below_zero: false }
+                    - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -97418530, resulting: -145734150, below_zero: true }
                   negative_balances:
-                    - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -131234940, resulting: -202460980, confirmation_required: true }
+                    - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -97418530, resulting: -145734150, confirmation_required: true }
         "403": { description: "forbidden (no movement:create, read-only assistant connection, or integration key)" }
         "409": { description: "`contention` (lock not obtained within lock_timeout, deadlock, serialization failure, or the 10 s deadline); nothing written" }
         "404": { description: not_found, with error.index }

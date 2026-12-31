@@ -66,7 +66,7 @@ pub struct ShareholderPositionListBody {
 #[schema(as = TitleLine)]
 pub struct TitleLineData {
     title_id: Uuid,
-    #[schema(example = "Compra de milho 23/09/2026")]
+    #[schema(example = "Compra de milho 16/09/2026")]
     description: String,
     #[schema(example = "manual")]
     origin: String,
