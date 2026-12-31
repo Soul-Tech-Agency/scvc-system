@@ -212,6 +212,7 @@ mod tests {
             gross_amount: None,
             deduction: None,
             lines: Vec::new(),
+            shares_advance: false,
         })
         .unwrap()
     }

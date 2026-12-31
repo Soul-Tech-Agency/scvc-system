@@ -616,3 +616,6 @@ async fn a_guide_from_before_the_rule_changes_only_by_its_next_reversal(pool: Pg
         [(guide, 1, [2 * FUNRURAL, FUNRURAL, FUNRURAL, 0], "open")]
     );
 }
+
+#[path = "second_guide_tests.rs"]
+mod second_guide;

@@ -162,7 +162,7 @@ async fn a_reversed_title_leaves_its_origin_free_for_one_active_title() {
         .unwrap_err();
 
     assert!(
-        matches!(&error, RepositoryError::Conflict(name) if name == "finance.titles_origin_active_key"),
+        matches!(&error, RepositoryError::Conflict(name) if name == "finance.titles_origin_live_key"),
         "{error:?}"
     );
 }

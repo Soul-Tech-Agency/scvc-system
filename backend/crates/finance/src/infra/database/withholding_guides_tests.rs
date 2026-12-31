@@ -183,13 +183,10 @@ impl Case {
         let paid = self.purchase("2026-09-05").await;
         self.settle_month("2026-09-01", FUNRURAL).await;
         let open = self.purchase("2026-09-06").await;
-        sqlx::raw_sql(
-            "DROP INDEX finance.titles_origin_active_key;
-             UPDATE finance.installments SET amount = settled WHERE settled > 0",
-        )
-        .execute(self.pool())
-        .await
-        .unwrap();
+        sqlx::raw_sql("UPDATE finance.installments SET amount = settled WHERE settled > 0")
+            .execute(self.pool())
+            .await
+            .unwrap();
         let first = self.month("2026-09-01").await.unwrap();
         let second = self.guide_after(&first, 1, 2 * FUNRURAL).await;
         self.reverse_guide(&second, FUNRURAL, None).await;
@@ -265,13 +262,10 @@ async fn each_guide_of_a_month_reads_only_what_is_on_it(pool: PgPool) {
     let first = case.month("2026-09-01").await.unwrap();
     let open = case.purchase("2026-09-07").await;
     let october = case.purchase("2026-10-05").await;
-    sqlx::raw_sql(
-        "DROP INDEX finance.titles_origin_active_key;
-         UPDATE finance.installments SET amount = settled WHERE settled > 0",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::raw_sql("UPDATE finance.installments SET amount = settled WHERE settled > 0")
+        .execute(&pool)
+        .await
+        .unwrap();
     let second = case.guide_after(&first, 1, FUNRURAL).await;
     case.reverse_guide(&second, FUNRURAL, None).await;
     let third = case.guide_after(&first, 2, 2 * FUNRURAL).await;

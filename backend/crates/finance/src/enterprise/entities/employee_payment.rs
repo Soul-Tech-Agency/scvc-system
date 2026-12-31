@@ -76,6 +76,8 @@ pub struct EmployeePayment {
     deduction: Option<Deduction>,
     /// What the accountant adds to and takes off an automatic salary (FOL F3).
     lines: Vec<SalaryLine>,
+    /// A salary of another month took part of this advance, or of one that comes off this salary.
+    shares_advance: bool,
 }
 
 pub struct EmployeePaymentDraft<'a> {
@@ -110,6 +112,7 @@ pub struct EmployeePaymentRecord {
     pub gross_amount: Option<i64>,
     pub deduction: Option<Deduction>,
     pub lines: Vec<SalaryLine>,
+    pub shares_advance: bool,
 }
 
 fn check(
@@ -150,6 +153,7 @@ impl EmployeePayment {
             gross_amount: None,
             deduction: None,
             lines: Vec::new(),
+            shares_advance: false,
         })
     }
 
@@ -174,6 +178,7 @@ impl EmployeePayment {
             gross_amount: record.gross_amount,
             deduction: record.deduction,
             lines: record.lines,
+            shares_advance: record.shares_advance,
         })
     }
 
@@ -221,6 +226,32 @@ impl EmployeePayment {
     /// The canceled advance gives back what it took off the salary.
     pub fn undo_deduction(&mut self) {
         self.deduction = None;
+    }
+
+    /// It can't change: this version doesn't count an advance over several months.
+    pub fn shares_advance(&self) -> bool {
+        self.shares_advance
+    }
+
+    #[cfg(test)]
+    pub fn sharing_advance(mut self) -> Self {
+        self.shares_advance = true;
+        self
+    }
+
+    fn refuse_shared_advance(&self) -> Result<(), DomainError> {
+        if !self.shares_advance {
+            return Ok(());
+        }
+        Err(DomainError::Rule {
+            code: "title_has_settlements",
+            message: if self.kind == EmployeePaymentKind::Advance {
+                "Parte deste vale já foi descontada no salário de outro mês, e ele não pode ser mudado agora."
+            } else {
+                "Este salário desconta parte de um vale de outro mês e não pode ser mudado agora."
+            }
+            .to_string(),
+        })
     }
 
     pub fn is_scheduled_salary(&self) -> bool {
@@ -288,6 +319,7 @@ impl EmployeePayment {
                 message: "Este pagamento já foi cancelado.".to_string(),
             });
         }
+        self.refuse_shared_advance()?;
         self.status = EmployeePaymentStatus::Canceled;
         Ok(())
     }
@@ -348,6 +380,7 @@ impl EmployeePayment {
                 message: "Só o valor de um salário lançado automaticamente pode mudar.".to_string(),
             });
         }
+        self.refuse_shared_advance()?;
         check(self.kind, self.days, gross)?;
         let (lines, mut left) = self.with_lines(gross)?;
         for advance in advances {
@@ -604,6 +637,7 @@ mod tests {
             gross_amount: saved.gross_amount,
             deduction: saved.deduction,
             lines: saved.lines.clone(),
+            shares_advance: false,
         })
         .unwrap();
 

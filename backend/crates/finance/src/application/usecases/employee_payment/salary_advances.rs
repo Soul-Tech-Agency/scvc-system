@@ -21,14 +21,15 @@ fn advances(month: &[EmployeePayment]) -> impl Iterator<Item = &EmployeePayment>
         .filter(|payment| payment.kind() == EmployeePaymentKind::Advance)
 }
 
-/// The month's advances taken off no registered salary of it, in the order they were recorded.
+/// The month's advances taken off no registered salary, in the order they were recorded.
 pub fn undeducted(month: &[EmployeePayment]) -> Vec<EmployeePayment> {
     in_order(advances(month).filter(|advance| {
-        advance.deduction().is_none_or(|deduction| {
-            !month
-                .iter()
-                .any(|payment| payment.id() == deduction.salary_id)
-        })
+        !advance.shares_advance()
+            && advance.deduction().is_none_or(|deduction| {
+                !month
+                    .iter()
+                    .any(|payment| payment.id() == deduction.salary_id)
+            })
     }))
 }
 

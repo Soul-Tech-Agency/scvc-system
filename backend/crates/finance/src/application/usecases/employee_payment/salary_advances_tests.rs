@@ -8,9 +8,10 @@ use super::deduct_advances::{DeductAdvancesRequest, DeductAdvancesUseCase};
 use super::get::{GetEmployeePaymentRequest, GetEmployeePaymentUseCase};
 use super::register::{RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase};
 use super::scheduled_salary::{
-    CancelScheduledSalaryRequest, CancelScheduledSalaryUseCase, ChangeScheduledSalaryAmountOutcome,
-    ChangeScheduledSalaryAmountRequest, ChangeScheduledSalaryAmountUseCase,
-    RegisterScheduledSalaryOutcome, RegisterScheduledSalaryRequest, RegisterScheduledSalaryUseCase,
+    CancelScheduledSalaryOutcome, CancelScheduledSalaryRequest, CancelScheduledSalaryUseCase,
+    ChangeScheduledSalaryAmountOutcome, ChangeScheduledSalaryAmountRequest,
+    ChangeScheduledSalaryAmountUseCase, RegisterScheduledSalaryOutcome,
+    RegisterScheduledSalaryRequest, RegisterScheduledSalaryUseCase,
 };
 use super::tests::recorded;
 use crate::application::usecases::fixtures::{Kit, date, inbox};
@@ -167,6 +168,7 @@ async fn launched_before_the_rule(kit: &Kit, employee: Uuid) -> (Uuid, Uuid) {
             gross_amount: None,
             deduction: None,
             lines: Vec::new(),
+            shares_advance: false,
         },
     )
     .unwrap();
@@ -496,4 +498,103 @@ async fn a_manual_salary_that_pays_what_the_automatic_one_pays_needs_no_confirma
     launch(&kit, jose).await;
 
     recorded(&kit, jose, "salary", "2026-11", 300_000).await;
+}
+
+fn share(kit: &Kit, id: Uuid) {
+    kit.store.seed(|state| {
+        for payment in &mut state.employee_payments {
+            if payment.id() == id {
+                *payment = payment.clone().sharing_advance();
+            }
+        }
+    });
+}
+
+async fn refusal_to_cancel(kit: &Kit, id: Uuid) -> String {
+    match CancelEmployeePaymentUseCase::new(kit.repositories.clone())
+        .handle(
+            &kit.member(&["employee_payment:delete"]),
+            CancelEmployeePaymentRequest { id },
+        )
+        .await
+    {
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "title_has_settlements",
+            message,
+        })) => message,
+        other => panic!("expected title_has_settlements, got {:?}", other.err()),
+    }
+}
+
+#[tokio::test]
+async fn a_salary_with_part_of_an_advance_of_another_month_never_changes() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let (launch_id, id) = launch(&kit, jose).await;
+    let own = recorded(&kit, jose, "advance", MONTH, 50_000).await.id();
+    share(&kit, id);
+    let before = salary(&kit, id);
+
+    assert_eq!(
+        raise(&kit, launch_id, 320_000).await,
+        ChangeScheduledSalaryAmountOutcome::Refused {
+            code: "title_has_settlements".to_string()
+        }
+    );
+    let withdrawn = CancelScheduledSalaryUseCase::new(kit.repositories.clone())
+        .handle(
+            &kit.system(),
+            CancelScheduledSalaryRequest {
+                launch_id,
+                inbox: inbox("finance.EmployeeSalaryLaunchCancelRequested"),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        withdrawn,
+        CancelScheduledSalaryOutcome::Refused {
+            code: "title_has_settlements".to_string()
+        }
+    );
+    for canceled in [id, own] {
+        assert_eq!(
+            refusal_to_cancel(&kit, canceled).await,
+            "Este salário desconta parte de um vale de outro mês e não pode ser mudado agora."
+        );
+    }
+    let later = recorded(&kit, jose, "advance", MONTH, 10_000).await.id();
+
+    assert_eq!(taken(&kit, later), None);
+    assert_eq!(salary(&kit, id), before);
+    assert_eq!(taken(&kit, own), Some(50_000));
+}
+
+#[tokio::test]
+async fn an_advance_with_a_part_in_another_month_is_not_taken_again_nor_canceled() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let advance = recorded(&kit, jose, "advance", MONTH, 50_000).await.id();
+    share(&kit, advance);
+
+    let (_, id) = launch(&kit, jose).await;
+
+    assert_eq!(salary(&kit, id), (300_000, 300_000, 300_000));
+    assert_eq!(taken(&kit, advance), None);
+    assert_eq!(
+        refusal_to_cancel(&kit, advance).await,
+        "Parte deste vale já foi descontada no salário de outro mês, e ele não pode ser mudado agora."
+    );
+    assert!(matches!(
+        deduct(
+            &kit,
+            &["employee_payment:create", "employee_payment:read"],
+            id
+        )
+        .await,
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "no_advance_to_deduct",
+            ..
+        }))
+    ));
 }

@@ -224,7 +224,7 @@ impl SetRepeatingLinesUseCase {
                 .cloned()
                 .chain(after.lines_of(month, salary.gross())?)
                 .collect();
-            if salary.lines() == lines {
+            if salary.lines() == lines || salary.shares_advance() {
                 continue;
             }
             let Some(title) = open_title(&self.repositories, salary).await? else {

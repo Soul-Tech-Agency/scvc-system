@@ -18,8 +18,9 @@ use crate::application::usecases::period_lock::{self, due_months};
 use crate::application::usecases::reversal::asked_by;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
-    GUIDE_REVERSAL_ACTIVE, LeftGuides, added, changed, choose_taxes, explain_left_out,
-    leave_by_reversal, left_out_path, month_changes, months_json, name_paths, named, payees,
+    GUIDE_REVERSAL_ACTIVE, LeftGuides, SECOND_GUIDE_ACTIVE, added, changed, choose_taxes,
+    explain_left_out, leave_by_reversal, left_out_path, month_changes, months_json, name_paths,
+    named, payees,
 };
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, product_name, system_category,
@@ -323,6 +324,7 @@ impl UpdatePurchaseUseCase {
                 &stored,
                 &mut purchase,
                 self.guide_reversal,
+                SECOND_GUIDE_ACTIVE,
             )
             .await?;
             left = leaving;

@@ -682,3 +682,83 @@ async fn an_advance_comes_off_the_salary_and_staff_still_reads_the_gross(pool: P
         .unwrap();
     assert_eq!(undeducted.get(&salary_id), Some(&50_000));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_part_of_an_advance_holds_both_salaries_and_leaves_with_the_payments(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let own = pg.launched("2026-11-01").await;
+    let advance = RegisterEmployeePaymentUseCase::new(pg.repositories.clone(), pg.ports.clone())
+        .handle(
+            &pg.clerk,
+            RegisterEmployeePaymentRequest {
+                retry: None,
+                employee_id: pg.employee,
+                kind: Some("advance".to_string()),
+                reference_month: Some("2026-11".to_string()),
+                amount: 300_000,
+                days: None,
+                category_id: pg.salaries,
+                notes: None,
+                due_on: Some(date("2026-11-20")),
+                paid_from: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    let next = pg.launched("2026-12-01").await;
+    let free = pg.launched("2027-01-01").await;
+    sqlx::query(
+        "INSERT INTO finance.salary_advance_parts (company_id, advance_id, salary_id, amount)
+         SELECT company_id, $2, id, 50001 FROM finance.employee_payments WHERE origin_id = $1",
+    )
+    .bind(next.launch_id)
+    .bind(advance.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for held in [&own, &next] {
+        let before = pg.amounts(held.launch_id).await;
+        assert_eq!(
+            pg.change(held.launch_id, 280_000).await.unwrap(),
+            ChangeScheduledSalaryAmountOutcome::Refused {
+                code: "title_has_settlements".to_string()
+            }
+        );
+        assert_eq!(pg.amounts(held.launch_id).await, before);
+    }
+    assert_eq!(
+        pg.change(free.launch_id, 280_000).await.unwrap(),
+        ChangeScheduledSalaryAmountOutcome::Changed
+    );
+    let payments = &pg.repositories.employee_payments;
+    let stored = payments.find(pg.company_id, advance.id()).await.unwrap();
+    assert!(stored.unwrap().shares_advance());
+
+    sqlx::query(
+        "UPDATE finance.employee_payments SET deducted_from = NULL, deducted_amount = NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let salary = payments
+        .find_scheduled_salary_payments(pg.company_id, &[own.launch_id])
+        .await
+        .unwrap()[0]
+        .id();
+    let offered = payments
+        .undeducted_advances(pg.company_id, &[salary])
+        .await
+        .unwrap();
+    assert!(offered.is_empty());
+
+    let down = include_str!("../../../migrations/20270315100000_add_salary_advance_parts.down.sql");
+    let refused = sqlx::raw_sql(down).execute(&pool).await.unwrap_err();
+    assert!(refused.to_string().contains("salaries of other months"));
+    sqlx::query("DELETE FROM finance.employee_payments")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(down).execute(&pool).await.unwrap();
+}

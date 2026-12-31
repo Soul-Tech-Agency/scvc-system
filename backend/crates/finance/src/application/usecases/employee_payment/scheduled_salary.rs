@@ -510,8 +510,9 @@ impl CancelScheduledSalaryUseCase {
             .titles
             .by_origins(company_id, &[TitleOrigin::EmployeePayment(payment.id())])
             .await?;
-        // A paid payable is never canceled by the system, nor a salary of a closed month.
-        let refusal = if titles.iter().any(Title::has_settlements) {
+        // A paid payable is never canceled by the system, nor a salary of a closed month, nor one
+        // that shares an advance with another month.
+        let refusal = if titles.iter().any(Title::has_settlements) || payment.shares_advance() {
             Some("title_has_settlements")
         } else if month_closed(&self.repositories, &payment).await? {
             Some(PERIOD_CLOSED)
@@ -699,7 +700,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                     .await;
             }
         };
-        if title.has_settlements() {
+        if title.has_settlements() || stored.shares_advance() {
             return self
                 .refused(
                     actor,

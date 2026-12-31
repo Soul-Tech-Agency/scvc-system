@@ -395,8 +395,9 @@ impl RegisterEmployeePaymentUseCase {
         Err(contention())
     }
 
-    /// FOL F1: the advance comes off the salary in its own commit. Before the launch, or with the
-    /// salary already paid in any part, it is only recorded.
+    /// FOL F1: the advance comes off the salary in its own commit. Before the launch, with the
+    /// salary already paid in any part, or with one that can't change
+    /// ([`EmployeePayment::shares_advance`]), it is only recorded.
     async fn deduct(
         &self,
         actor: &Actor,
@@ -415,7 +416,10 @@ impl RegisterEmployeePaymentUseCase {
             advance.reference_month(),
             &month,
         ));
-        for salary in month.iter().filter(|payment| payment.is_scheduled_salary()) {
+        for salary in month
+            .iter()
+            .filter(|payment| payment.is_scheduled_salary() && !payment.shares_advance())
+        {
             let Some(title) = open_title(&self.repositories, salary).await? else {
                 continue;
             };

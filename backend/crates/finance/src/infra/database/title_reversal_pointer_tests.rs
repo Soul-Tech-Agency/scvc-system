@@ -278,7 +278,7 @@ async fn a_reversal_and_its_reissue_commit_together_and_a_racing_reissue_conflic
         matches!(
             &error,
             RepositoryError::Conflict(name)
-                if name == "titles_origin_active_key" || name == "titles_origin_seq_key"
+                if name == "titles_origin_live_key" || name == "titles_origin_seq_key"
         ),
         "{error:?}"
     );
@@ -299,7 +299,7 @@ async fn a_second_active_title_of_an_origin_conflicts(pool: PgPool) {
     let error = repositories.unit_of_work.commit(changes).await.unwrap_err();
 
     assert!(
-        matches!(&error, RepositoryError::Conflict(name) if name == "titles_origin_active_key"),
+        matches!(&error, RepositoryError::Conflict(name) if name == "titles_origin_live_key"),
         "{error:?}"
     );
 }
