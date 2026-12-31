@@ -159,6 +159,32 @@ async fn a_canceled_advance_names_only_the_salary_already_paid() {
 }
 
 #[tokio::test]
+async fn a_canceled_advance_kept_by_two_paid_salaries_leaves_nothing_for_later() {
+    let case = Case::new().await;
+    pay(&case.kit, case.december.salary, 1).await;
+    pay(&case.kit, case.january.salary, 1).await;
+    assert_eq!(
+        of_salary(&case.kit, case.december.salary).await.left,
+        80_001
+    );
+
+    cancel(&case.kit, case.vale).await;
+
+    assert_eq!(of_salary(&case.kit, case.december.salary).await.left, 0);
+    assert_eq!(
+        of_salary(&case.kit, case.january.salary).await,
+        SalaryAdvances {
+            from_other_months: vec![OtherMonthAdvance {
+                advance_id: case.vale,
+                month: date("2026-12-01"),
+                amount: 80_001,
+            }],
+            left: 0,
+        }
+    );
+}
+
+#[tokio::test]
 async fn a_salary_whose_payment_was_reversed_says_what_it_could_take() {
     let kit = Kit::new();
     let jose = kit.employee("José");

@@ -88794,7 +88794,8 @@
         "type": "object",
         "required": [
           "deductions",
-          "waiting_amount"
+          "waiting_amount",
+          "no_deduction_reason"
         ],
         "properties": {
           "deductions": {
@@ -88803,6 +88804,17 @@
               "$ref": "#/components/schemas/AdvanceSplitPartData"
             },
             "description": "What each automatic salary launched already would take, by month; one with a payment, or of\na closed month, takes nothing"
+          },
+          "no_deduction_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoDeductionReasonData",
+                "description": "Why the salary of the advance's own month takes nothing; `null` when it takes a part.\n`salary_paid`: it has a payment; `month_closed`: its month, or the one it is due in, is\nclosed; `salary_not_launched`: the automatic one isn't there; `first_salary_not_launched`: the\nemployee has none yet, and what doesn't fit goes on when the first one is of this month;\n`salary_used_up`: other advances and discounts took all it could give"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "waiting_amount": {
             "type": "integer",
@@ -112572,6 +112584,16 @@
           }
         },
         "additionalProperties": false
+      },
+      "NoDeductionReasonData": {
+        "type": "string",
+        "enum": [
+          "salary_paid",
+          "month_closed",
+          "salary_not_launched",
+          "first_salary_not_launched",
+          "salary_used_up"
+        ]
       },
       "NoPayeeData": {
         "type": "object",

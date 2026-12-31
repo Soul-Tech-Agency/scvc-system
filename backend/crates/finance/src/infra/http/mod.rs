@@ -1612,6 +1612,7 @@ pub struct StatementsApiDoc;
         employee_payment::EmployeePaymentSummaryBody,
         employee_payment::AdvanceSplitPartData,
         employee_payment::AdvanceSplitData,
+        employee_payment::NoDeductionReasonData,
         employee_payment::AdvanceSplitBody,
         freight::FreightPaymentBody,
         freight::RegisterFreightBody,
