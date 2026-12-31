@@ -149,7 +149,7 @@ Entries defined by the tasks specs (backlog #35); the group serves both company 
 | Tarefas | Tarefas | `/tarefas` | `ListTodo` | `task:read` |
 | Tarefas | Observações | `/tarefas/observacoes` | `MessageSquareText` | `observation:read` |
 | Tarefas | Relatório do dia | `/tarefas/relatorio` | `ClipboardList` | `observation:read` |
-| Tarefas | Rotinas | `/tarefas/rotinas` (also current on `/tarefas/execucoes/{id}`) | `Repeat` | `routine:read` |
+| Tarefas | Rotinas | `/tarefas/rotinas` (also current on `/tarefas/execucoes` and on a run's page) | `Repeat` | `routine:read` |
 | Tarefas | Áreas e setores | `/tarefas/areas` | `MapPinned` | any of `sector:create`, `sector:update`, `sector:delete` |
 
 "Tarefas" and "Resumo do mês" (`/tarefas/resumo`) are joined by a `SectionNav` named "Páginas de tarefas"; "Rotinas" and "Execuções" (`/tarefas/execucoes`) by a `SectionNav` named "Páginas de rotinas". "Quem recebe o relatório" (`/tarefas/relatorio/destinatarios`, owner only) is reached from the report page, not from the sidebar. The page "Áreas e setores" opens for every member (reading needs no permission) but its entry shows only to who can change something. The icons may be aliases in the installed `lucide-react`.

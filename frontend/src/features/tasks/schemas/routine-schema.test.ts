@@ -50,11 +50,20 @@ describe("routineSchema", () => {
 
   it("names the item without text, and stops at 30 items", () => {
     const item = { item_id: null, text: "Ração" };
-    expect(errorsOf(valid({ items: [item, { item_id: null, text: "  " }] }))).toEqual({ "items.1.text": "Informe o item." });
+    const blank = { item_id: null, text: "  " };
+    expect(errorsOf(valid({ items: [item, blank, item] }))).toEqual({ "items.1.text": "Informe o item." });
     expect(errorsOf(valid({ items: Array.from({ length: 31 }, () => item) }))).toEqual({
       items: "A lista pode ter no máximo 30 itens.",
     });
     expect(errorsOf(valid({ items: Array.from({ length: 30 }, () => item) }))).toEqual({});
+  });
+
+  it("leaves out the last item without text, only it, and only when another one has text", () => {
+    const item = { item_id: null, text: "Ração" };
+    const blank = { item_id: null, text: "  " };
+    expect(routineSchema().parse(valid({ items: [item, blank] })).items).toEqual([item]);
+    expect(errorsOf(valid({ items: [item, blank, blank] }))).toEqual({ "items.1.text": "Informe o item." });
+    expect(errorsOf(valid({ items: [blank] }))).toEqual({ "items.0.text": "Informe o item." });
   });
 });
 

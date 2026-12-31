@@ -21,9 +21,10 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatCount, formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
+import { todayInBrasilia } from "@/lib/period";
 
 import { useConcludeRoutineRun, useRoutineRun, type RoutineRun } from "../api/routine-runs";
-import { TODAY_PATH, personName, placeText } from "../lib/labels";
+import { ROUTINE_RUNS_PATH, TODAY_PATH, personName, placeText } from "../lib/labels";
 import { longDay } from "../lib/routines";
 import { unrecordedItems, useRunChecks } from "../lib/run-checks";
 import { RunStatusBadge } from "./task-badges";
@@ -46,7 +47,8 @@ export const ROUTINE_RUN_TEXTS = {
   understood: "Entendi",
 };
 
-const TRAIL = [{ label: "Hoje", href: TODAY_PATH }] as const;
+const TODAY = { label: "Hoje", href: TODAY_PATH };
+const RUNS = { label: "Execuções", href: ROUTINE_RUNS_PATH };
 
 export function markedText(marked: number, total: number): string {
   return `${formatCount(marked)} de ${formatCount(total)} ${total === 1 ? "marcado" : "marcados"}`;
@@ -128,6 +130,7 @@ function RunItems({ run, noItems }: { run: RoutineRun; noItems: string }) {
 }
 
 function RunView({ run }: { run: RoutineRun }) {
+  const canRead = useCan("routine:read");
   const canUpdate = useCan("routine:update");
   const conclude = useConcludeRoutineRun(run.id);
   const refreshPermissions = useRefreshPermissionsOnForbidden();
@@ -137,13 +140,14 @@ function RunView({ run }: { run: RoutineRun }) {
   const canConclude = run.status === "pending" && (canUpdate || run.caller_is_responsible);
   const unmarked = run.items.filter((item) => !checked.includes(item.item_id));
   const unrecorded = unrecordedItems(run, checked);
+  const isInToday = run.caller_is_responsible && run.day === todayInBrasilia();
 
   return (
     <div className={canConclude ? "mx-auto w-full max-w-2xl max-md:pb-24" : "mx-auto w-full max-w-2xl"}>
       <DocumentTitle title={run.title} />
       <PageHeader
         title={run.title}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={run.title} />}
+        breadcrumb={<PageBreadcrumb trail={[canRead && !isInToday ? RUNS : TODAY]} current={run.title} />}
         badges={<RunStatusBadge run={run} />}
         description={`${longDay(run.day)} · ${placeText(run)}`}
       />
@@ -224,11 +228,11 @@ function RunView({ run }: { run: RoutineRun }) {
   );
 }
 
-function RunSkeleton() {
+function RunSkeleton({ list }: { list: typeof TODAY }) {
   return (
     <div role="status" aria-busy="true" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       <span className="sr-only">Carregando…</span>
-      <PageBreadcrumb trail={TRAIL} current="Rotina" />
+      <PageBreadcrumb trail={[list]} current="Rotina" />
       <Skeleton className="h-8 w-2/3" />
       <Skeleton className="h-6 w-1/2" />
       {Array.from({ length: 3 }, (_, index) => (
@@ -239,11 +243,12 @@ function RunSkeleton() {
 }
 
 export function RoutineRunPage({ id }: { id: string }) {
+  const list = useCan("routine:read") ? RUNS : TODAY;
   const run = useRoutineRun(id);
   const runError = usePageError(run);
-  if (run.isPending) return <RunSkeleton />;
+  if (run.isPending) return <RunSkeleton list={list} />;
   if (isForbidden(runError)) return <ForbiddenState />;
-  if (isApiError(runError) && runError.status === 404) return <NotFoundState listName="Hoje" listHref={TODAY_PATH} />;
+  if (isApiError(runError) && runError.status === 404) return <NotFoundState listName={list.label} listHref={list.href} />;
   if (!run.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">

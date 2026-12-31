@@ -8,7 +8,7 @@ import { useRemoveRoutine, type Routine } from "../api/routines";
 
 export const REMOVE_ROUTINE_TEXTS = {
   description:
-    "Ela deixa de gerar execuções a partir de agora. As execuções que já existem continuam no histórico e no relatório. Esta ação não pode ser desfeita.",
+    "Ela deixa de gerar execuções a partir de agora. As execuções que já existem continuam em Execuções. Esta ação não pode ser desfeita.",
   removed: "Rotina removida.",
 };
 

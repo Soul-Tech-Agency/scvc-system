@@ -94,6 +94,7 @@ describe("tasks and staff entries", () => {
     ["/tarefas/rotinas", "/tarefas/rotinas"],
     ["/tarefas/rotinas/nova", "/tarefas/rotinas"],
     ["/tarefas/rotinas/7f0c", "/tarefas/rotinas"],
+    ["/tarefas/execucoes", "/tarefas/rotinas"],
     ["/tarefas/execucoes/7f0c", "/tarefas/rotinas"],
     ["/tarefas/areas", "/tarefas/areas"],
     ["/tarefas/setores/novo", "/tarefas/areas"],

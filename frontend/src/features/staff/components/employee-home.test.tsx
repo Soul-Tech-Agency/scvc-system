@@ -1159,6 +1159,7 @@ describe("EmployeeHome", () => {
     expect(await screen.findByRole("heading", { name: NOT_LINKED })).toBeInTheDocument();
     expect(screen.getByText("Fale com seu gestor.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver minhas tarefas" })).toHaveAttribute("href", "/tarefas/minhas");
+    expect(screen.getByRole("link", { name: "Minhas tarefas de hoje" })).toHaveAttribute("href", "/tarefas/hoje");
 
     await act(() => vi.advanceTimersByTimeAsync(16_000));
     expect(screen.getByRole("heading", { name: NOT_LINKED })).toBeInTheDocument();
