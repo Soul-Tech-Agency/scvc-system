@@ -22,6 +22,7 @@ use super::{period_close, period_month};
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::owner_count::OwnerCount;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::repositories::traits::account_repository::AccountRepository;
 use crate::application::repositories::traits::bank_statement_repository::DroppedMatch;
 use crate::application::repositories::traits::month_close_repository::MonthCloseRepository;
@@ -33,12 +34,13 @@ use crate::application::usecases::bank_statement::set_balance::{
 use crate::application::usecases::bank_statement::upload::{
     UploadStatementRequest, UploadStatementUseCase,
 };
-use crate::application::usecases::rule;
+use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::statement::ofx::{MAX_FILE_BYTES, Unreadable};
 use crate::infra::database::account_repository::PgAccountRepository;
 use crate::infra::database::bank_statement_repository::PgBankStatementRepository;
 use crate::infra::database::month_close_repository::PgMonthCloseRepository;
 use crate::infra::database::period_close_repository::PgPeriodCloseRepository;
+use crate::infra::database::repositories;
 use crate::infra::database::sharing_repository::PgSharingRepository;
 
 pub const BODY_LIMIT: usize = MAX_FILE_BYTES + 64 * 1024;
@@ -49,6 +51,8 @@ pub struct Statements {
     pub(super) closes: Arc<dyn PeriodCloseRepository>,
     pub(super) accounts: Arc<dyn AccountRepository>,
     pub(super) months: Arc<dyn MonthCloseRepository>,
+    pub(super) repositories: Repositories,
+    pub(super) plantings: Arc<dyn PlantingDirectory>,
 }
 
 pub(super) type StatementsState = State<Arc<Statements>>;
@@ -58,6 +62,7 @@ pub fn statements_router(
     partners: Arc<dyn PartnerDirectory>,
     members: Arc<dyn MemberDirectory>,
     owners: Arc<dyn OwnerCount>,
+    plantings: Arc<dyn PlantingDirectory>,
 ) -> Router {
     let state = Statements {
         reader: Arc::new(ReconciliationReader::new(
@@ -69,7 +74,9 @@ pub fn statements_router(
         )),
         closes: Arc::new(PgPeriodCloseRepository::new(pool.clone())),
         accounts: Arc::new(PgAccountRepository::new(pool.clone())),
+        repositories: repositories(&pool),
         months: Arc::new(PgMonthCloseRepository::new(pool)),
+        plantings,
     };
     Router::new()
         .route(
@@ -83,6 +90,10 @@ pub fn statements_router(
         .route(
             "/accounts/{id}/reconciliations/{month}",
             get(reconciliation::get),
+        )
+        .route(
+            "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction",
+            post(reconciliation::post_line),
         )
         .route(
             "/accounts/{id}/reconciliations/{month}/matches",

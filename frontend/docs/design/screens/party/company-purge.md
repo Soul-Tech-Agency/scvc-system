@@ -196,6 +196,7 @@ The code is accepted at once (200), but the request is scheduled a moment later,
 | 404 `not_found` (the removed company is gone, or the request) | `Not found` state (6.7): "Voltar para companhias removidas" (or "Voltar para a companhia") |
 | 422 `invalid` on `channel` (the request asked for a channel the owner has no confirmed contact for; the screen does not offer it, so it covers an out-of-date profile) | `Alert` destructive in step 1 with the API's message: "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp.", "Seu e-mail ainda não foi confirmado. Receba o código pelo WhatsApp.", or "Seu celular ainda não foi confirmado. Receba o código por e-mail."; the page reads `GET /me` again and shows the matching line |
 | 429 `too_many_requests` | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
+| 429 `company_purge_day_limit` (the person's fourth request in 24 hours, all companies added up) | `Alert` destructive in step 1 with the API's message: "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo amanhã." |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the typed code stays |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 

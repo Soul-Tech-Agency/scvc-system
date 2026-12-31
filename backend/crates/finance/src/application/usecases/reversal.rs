@@ -230,32 +230,40 @@ pub async fn retire_undone(
 
 /// The payments of brokers' bills undone in `changes` take with them what each bill kept only
 /// because it was paid: nobody is owed for a load undone before, and one that comes back is owed
-/// once.
+/// once. The debits proposed because of those payments, and their bills, go with them.
 async fn lower_broker_bills(
     repositories: &Repositories,
     actor: &Actor,
     changes: &mut Changes,
 ) -> Result<(), UseCaseError> {
-    let bills: Vec<(Uuid, Uuid)> = changes
-        .titles
-        .iter()
-        .filter(|change| matches!(change, Stored::Changed(_)))
-        .map(Stored::entity)
-        .filter_map(|title| match title.origin() {
-            TitleOrigin::Brokerage(id) if !title.is_removed() => Some((title.company_id(), id)),
+    let mut brokerages: BTreeSet<(Uuid, Uuid)> = BTreeSet::new();
+    for change in &changes.titles {
+        let title = change.entity();
+        if matches!(change, Stored::New(_)) || title.is_removed() {
+            continue;
+        }
+        let brokerage_id = match title.origin() {
+            TitleOrigin::Brokerage(id) => Some(id),
+            TitleOrigin::BrokerDebit(id) => {
+                repositories
+                    .commissions
+                    .brokerage_of_debit(title.company_id(), id)
+                    .await?
+            }
             _ => None,
-        })
-        .collect();
-    for (company_id, brokerage_id) in bills {
+        };
+        brokerages.extend(brokerage_id.map(|id| (title.company_id(), id)));
+    }
+    for (company_id, brokerage_id) in brokerages {
         let mut books = books_of(repositories, company_id, &[brokerage_id]).await?;
         for book in &mut books {
             let undone = book.undone_payments(repositories, changes).await?;
-            if undone == 0 {
+            if undone.is_none() && !book.debit_is_freed_by(changes) {
                 continue;
             }
-            book.unpay(undone, changes);
+            book.unpay(&undone, changes)?;
             book.reconcile()?;
-            if let Some((before, after)) = book.bill_change() {
+            for (before, after) in book.bill_changes() {
                 let name = if after.is_removed() {
                     "finance.title.remove"
                 } else {
@@ -358,7 +366,7 @@ async fn release_parts(
     for book in &mut books {
         book.take_changed_bill(changes);
     }
-    take_back(repositories, company_id, &mut books, &origins, Some(cause)).await?;
+    take_back(repositories, &mut books, &origins, Some(cause)).await?;
     for book in &mut books {
         book.reconcile()?;
     }

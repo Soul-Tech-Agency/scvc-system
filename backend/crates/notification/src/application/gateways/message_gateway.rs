@@ -29,7 +29,7 @@ impl fmt::Debug for Message {
 /// `UseCaseError::Gateway` that `send` answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendFailure {
-    /// The service says that this address or number receives nothing: another try won't change it.
+    /// The service says that this address or number receives nothing, which isn't always final.
     Refused,
     TimedOut,
 }

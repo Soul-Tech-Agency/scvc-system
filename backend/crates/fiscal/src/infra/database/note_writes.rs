@@ -71,6 +71,18 @@ async fn closed_among(
     Ok(port.closed(company_id, &months).await?.first().copied())
 }
 
+pub fn month_closed(month: NaiveDate) -> RepositoryError {
+    RepositoryError::PeriodClosed {
+        message: format!(
+            "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
+            month.format("%m/%Y")
+        ),
+        scope: PeriodScope::Month,
+        month,
+        account_id: None,
+    }
+}
+
 /// Refuses changing or removing a received note of a closed month, or moving one into it. A note
 /// entered late belongs to the month it was recorded in, so the closed month of its date locks
 /// nothing in it.
@@ -100,15 +112,7 @@ pub async fn refuse_closed(
         .collect();
     match closed_among(conn, closed_months, company_id, &dates).await? {
         None => Ok(()),
-        Some(month) => Err(RepositoryError::PeriodClosed {
-            message: format!(
-                "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
-                month.format("%m/%Y")
-            ),
-            scope: PeriodScope::Month,
-            month,
-            account_id: None,
-        }),
+        Some(month) => Err(month_closed(month)),
     }
 }
 

@@ -109,15 +109,15 @@ impl ContractNoticesUseCase {
             NoticeKind::OutsidePeriod => ContractMark::OutsideSeen(grams),
             NoticeKind::Removed => ContractMark::RemovalSeen,
         };
-        let record = match self
+        let contract = self
             .repositories
             .contracts
             .find(company_id, contract_id)
-            .await?
-        {
-            Some(contract) => contract_json(&contract),
-            None => serde_json::Value::Null,
-        };
+            .await?;
+        let subjects = contract
+            .as_ref()
+            .map_or_else(|| vec![notice.partner_id], Contract::buyer_ids);
+        let record = contract.as_ref().map(contract_json);
         let action = ActionPerformed::new(
             actor,
             "finance.contract.notice_seen",
@@ -126,7 +126,7 @@ impl ContractNoticesUseCase {
         )
         .after(serde_json::json!({ "notice": kind, "grams": quantity, "contract": record }))
         .personal_fields(["/contract/notes"])
-        .subject_ids([notice.partner_id]);
+        .subject_ids(subjects);
         let mut changes = Changes::audited(action);
         changes.contract_marks.push(ContractNoticeMark {
             company_id,

@@ -33,6 +33,12 @@ const urea = aProduct({
   subcategory: "urea",
   unit: "kilogram",
 });
+const seed = aProduct({
+  id: "01960000-0000-7000-8000-0000000000d4",
+  name: "Semente Exemplo",
+  category: "seed",
+  package_grams: 20_000,
+});
 const soja = aProduct();
 const purchase = anInputPurchase();
 const entry = aMovement({
@@ -354,6 +360,38 @@ test.describe("Registrar compra de insumos", () => {
       items: [{ product_id: DIESEL_ID, quantity: 2_000_000, cost: 1_200_000 }],
       paid_from: { account_id: ACCOUNT_ID, settled_on: "2026-10-11" },
     });
+  });
+
+  test("types a seed by the package, with the keyboard", { tag: "@visual" }, async ({ page }) => {
+    await open(
+      page,
+      "/financeiro/compras-de-insumos/nova",
+      operations({ "GET /products": () => ({ status: 200, body: pageOf([seed, urea]) }) }),
+    );
+    const kilos = page.getByRole("textbox", { name: "Quantidade do item 1" });
+    const packages = page.getByRole("textbox", { name: "Embalagens de 20 kg do item 1 (opcional)" });
+    await expect(packages).toHaveCount(0);
+    await page.getByRole("combobox", { name: "Produto do item 1" }).click();
+    await page.getByRole("option", { name: /^Semente Exemplo/ }).click();
+    await kilos.focus();
+    await page.keyboard.press("Tab");
+    await expect(packages).toBeFocused();
+    await expect(page.getByText("Informe a quantidade.")).toHaveCount(0);
+    await page.keyboard.type("40");
+    await expect(kilos).toHaveValue("800");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("textbox", { name: "Custo total do item 1" })).toBeFocused();
+    await page.keyboard.type("440000");
+    await expect(page.getByText("R$ 5,50 / kg")).toBeVisible();
+    await expect(page.getByText("R$ 110,00 por embalagem")).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("combobox", { name: "Produto do item 1" }).click();
+    await page.getByRole("option", { name: /^Ureia 46%/ }).click();
+    await expect(packages).toHaveCount(0);
+    await expect(kilos).toHaveValue("");
+    await expect(kilos).toHaveAccessibleDescription("Quantidade apagada. Digite de novo.");
+    await expectAccessible(page);
   });
 
   test("adds, removes and totals items and shows the grain product disabled", { tag: "@visual" }, async ({ page }) => {

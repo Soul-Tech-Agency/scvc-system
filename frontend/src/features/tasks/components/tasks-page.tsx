@@ -38,10 +38,9 @@ import {
   taskCountText,
   taskHref,
 } from "../lib/labels";
-import type { Responsible } from "../api/people";
-import { personLabel } from "../lib/person-label";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
+import { FirstResponsibles } from "./responsible-names";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import {
   STATUS_ACTION_LABELS,
@@ -72,17 +71,6 @@ export function overdueLine(count: number): string {
 
 export function dueTodayLine(count: number): string {
   return count === 1 ? "1 tarefa vence hoje" : `${formatCount(count)} tarefas vencem hoje`;
-}
-
-function Responsibles({ people }: { people: readonly Responsible[] }) {
-  const names = people.map(personLabel);
-  const extra = names.length - 2;
-  return (
-    <span title={names.join(", ")}>
-      {names.slice(0, 2).join(", ")}
-      {extra > 0 ? ` +${extra}` : null}
-    </span>
-  );
 }
 
 function Deadline({ value }: { value: string | null }) {
@@ -214,7 +202,7 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
       id: "responsibles",
       header: "Responsáveis",
       meta: { className: "whitespace-normal" },
-      cell: (info) => <Responsibles people={info.row.original.responsibles} />,
+      cell: (info) => <FirstResponsibles people={info.row.original.responsibles} />,
     }),
     helper.display({
       id: "priority",
@@ -333,7 +321,7 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
               {actions(task)}
             </div>
             <span className="text-sm">
-              <Responsibles people={task.responsibles} />
+              <FirstResponsibles people={task.responsibles} />
             </span>
             <span className="flex flex-wrap items-center gap-2">
               <TaskSituationBadge situation={task.situation} daysLate={task.days_late} />

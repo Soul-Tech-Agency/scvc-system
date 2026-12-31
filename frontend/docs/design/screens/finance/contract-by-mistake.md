@@ -42,7 +42,7 @@ From the list, one link "Abrir o contrato" takes the place of the ways inside th
 
 - Title and kind as always, badge **Removido** (`outline`, `Trash2`); "Mais ações" has only "Ver histórico" (`change_record:read`).
 - `Alert` (`info`, `role="status"`): "Contrato removido por Maria em 10/01/2027." (no name: "Contrato removido em 10/01/2027."), "Motivo: …" (or "Sem motivo registrado."), and "Trazer de volta" (`outline`, full width on a phone), or "Para trazer de volta, peça ao dono."
-- "O contrato", "Vias assinadas" (open and download only; "Nenhuma via guardada."), and, in a sale, "Padrão de classificação". Nothing computed (delivered, fixed, margin), no links, advances or troca, and nothing to change.
+- "O contrato", "Vias assinadas" (open, download, and, with `contract:update`, remove, as in `contract-signed-copies.md`; none is added; "Nenhuma via guardada."), and, in a sale, "Padrão de classificação". Nothing computed (delivered, fixed, margin), no links, advances or troca, and nothing to change.
 
 ## "Trazer de volta"
 

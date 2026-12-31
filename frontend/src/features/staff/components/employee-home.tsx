@@ -20,7 +20,7 @@ import { errorMessage, isApiError, type ApiError } from "@/lib/api/api-error";
 import { minutesBetween } from "@/lib/api/server-time";
 import { formatTime } from "@/lib/formatters";
 import { addMonths } from "@/lib/month";
-import { MY_TASKS_HREF } from "@/lib/navigation";
+import { MY_TASKS_HREF, TODAY_HREF } from "@/lib/navigation";
 import { hasAnyPermission } from "@/lib/permissions";
 import { COMPANY_SETTINGS_PATH } from "@/lib/routes";
 
@@ -62,9 +62,14 @@ function NotLinked() {
       title="Sua conta não está ligada a um cadastro ativo nesta companhia"
       description="Fale com seu gestor."
       action={
-        <Button asChild variant="outline">
-          <Link href={MY_TASKS_HREF}>Ver minhas tarefas</Link>
-        </Button>
+        <>
+          <Button asChild variant="outline">
+            <Link href={TODAY_HREF}>Minhas tarefas de hoje</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href={MY_TASKS_HREF}>Ver minhas tarefas</Link>
+          </Button>
+        </>
       }
     />
   );
@@ -256,6 +261,12 @@ function Home({ employee, punching }: { employee: Employee; punching: Punching }
         )}
       </section>
       <div className="flex flex-col gap-3">
+        <Button asChild variant="outline" className="h-12 justify-between">
+          <Link href={TODAY_HREF}>
+            Minhas tarefas de hoje
+            <ChevronRight aria-hidden="true" />
+          </Link>
+        </Button>
         <Button asChild variant="outline" className="h-12 justify-between">
           <Link href={MY_TIME_PATH}>
             Ver meu ponto do mês

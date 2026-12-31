@@ -110,13 +110,19 @@ export function takesOut(kind: ManualKind | null, direction: Direction | null): 
   );
 }
 
-export function needsReason(
-  kind: ManualKind | null,
-  transferType: TransferType | null = null,
-): boolean {
+function crossesCompanyStock(owner: string, destinationOwner: string | null): boolean {
   return (
-    kind === "adjustment" || kind === "loss" || (kind === "transfer" && transferType === "free")
+    Boolean(owner && destinationOwner) &&
+    (owner === COMPANY_OWNER) !== (destinationOwner === COMPANY_OWNER)
   );
+}
+
+export function needsReason(
+  values: Pick<MovementFormInput, "kind" | "transferType" | "owner" | "destinationOwner">,
+): boolean {
+  const { kind, transferType, owner, destinationOwner } = values;
+  if (kind === "transfer" && transferType === "correction") return crossesCompanyStock(owner, destinationOwner);
+  return kind === "adjustment" || kind === "loss" || (kind === "transfer" && transferType === "free");
 }
 
 export function asksSalePrice(
@@ -240,7 +246,7 @@ export function movementIssues(values: MovementFormInput, now: Date = new Date()
     if (cost) issues.push(["cost", cost]);
   }
   if (values.kind === "transfer") issues.push(...transferIssues(values, grain));
-  if (needsReason(values.kind, values.transferType) && values.reason.trim() === "") {
+  if (needsReason(values) && values.reason.trim() === "") {
     issues.push(["reason", MOVEMENT_MESSAGES.reason]);
   }
   issues.push(...whenIssues(values, now));

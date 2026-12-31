@@ -49,6 +49,7 @@ use crate::application::usecases::employee_payment::salary_settled::{
 use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
@@ -2887,6 +2888,29 @@ async fn insert_broker_debit_proposal(
     Ok(())
 }
 
+async fn insert_broker_debit_event(
+    conn: &mut PgConnection,
+    event: &BrokerDebitEvent,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.broker_debit_events
+           (id, company_id, proposal_id, seq, kind, cause, amount, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(event.id)
+    .bind(event.company_id)
+    .bind(event.proposal_id)
+    .bind(event.seq)
+    .bind(event.kind.as_str())
+    .bind(event.cause.map(|cause| cause.as_str()))
+    .bind(event.amount)
+    .bind(event.created_at)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
 async fn write_brokerages(
     conn: &mut PgConnection,
     changes: &Changes,
@@ -3294,6 +3318,9 @@ impl PgUnitOfWork {
         for change in titles {
             write_title(&mut tx, change, changes.actions.first()).await?;
         }
+        for event in &changes.broker_debit_events {
+            insert_broker_debit_event(&mut tx, event).await?;
+        }
         shortfall_charges::write(&mut tx, &changes.service).await?;
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
         write_month_due_dates(&mut tx, &changes.month_due_dates).await?;
@@ -3346,6 +3373,26 @@ impl PgUnitOfWork {
             .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
             .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "UPDATE finance.sale_allocations a SET correction_note = $3
+                 WHERE a.company_id = $1 AND a.correction_note IS NOT NULL
+                   AND (EXISTS (SELECT 1 FROM finance.sales s
+                                WHERE s.id = a.sale_id AND s.buyer_id = $2)
+                        OR EXISTS (
+                          SELECT 1 FROM finance.sale_allocations o
+                          JOIN finance.contracts c ON c.id = o.contract_id
+                          WHERE o.sale_id = a.sale_id
+                            AND (c.partner_id = $2
+                                 OR EXISTS (SELECT 1 FROM finance.contract_buyers b
+                                            WHERE b.contract_id = c.id AND b.partner_id = $2)
+                                 OR EXISTS (SELECT 1 FROM finance.brokerages k
+                                            WHERE k.contract_id = c.id AND k.broker_id = $2))))",
+            )
+            .bind(company_id)
+            .bind(partner_id)
+            .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
+            .execute(&mut *tx)
+            .await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
@@ -3382,6 +3429,9 @@ impl PgUnitOfWork {
         invalidate_matches(&mut tx, &changes.transactions).await?;
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
+        }
+        if let Some((statement, new)) = &changes.statement_match {
+            super::bank_statement_repository::write_posted_match(&mut tx, statement, new).await?;
         }
         super::partner_credits::write_moves(&mut tx, &changes.partner_credit_moves).await?;
         super::contract_advances::write(&mut tx, &changes.contract_advances).await?;

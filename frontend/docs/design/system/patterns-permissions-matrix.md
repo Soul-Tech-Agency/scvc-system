@@ -17,14 +17,15 @@ Used to choose the permissions of a restricted member and of an integration key.
 ```
 
 - A table-like grid in a `FieldSet` with a `FieldLegend` "Permissões". Rows are resources, columns are actions in this order: Ver (`read`), Criar (`create`), Editar (`update`), Remover (`delete`; the column of "Remover" reads "Revogar" for `integration_key` and "Cancelar" for `employee_payment`). Cells that do not exist for a resource are empty with a "—" and the hidden text "não existe".
-- **Hint line.** A resource may carry one short sentence under its label when its columns would mislead (`lib/permissions.ts` holds it beside the label): a `FieldDescription` (`text-sm text-muted-foreground`), tied to the row by `aria-describedby`; on phones under the resource name. Today: `purchase_request`, `quote`, `purchase_approval`, `field_application`, `payroll_summary`, and `camera`.
+- **Hint line.** A resource may carry one short sentence under its label when its columns would mislead (`lib/permissions.ts` holds it beside the label): a `FieldDescription` (`text-sm text-muted-foreground`), tied to the row by `aria-describedby`; on phones under the resource name. Today: `purchase_request`, `quote`, `purchase_approval`, `field_application`, `routine`, `payroll_summary`, and `camera`.
 
   | Resource | Hint line |
   |---|---|
   | `purchase_request` | Pedir e acompanhar. Remover cancela o pedido. Não mostra preços. |
   | `quote` | Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto. |
-  | `purchase_approval` | Criar aprova ou não aprova a compra. |
+  | `purchase_approval` | Criar aprova ou não aprova a compra. Dê Ver em Pedidos de compra junto. |
   | `field_application` | Remover cancela a aplicação. Criar também lança de novo no estoque. |
+  | `routine` | Editar também conclui a execução de outra pessoa. Remover não apaga as execuções passadas. |
   | `payroll_summary` | Numa empresa pequena, o total pode ser o salário de uma pessoa. |
   | `camera` | Editar também gera uma nova chave para a câmera. |
   | `movement` | Criar inclui perda, ajuste, correção, transferência sem cobrança e estorno, além de Entradas e saídas de estoque. |

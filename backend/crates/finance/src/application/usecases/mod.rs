@@ -6,6 +6,9 @@ pub mod board_price;
 #[cfg(test)]
 mod broker_bill_month_tests;
 #[cfg(test)]
+mod broker_debit_tests;
+pub mod broker_debits;
+#[cfg(test)]
 pub(crate) mod broker_load_back_tests;
 #[cfg(test)]
 mod broker_payment_undone_tests;
@@ -343,15 +346,14 @@ pub async fn require_partner(
 }
 
 pub async fn require_planting(
-    ports: &Ports,
+    plantings: &dyn PlantingDirectory,
     company_id: Uuid,
     planting_id: Option<Uuid>,
 ) -> Result<(), UseCaseError> {
     let Some(planting_id) = planting_id else {
         return Ok(());
     };
-    let found = ports
-        .plantings
+    let found = plantings
         .find(company_id, &[planting_id])
         .await?
         .into_iter()

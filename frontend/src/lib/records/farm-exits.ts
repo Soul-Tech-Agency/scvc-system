@@ -3,15 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { api, dataOf } from "@/lib/api/client";
 import type { components, operations } from "@/lib/api/schema";
 import { periodApiParams, todayInBrasilia } from "@/lib/period";
-import { isUnauthenticated } from "@/lib/query-client";
+import { SLOW_NOTICE_REFRESH_MS, isUnauthenticated } from "@/lib/query-client";
 
 export type GrainMerchantExits = components["schemas"]["GrainMerchantExitsData"];
 export type GrainMerchantExitLine = components["schemas"]["GrainMerchantExitData"];
 export type FarmExitsParams = NonNullable<
   operations["inventory_movement_at_grain_merchants"]["parameters"]["query"]
 >;
-
-const REFRESH_MS = 300_000;
 
 export const farmExitKeys = {
   all: ["farm-exits"] as const,
@@ -43,7 +41,7 @@ export function useFarmExitCounts(enabled: boolean, inHiddenTab: boolean) {
     queryFn: ({ signal }) =>
       fetchFarmExits(periodApiParams({ preset: "hoje", from: null, to: null }, todayInBrasilia()), signal),
     select: countsOf,
-    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : REFRESH_MS),
+    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : SLOW_NOTICE_REFRESH_MS),
     refetchIntervalInBackground: inHiddenTab,
     refetchOnWindowFocus: true,
     retry: false,

@@ -63,9 +63,9 @@ function NoticeCard({
           <span className="sr-only">{notice.count === undefined ? ". " : `, ${formatCount(notice.count)}. `}</span>
           <span
             className={cn(
-              "block",
+              "block wrap-anywhere",
               notice.isSoon ? "font-semibold" : "text-muted-foreground",
-              notice.isLong && "line-clamp-3 wrap-anywhere",
+              notice.isLong && "line-clamp-3",
             )}
           >
             {notice.detail}

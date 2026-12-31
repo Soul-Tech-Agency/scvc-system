@@ -16,12 +16,15 @@ import {
   OctagonAlert,
   Sparkles,
   TriangleAlert,
+  XCircle,
   type LucideIcon,
 } from "lucide-react";
 
 import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
+import { formatDate } from "@/lib/formatters";
 
 import type { ObservationSituation } from "../api/observations";
+import type { RoutineRun } from "../api/routine-runs";
 import type { Priority, TaskSituation, TaskStatus } from "../api/tasks";
 import {
   OBSERVATION_SITUATION_LABELS,
@@ -74,6 +77,13 @@ export function TaskSituationBadge({
 }) {
   if (situation === null) return null;
   return <StatusBadge {...SITUATION_LOOKS[situation]} label={situationText(situation, daysLate)} />;
+}
+
+export function RunStatusBadge({ run }: { run: Pick<RoutineRun, "status" | "not_done" | "late" | "concluded_at"> }) {
+  if (run.late) return <StatusBadge variant="warning" icon={Clock} label={`Feita em ${formatDate(run.concluded_at)} (atrasada)`} />;
+  if (run.status === "done") return <StatusBadge variant="success" icon={CheckCircle2} label="Feita" />;
+  if (run.not_done) return <StatusBadge variant="destructive" icon={XCircle} label="Não feita" />;
+  return <StatusBadge variant="outline" icon={CircleDashed} label="Pendente" />;
 }
 
 export function PriorityBadge({ priority }: { priority: Priority }) {

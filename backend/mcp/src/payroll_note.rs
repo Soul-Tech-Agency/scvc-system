@@ -1,11 +1,14 @@
 //! A report the API answers without the payroll (`payroll_left_out`, or an expense report with no
-//! `personnel`) says so in words, or its smaller total would be read as the whole one.
+//! `personnel`) says so in words, or its smaller total would be read as the whole one. So does a
+//! sócio's position without the totals that count the payroll.
 
 use serde_json::Value;
 
 const LEFT_OUT: &str = "Valores sem a folha e sem os pagamentos a funcionários: o assistente só os vê em meses inteiros já encerrados.";
 const DRYING: &str = "O custo, o custo por saca e a diferença para a taxa também estão sem eles.";
 const NO_ACCESS: &str = "Valores sem a folha e sem os pagamentos a funcionários: o seu acesso no sistema não mostra esses valores.";
+const POSITION: &str = "Esta posição pode ter conta da folha, que o assistente não vê. Os totais que contam com ela ficam de fora, e a soma das linhas daqui não é o total: confira na tela Posição do sócio.";
+const POSITIONS: &str = "Os totais de cada sócio não vêm nesta lista, porque podem contar contas da folha. Consulte a posição de cada um.";
 
 pub fn note(operation_id: &str, body: &Value) -> Option<String> {
     let data = &body["data"];
@@ -30,6 +33,10 @@ pub fn note(operation_id: &str, body: &Value) -> Option<String> {
                     compared.join(" nem ")
                 )
             })
+        }
+        "finance_shareholder_position_get" if data["net"].is_null() => Some(POSITION.to_owned()),
+        "finance_shareholder_position_list" if data[0].is_object() && data[0]["net"].is_null() => {
+            Some(POSITIONS.to_owned())
         }
         _ => None,
     }

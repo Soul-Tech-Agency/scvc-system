@@ -10,7 +10,7 @@ import {
 import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
 import { hasPermission, type Membership } from "@/lib/permissions";
-import { isUnauthenticated } from "@/lib/query-client";
+import { SLOW_NOTICE_REFRESH_MS, isUnauthenticated } from "@/lib/query-client";
 import {
   NEGATIVE_NOTICE_PARAMS,
   dismissNegativeBalances,
@@ -20,7 +20,6 @@ import {
 } from "@/lib/records/stock-balances";
 import { STOCK_BALANCES_PATH } from "@/lib/routes";
 
-export const COUNT_REFRESH_MS = 300_000;
 export const DISMISS_TEXTS = {
   done: "Aviso escondido para você.",
   failed: "Não foi possível esconder o aviso. Tente de novo.",
@@ -31,7 +30,7 @@ const OWN_NEGATIVE_TITLE = "Estoque da companhia abaixo de zero";
 function refreshing(enabled: boolean, inHiddenTab: boolean) {
   return {
     refetchInterval: (query: { state: { error: unknown } }) =>
-      isUnauthenticated(query.state.error) ? (false as const) : COUNT_REFRESH_MS,
+      isUnauthenticated(query.state.error) ? (false as const) : SLOW_NOTICE_REFRESH_MS,
     refetchIntervalInBackground: inHiddenTab,
     refetchOnWindowFocus: true,
     retry: false,

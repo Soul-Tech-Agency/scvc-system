@@ -594,6 +594,7 @@ fn api_routes(
                 partners.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(PartyOwnerCount::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -799,8 +800,17 @@ fn api_routes(
                     fiscal::COMPANY_KINDS,
                 ))
                 .merge(company_kind::serving(
-                    fiscal::invoice_tickets_router(pool.clone(), ports),
+                    fiscal::invoice_tickets_router(pool.clone(), ports.clone()),
                     fiscal::INVOICE_TICKET_COMPANY_KINDS,
+                ))
+                .merge(company_kind::serving(
+                    fiscal::purchase_draft_router(
+                        pool.clone(),
+                        ports,
+                        fiscal_gateways.clone(),
+                        gateways.file_storage.clone(),
+                    ),
+                    fiscal::PURCHASE_DRAFT_COMPANY_KINDS,
                 ))
         }
         None => routes,
@@ -881,6 +891,7 @@ mod tests {
     mod int84_flags;
     mod linked_ticket_permission;
     mod login_device;
+    mod note_purchase_draft;
     mod note_tickets;
     mod old_exits;
     mod partner_incomplete;
@@ -4041,11 +4052,17 @@ mod tests {
                 .any(|(table, _)| table == "payroll.cost_centers")
         );
         sqlx::query(
-            "INSERT INTO outbox.events (id, event_type, payload)
-             VALUES ($1, 'PurchaseApprovalRequested', $2)",
+            "INSERT INTO outbox.events
+               (id, event_type, payload, attempts, next_attempt_at, failed_at)
+             SELECT gen_random_uuid(), queued.event_type,
+                    jsonb_build_object('payload', jsonb_build_object('company_id', company_id)),
+                    queued.attempts, now() + interval '1 day',
+                    CASE WHEN queued.attempts = 10 THEN now() END
+             FROM UNNEST($1::uuid[]) AS company_id
+             CROSS JOIN (VALUES ('PurchaseApprovalRequested', 0), ('ProductPurged', 1),
+                                ('ProductPurged', 10)) AS queued (event_type, attempts)",
         )
-        .bind(Uuid::now_v7())
-        .bind(json!({ "payload": { "company_id": company_id } }))
+        .bind(vec![company_id, neighbor_id])
         .execute(&api.pool)
         .await
         .unwrap();
@@ -4135,14 +4152,29 @@ mod tests {
 
         assert!(rows_of_company(&api.pool, company_id).await.is_empty());
         assert_eq!(rows_of_company(&api.pool, neighbor_id).await, neighbor_rows);
-        let retired_type: (i32, bool) = sqlx::query_as(
-            "SELECT attempts, failed_at IS NOT NULL FROM outbox.events
-             WHERE event_type = 'PurchaseApprovalRequested'",
+        let queued: Vec<(bool, String, i32)> = sqlx::query_as(
+            "SELECT payload -> 'payload' ->> 'company_id' = $1::text, event_type, attempts
+             FROM outbox.events
+             WHERE event_type IN ('PurchaseApprovalRequested', 'ProductPurged')
+             ORDER BY 1, 2, 3",
         )
-        .fetch_one(&api.pool)
+        .bind(company_id)
+        .fetch_all(&api.pool)
         .await
         .unwrap();
-        assert_eq!(retired_type, (0, false));
+        let queued: Vec<(bool, &str, i32)> = queued
+            .iter()
+            .map(|(own, event_type, attempts)| (*own, event_type.as_str(), *attempts))
+            .collect();
+        assert_eq!(
+            queued,
+            [
+                (false, "ProductPurged", 1),
+                (false, "ProductPurged", 10),
+                (false, "PurchaseApprovalRequested", 0),
+                (true, "ProductPurged", 1),
+            ]
+        );
         let (status, _, partners) = api
             .call("GET", "/partners", Some(&token), Some(&neighbor), None)
             .await;
@@ -8311,15 +8343,6 @@ mod tests {
                 "occurred_on": "2026-01-05", "description": "Pagamento", "category_id": category
             })
         };
-        let recorded = call("POST", "/transactions".to_string(), transaction(&energy)).await;
-        let transaction_path =
-            format!("/transactions/{}", recorded["data"]["id"].as_str().unwrap());
-        let recategorize = |category: &str| {
-            json!({
-                "version": recorded["data"]["version"], "category_id": category,
-                "description": "Lançamento corrigido"
-            })
-        };
         let input_purchase = |category: &str| {
             json!({
                 "supplier_id": Uuid::now_v7(), "purchased_on": "2026-11-05",
@@ -8361,7 +8384,6 @@ mod tests {
                 input_purchase(&salaries),
             ),
             ("POST", "/transactions".to_string(), transaction(&salaries)),
-            ("PATCH", transaction_path.clone(), recategorize(&salaries)),
         ];
 
         for (method, path, body) in cases {
@@ -8393,20 +8415,16 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
         for (method, path, body) in [
             ("POST", "/transactions", transaction(&energy)),
-            ("PATCH", transaction_path.as_str(), recategorize(&energy)),
             ("PUT", "/drying/cost-items", cost_items(&[&energy])),
         ] {
             let (status, answer) = confirmed_send(&api, &access, method, path, body).await;
             assert!(status.is_success(), "{method} {status} {answer}");
         }
-        let recorded: (i64, i64) = sqlx::query_as(
-            "SELECT count(*), count(*) FILTER (WHERE description = 'Lançamento corrigido')
-             FROM finance.transactions",
-        )
-        .fetch_one(&api.pool)
-        .await
-        .unwrap();
-        assert_eq!(recorded, (2, 1));
+        let recorded: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.transactions")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(recorded, 1);
         let changed: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.titles WHERE description = 'Mudado pelo assistente'",
         )
@@ -8494,19 +8512,14 @@ mod tests {
                 "/transactions/{}",
                 transaction["data"]["id"].as_str().unwrap()
             );
-            let correction = json!({
-                "version": transaction["data"]["version"], "description": "Lançamento corrigido"
-            });
             let reversal = json!({ "reason": "Lançado em duplicidade." });
-            for (method, body) in [("PATCH", correction), ("DELETE", reversal)] {
-                let (status, answer) = confirmed_send(&api, &access, method, &path, body).await;
-                assert_eq!(
-                    status == StatusCode::FORBIDDEN,
-                    refused,
-                    "{method} {status} {answer}"
-                );
-                assert_eq!(status.is_success(), !refused, "{method} {status} {answer}");
-            }
+            let (status, answer) = confirmed_send(&api, &access, "DELETE", &path, reversal).await;
+            assert_eq!(
+                status == StatusCode::FORBIDDEN,
+                refused,
+                "{status} {answer}"
+            );
+            assert_eq!(status.is_success(), !refused, "{status} {answer}");
         }
     }
 

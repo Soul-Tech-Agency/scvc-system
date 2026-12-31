@@ -339,6 +339,7 @@ finance_sharing_link_list                  full_read  -        Listar vínculos 
 finance_sharing_link_register              closed     -        -
 finance_sharing_link_remove                closed     soft     -
 finance_statement_balance_set              closed     -        -
+finance_statement_line_post                closed     -        -
 finance_statement_match_create             closed     -        -
 finance_statement_match_remove             closed     soft     -
 finance_statement_upload                   closed     -        -
@@ -397,6 +398,7 @@ fiscal_invoice_issue                       write_s    -        Emitir nota fisca
 fiscal_invoice_issue_preview               full_read  -        Prévia da emissão de nota fiscal
 fiscal_invoice_list                        read       -        Listar notas fiscais
 fiscal_invoice_partner_draft               closed     -        -
+fiscal_invoice_purchase_draft              closed     -        -
 fiscal_invoice_purge                       purge      physical Excluir nota fiscal de vez
 fiscal_invoice_remove                      write      soft     Remover nota fiscal
 fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada
@@ -664,6 +666,15 @@ tasks_observation_get                      read       -        Consultar observa
 tasks_observation_list                     read       -        Listar observações
 tasks_observation_register                 write      -        Cadastrar observação
 tasks_observation_update                   write      -        Atualizar observação
+tasks_routine_get                          read       -        Consultar rotina
+tasks_routine_list                         read       -        Listar rotinas
+tasks_routine_register                     write      -        Cadastrar rotina
+tasks_routine_remove                       write      soft     Remover rotina
+tasks_routine_run_conclude                 write      -        Concluir execução da rotina
+tasks_routine_run_get                      read       -        Consultar execução da rotina
+tasks_routine_run_list                     read       -        Listar execuções das rotinas
+tasks_routine_run_list_mine                read       -        Listar minhas rotinas de hoje
+tasks_routine_update                       write      -        Atualizar rotina
 tasks_sector_get                           read       -        Consultar setor
 tasks_sector_list                          read       -        Listar setores
 tasks_sector_register                      write      -        Cadastrar setor

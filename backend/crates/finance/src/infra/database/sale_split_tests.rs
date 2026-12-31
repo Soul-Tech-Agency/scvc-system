@@ -14,7 +14,10 @@ use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::undo_sale;
-use crate::application::usecases::fixtures::{Kit, date, moment, sacks, unique_name};
+use crate::application::usecases::fixtures::{
+    Kit, date, inbox, moment, sacks, system, unique_name,
+};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::reversal::{asked_by, retire_undone};
 use crate::application::usecases::sale::reallocation::LineRequest;
@@ -33,7 +36,7 @@ use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::settlement::Settlement;
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
@@ -41,6 +44,7 @@ use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 struct Pg {
@@ -707,9 +711,142 @@ async fn the_brokers_payment_undone_after_the_part_takes_his_bill_with_it(pool: 
     reverse_payment(&pg, &paid[1]).await;
     let kept = pg.receivable(origin).await.unwrap();
     assert_eq!((kept.amount(), kept.settled()), (2_000, 2_000));
+    assert_eq!(
+        debit_events(&pool).await,
+        [(1, "reduced".to_string(), 2_000)]
+    );
     reverse_payment(&pg, &paid[0]).await;
 
     assert_eq!(pg.receivable(origin).await, None);
+    assert_eq!(
+        debit_events(&pool).await[1..],
+        [(2, "canceled".to_string(), 0)]
+    );
+}
+
+async fn debit_events(pool: &PgPool) -> Vec<(i16, String, i64)> {
+    sqlx::query_as("SELECT seq, kind, amount FROM finance.broker_debit_events ORDER BY seq")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// The debit confirmed, with its bill, as a later release leaves them.
+async fn confirm_debit(pg: &Pg) -> Title {
+    let (proposal_id, amount): (Uuid, i64) =
+        sqlx::query_as("SELECT id, amount FROM finance.broker_debit_proposals")
+            .fetch_one(&pg.pool)
+            .await
+            .unwrap();
+    let category_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance.categories WHERE company_id = $1 AND name = 'Outras receitas'",
+    )
+    .bind(pg.kit.company_id)
+    .fetch_one(&pg.pool)
+    .await
+    .unwrap();
+    let bill = Title::new(TitleDraft {
+        company_id: pg.kit.company_id,
+        kind: TitleKind::Receivable,
+        partner_id: Some(pg.kit.broker),
+        description: "Devolução de comissão",
+        category_id,
+        origin: TitleOrigin::BrokerDebit(proposal_id),
+        installments: vec![InstallmentDraft {
+            due_on: date("2026-07-10"),
+            amount,
+        }],
+    })
+    .unwrap();
+    pg.save(bill.id(), |changes| {
+        changes.titles.push(Stored::New(bill.clone()))
+    })
+    .await;
+    sqlx::query(
+        "INSERT INTO finance.broker_debit_events
+           (id, company_id, proposal_id, seq, kind, amount, title_id, created_by, created_at)
+         VALUES (gen_random_uuid(), $1, $2, 1, 'confirmed', $3, $4, gen_random_uuid(), now())",
+    )
+    .bind(pg.kit.company_id)
+    .bind(proposal_id)
+    .bind(amount)
+    .bind(bill.id())
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+    bill
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_confirmed_debit_falls_with_its_bill_and_waits_once_something_is_received(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let split = brokered_split(&pg).await;
+    let received = pay(&pg, &split.parts[0], &[1_000]).await;
+    let paid = pay(&pg, &split.broker_bills[0], &[2_000, 4_000]).await;
+    reverse_ticket(&pg, split.sale.clone()).await;
+    reverse_payment(&pg, &received[0]).await;
+    let bill = confirm_debit(&pg).await;
+    let left = async || {
+        let bill = pg.receivable(bill.origin()).await;
+        bill.map(|bill| (bill.amount(), bill.settled()))
+    };
+
+    reverse_payment(&pg, &paid[0]).await;
+    assert_eq!(left().await, Some((4_000, 0)));
+    let given_back = pay(&pg, &bill, &[1_000]).await;
+    reverse_payment(&pg, &paid[1]).await;
+    assert_eq!(left().await, Some((4_000, 1_000)));
+    reverse_payment(&pg, &given_back[0]).await;
+
+    assert_eq!(left().await, None);
+    assert_eq!(
+        debit_events(&pool).await,
+        [
+            (1, "confirmed".to_string(), 6_000),
+            (2, "reduced".to_string(), 4_000),
+            (3, "to_check".to_string(), 0),
+            (4, "canceled".to_string(), 0)
+        ]
+    );
+}
+
+/// Reverses both at once: who loses to the other does it again.
+async fn reverse_at_once(pg: &Pg, payments: [&Settlement; 2]) {
+    let (one, other) = tokio::join!(
+        try_reverse_payment(pg, payments[0]),
+        try_reverse_payment(pg, payments[1])
+    );
+    assert!(one.is_ok() || other.is_ok(), "{one:?} {other:?}");
+    for (outcome, payment) in [one, other].into_iter().zip(payments) {
+        if let Err(error) = outcome {
+            assert!(
+                matches!(
+                    error,
+                    UseCaseError::Repository(RepositoryError::Conflict(_))
+                ),
+                "{error:?}"
+            );
+            reverse_payment(pg, payment).await;
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_payments_of_the_broker_undone_at_once_cancel_the_debit(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let split = brokered_split(&pg).await;
+    let received = pay(&pg, &split.parts[0], &[1_000]).await;
+    let paid = pay(&pg, &split.broker_bills[0], &[2_000, 4_000]).await;
+    reverse_ticket(&pg, split.sale.clone()).await;
+    reverse_payment(&pg, &received[0]).await;
+
+    reverse_at_once(&pg, [&paid[0], &paid[1]]).await;
+
+    assert_eq!(pg.receivable(split.broker_bills[0].origin()).await, None);
+    assert_eq!(
+        debit_events(&pool).await[1..],
+        [(2, "canceled".to_string(), 0)]
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -720,23 +857,7 @@ async fn two_people_reversing_the_payments_of_two_parts_at_once_release_both(poo
     let second = pay(&pg, &split.parts[1], &[2_000]).await;
     reverse_ticket(&pg, split.sale.clone()).await;
 
-    let (one, other) = tokio::join!(
-        try_reverse_payment(&pg, &first[0]),
-        try_reverse_payment(&pg, &second[0])
-    );
-    assert!(one.is_ok() || other.is_ok(), "{one:?} {other:?}");
-    for (outcome, payment) in [(one, &first[0]), (other, &second[0])] {
-        if let Err(error) = outcome {
-            assert!(
-                matches!(
-                    error,
-                    UseCaseError::Repository(RepositoryError::Conflict(_))
-                ),
-                "{error:?}"
-            );
-            reverse_payment(&pg, payment).await;
-        }
-    }
+    reverse_at_once(&pg, [&first[0], &second[0]]).await;
 
     for contract in &split.contracts {
         assert_eq!(pg.delivered(contract).await, 0);
@@ -1234,6 +1355,77 @@ async fn a_correction_ends_the_shares_corrected_with_its_note(pool: PgPool) {
             Some("Contrato trocado na digitação".to_string())
         )
     );
+}
+
+/// The buyer of the load, an additional buyer of the contract it went to and the broker of the one
+/// it left: the ones the history names.
+#[sqlx::test(migrations = false)]
+async fn whoever_is_forgotten_takes_the_note_of_the_corrected_load_with_him(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let first = pg.contract(Pricing::ToBeFixed).await;
+    let twin = pg.contract(Pricing::ToBeFixed).await;
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg.split(&sale, &[(&first, sacks(100))]).await;
+    pg.split(&saved, &[(&twin, sacks(100))]).await;
+    for (sql, contract, partner_id) in [
+        (
+            "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
+             VALUES ($1, $2, $3, now())",
+            &twin,
+            pg.kit.supplier,
+        ),
+        (
+            "INSERT INTO finance.brokerages
+               (id, contract_id, broker_id, company_id, rate_kind, rate_value, ended_at, created_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, 'per_sack', 10, now(), now())",
+            &first,
+            pg.kit.broker,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(contract.id())
+            .bind(partner_id)
+            .bind(pg.kit.company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let note_without = async |actor: Actor, partner_id: Uuid| {
+        sqlx::query(
+            "UPDATE finance.sale_allocations
+             SET end_reason = 'corrected', correction_note = 'Contrato trocado'
+             WHERE ended_at IS NOT NULL",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        ForgetEncontroReasonsUseCase::new(pg.repositories.clone())
+            .handle(&actor, partner_id, inbox("finance.PartnerPurged"))
+            .await
+            .unwrap();
+        let note: String = sqlx::query_scalar(
+            "SELECT correction_note FROM finance.sale_allocations WHERE ended_at IS NOT NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        note
+    };
+
+    assert_eq!(
+        note_without(pg.kit.system(), Uuid::now_v7()).await,
+        "Contrato trocado"
+    );
+    assert_eq!(
+        note_without(system(Uuid::now_v7()), pg.kit.buyer).await,
+        "Contrato trocado"
+    );
+    for partner_id in [pg.kit.buyer, pg.kit.supplier, pg.kit.broker] {
+        assert_eq!(
+            note_without(pg.kit.system(), partner_id).await,
+            "Removido a pedido do titular"
+        );
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -6,9 +6,14 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
+use crate::enterprise::entities::routine::Routine;
+use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::{Task, UnnumberedTask};
 use crate::enterprise::entities::task_event::TaskEvent;
+
+/// The `Conflict` of a new routine in a company that already has `MAX_ACTIVE_ROUTINES`.
+pub const ROUTINE_LIMIT_CONFLICT: &str = "routine_limit";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored<T> {
@@ -54,6 +59,11 @@ pub struct Changes {
     pub without_login: Vec<Uuid>,
     /// The changes of status of `tasks`; a new task's creation is written with it.
     pub task_events: Vec<TaskEvent>,
+    pub routines: Vec<Stored<Routine>>,
+    /// Written after `routines`; a day already made and a removed routine are left as they are.
+    pub new_runs: Vec<RoutineRun>,
+    /// The runs concluded now.
+    pub runs: Vec<RoutineRun>,
     pub actions: Vec<ActionPerformed>,
     /// Claimed first, for the record of this id.
     pub attempt: Option<(Attempt, Uuid)>,

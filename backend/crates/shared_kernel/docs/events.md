@@ -14,6 +14,7 @@ pub struct EventEnvelope {
     pub actor: CallerKind,
     pub sensitive: bool,
     pub payload: serde_json::Value,
+    pub attempts: i32,
 }
 
 impl EventEnvelope {
@@ -35,7 +36,7 @@ pub struct InboxEntry {
 ```
 
 - An event is **sensitive** (`SENSITIVE = true`, copied to the envelope's `sensitive`) when it carries a secret (`LoginCodeRequested`) or one person's data meant for one recipient (`TicketAwaitingLinkDetected`). A sensitive event is never logged (its `Debug` hides those fields), its payload is cleared when it fails for good, and it is never re-queued (see `crates/shared_kernel/docs/outbox-and-inbox.md`).
-- `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole.
+- `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole, but for `attempts`, the tries that failed before this one, which `claim` reads from the outbox's column (0 in a new envelope).
 - A subscriber handles one event type. Its `name()` is stable and unique: `<module>.<EventType>` (`weighing.PartnerPurged`). Its inbox entry is `InboxEntry { event_id: event.id, subscriber: self.name() }`.
 - `handle` returns an error to have the event delivered again later. An error message never includes the payload: the outbox keeps it in `last_error`. A subscriber maps a `decode` error to a fixed text (`event.decode().map_err(|_| "could not decode the <EventType> payload")?`), because serde's message can echo a payload value.
 
@@ -105,7 +106,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `ContactChangeRequested` | `user_id`, `channel: Channel`, `destination` (the new e-mail or phone) | `party` | `auth` |
 | `ContactChangeConfirmed` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
 | `MemberAdded` | `company_id`, `company_name`, `user_id` | `party` | `notification` |
-| `MemberRemoved` | `company_id`, `user_id`, `removed_at` | `party` | none yet |
+| `MemberRemoved` | `company_id`, `user_id`, `removed_at` | `party` | `dashboard`, `app` (uploads in parts, time clock) |
 | `CompanyRemoved` | `company_id` | `party` | `auth`, `monitoring` |
 | `CompanyPurgeRequested` | `purge_request_id`, `company_id`, `user_id`, `channel: Channel`, `destination` (the owner's e-mail or phone) | `party` | `auth` |
 | `CompanyPurgeConfirmed` | `purge_request_id`, `user_id` | `auth` | `party` |
@@ -113,7 +114,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `CompanyPurgeCanceled` | `company_id`, `company_name`, `canceled_by: Option<Uuid>` | `party` | `notification` |
 | `CompanyExportRequested` | `purge_request_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>` | `party` | `data_export` |
 | `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at`, `owners_can_download: bool` (`false` when missing) | `data_export` | `party`, `notification` |
-| `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit`, `staff`, `procurement`, `tasks`, `farming`, `drying`, `monitoring` |
+| `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit`, `staff`, `procurement`, `tasks`, `farming`, `drying`, `monitoring`, `payroll`, `printable_forms`, `dashboard`, `app` (uploads in parts, outbox) |
 | `CompanyAssistantDisabled` | `company_id` | `party` | `auth` |
 | `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit`, `staff`, `inventory` |
 | `PartnerPaymentAccountChanged` | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method: String` (`pix`, `bank_account`, `boleto`, `check`, or `cash`), `change: String` (`added` or `updated`), `primary: bool`, `changed_by: Option<Uuid>` | `party` | `notification` |

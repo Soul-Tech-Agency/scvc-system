@@ -257,7 +257,7 @@ function UndoCharge({ entry }: { entry: GrainDebtHistoryEntry }) {
         codeHints={{ title_has_settlements: CHARGE_UNDO_TEXTS.settledHint }}
         onConfirm={async (reason) => {
           await reverse.mutateAsync({ movementId, reason });
-          notify.success(CHARGE_UNDO_TEXTS.done);
+          notify.success(entry.is_residue ? CHARGE_UNDO_TEXTS.residueDone : CHARGE_UNDO_TEXTS.done);
         }}
       />
     </>

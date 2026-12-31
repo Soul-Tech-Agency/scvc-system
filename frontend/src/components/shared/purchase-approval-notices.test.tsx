@@ -142,17 +142,6 @@ describe("the approval of the purchases in the bell", () => {
     ).toBeInTheDocument();
   });
 
-  it("leaves out the order whose store the person chose himself", async () => {
-    const mine = { ...waiting, id: "request-11", number: "011/2026", choice: aChoice({ chosen_by: ME_ID }) };
-    serve(() => [waiting, mine]);
-    renderBell(OWNER);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 1" }));
-
-    expect(screen.getByText(WAITING)).toBeInTheDocument();
-    expect(screen.getByText("Pedido 012/2026: Cimento CP-II 50 kg")).toBeInTheDocument();
-  });
-
   it("tells of the order that waits and of its approval by someone else, and forgets it once it is bought", async () => {
     const read = await renderEmptyBell();
 
@@ -168,13 +157,16 @@ describe("the approval of the purchases in the bell", () => {
     expect(screen.getByRole("button", { name: "Avisos" })).toBeInTheDocument();
   });
 
-  it("keeps the order in the bell of who approved it himself, with no toast", async () => {
+  it.each([
+    ["whose store he chose", WAITING, { ...waiting, choice: aChoice({ chosen_by: ME_ID }) }],
+    ["he approved", APPROVED, { ...approved, approval: anApproval({ decided_by: ME_ID }) }],
+  ])("keeps in the bell, with no toast, the order %s himself", async (_which, title, mine) => {
     const read = await renderEmptyBell();
 
-    await read([{ ...approved, approval: anApproval({ decided_by: ME_ID }) }]);
+    await read([mine]);
 
     expect(screen.getByRole("button", { name: "Avisos: 1" })).toBeInTheDocument();
-    expect(screen.queryByText(`${APPROVED}.`)).not.toBeInTheDocument();
+    expect(screen.queryByText(`${title}.`)).not.toBeInTheDocument();
   });
 
   it("never asks for the orders in a company that doesn't require approval", async () => {
@@ -201,12 +193,17 @@ describe("the approval of the purchases in the bell", () => {
     expect(asked).toEqual({ settings: 0, lists: [] });
   });
 
-  it("says that it could not load when the company's rule can't be read", async () => {
+  it("says that it could not load the company's rule, and asks for it again by itself in a minute", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     serveSettings("error");
     renderBell(OWNER);
 
     await userEvent.click(screen.getByRole("button", { name: "Avisos" }));
-
     expect(await screen.findByRole("button", { name: "Não foi possível carregar. Tentar de novo." })).toBeInTheDocument();
+
+    serve(() => [waiting]);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+    expect(await screen.findByText(WAITING)).toBeInTheDocument();
   });
 });

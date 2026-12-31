@@ -170,6 +170,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
     pediu: "id",
     prioridade: "option",
   },
+  "/tarefas/execucoes": { ...PERIOD, rotina: "id", situacao: "option", responsavel: "id" },
   "/tarefas/observacoes": {
     ...PERIOD,
     area: "id",
@@ -178,6 +179,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
     autor: "id",
     tipo: "option",
   },
+  "/tarefas/rotinas": { area: "id", setor: "id", responsavel: "id" },
 };
 
 const NEUTRAL_PARAMS: ReadonlySet<string> = new Set(["aba", "publicado"]);

@@ -2333,17 +2333,17 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};Venda;004/2026;{};{};{};60000;A fixar;;;Por fixação;0;;01/03/2026;\
-                 30/06/2026;'- entregar em Paranaguá;;06/03/2026 09:00;;Quantidade de sacas;;;;;;;;;;",
+                 30/06/2026;'- entregar em Paranaguá;;06/03/2026 09:00;;Quantidade de sacas;;;;;;;;;;;",
                 s.sale_contract, s.buyer, s.soy, s.harvest
             ),
             format!(
                 "{};Compra;;{};{};{};30000;Preço fixo;125,00;;A prazo;30;;01/03/2026;30/04/2026;;\
-                 01/04/2026 09:00;06/03/2026 09:01;;Quantidade de sacas;;;;;;;;;;",
+                 01/04/2026 09:00;06/03/2026 09:01;;Quantidade de sacas;;;;;;;;;;;",
                 s.purchase_contract, s.producer, s.soy, s.harvest
             ),
             format!(
                 "{};Compra;CT-7781;{};{};{};6000,5;A fixar;;1,50;A prazo;;15/07/2026;01/05/2026;\
-                 31/05/2026;;;06/03/2026 09:02;07/03/2026 09:00;Quantidade de sacas;;;;;;;;;;",
+                 31/05/2026;;;06/03/2026 09:02;07/03/2026 09:00;Quantidade de sacas;;;;;;;;;;;",
                 s.removed_contract, s.producer, s.soy, s.harvest
             ),
         ],

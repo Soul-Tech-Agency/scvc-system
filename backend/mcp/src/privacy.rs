@@ -320,23 +320,21 @@ impl Employees {
     /// input purchase, a transaction or a drying cost item in a payroll category.
     pub fn payroll_write(&self, path: &str, path_args: &Map<String, Value>, body: &Value) -> bool {
         let collection = path.trim_start_matches('/').split('/').next();
-        let mut categories = body["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|item| &item["category_id"])
-            .chain([&body["category_id"]]);
+        let mut places = body["items"].as_array().into_iter().flatten().chain([body]);
         (collection == Some("categories") && body.get("is_payroll").is_some())
             || (matches!(
                 collection,
                 Some("titles" | "input-purchases" | "transactions" | "drying")
-            ) && categories.any(|id| {
-                id.as_str()
-                    .and_then(|id| Uuid::parse_str(id).ok())
-                    .is_some_and(|id| self.payroll_categories.contains(&id))
-            }))
+            ) && places.any(|place| self.in_payroll_category(place)))
             || path_args.values().any(|value| self.names_payroll(value))
             || self.names_payroll(body)
+    }
+
+    fn in_payroll_category(&self, place: &Value) -> bool {
+        place["category_id"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .is_some_and(|id| self.payroll_categories.contains(&id))
     }
 
     fn insert(&mut self, partner: &Value) {
@@ -765,8 +763,17 @@ fn drop_employees(
                 !is_payroll_record(record) && !is_payroll_record(&record["title"])
             });
         }
-        if operation_id == "finance_card_bill_get" {
-            restrict_bill_lines(&mut body["data"], employees);
+        match operation_id {
+            "finance_card_bill_get" => restrict_bill_lines(&mut body["data"], employees),
+            "finance_shareholder_position_get" => {
+                drop_position_totals(&mut body["data"], employees);
+            }
+            "finance_shareholder_position_list" if employees.payroll_titles => {
+                drop_fields(&mut body["data"], |key| {
+                    matches!(key, "company_owes_total" | "shareholder_owes_total" | "net")
+                });
+            }
+            _ => {}
         }
         if lists_titles(operation_id)
             && employees.payroll_titles
@@ -905,6 +912,29 @@ fn restrict_bill_lines(bill: &mut Value, employees: &Employees) {
     }
 }
 
+/// Whether a list of the block, at any depth, was cut at its ceiling (`truncated`).
+fn is_cut(block: &Value) -> bool {
+    block
+        .as_object()
+        .into_iter()
+        .flatten()
+        .any(|(key, value)| (key.ends_with("truncated") && value == true) || is_cut(value))
+}
+
+/// A sócio's position with a payroll line, which leaves the answer: every block that holds the
+/// line loses its total, and the position its net. In a company with a payroll title, a list cut
+/// at its ceiling counts as holding one, which may be among the lines left out.
+fn drop_position_totals(block: &mut Value, employees: &Employees) {
+    if (employees.names_payroll(block) || (employees.payroll_titles && is_cut(block)))
+        && let Some(fields) = block.as_object_mut()
+    {
+        fields.retain(|key, _| !matches!(key.as_str(), "total" | "net"));
+        fields
+            .values_mut()
+            .for_each(|field| drop_position_totals(field, employees));
+    }
+}
+
 /// A title list asking for the employees' pay or the payroll (AC-8c).
 pub fn asks_for_payroll(operation_id: &str, query: &Map<String, Value>) -> bool {
     lists_titles(operation_id)
@@ -936,6 +966,9 @@ fn is_employee_record(record: &Value, employees: &Employees) -> bool {
         || fields
             .get("params")
             .is_some_and(|params| employees.referenced_in(params))
+        || [&record["before"], &record["after"]]
+            .into_iter()
+            .any(|state| employees.in_payroll_category(state))
 }
 
 pub fn apply(
@@ -1555,6 +1588,150 @@ mod tests {
             full("audit_change_record_get", &mut one, &employees()),
             Err(UNAVAILABLE)
         );
+    }
+
+    #[test]
+    fn a_change_record_with_a_payroll_category_before_or_after_is_dropped() {
+        let (payroll, energy) = (Uuid::from_u128(7), Uuid::from_u128(8));
+        let mut employees = Employees::default();
+        employees.set_payroll(HashSet::new(), false, HashSet::from([payroll]));
+        let record = |id: &str, before: Option<Uuid>, after: Option<Uuid>| {
+            let title = |category: Uuid| json!({ "category_id": category, "description": "Conta" });
+            json!({ "id": id, "action": "finance.title.purge", "entity_id": "x",
+                    "before": before.map(title), "after": after.map(title) })
+        };
+        let mut body = json!({ "data": [
+            record("c1", Some(payroll), None),
+            record("c2", Some(energy), Some(payroll)),
+            record("c3", Some(energy), Some(energy)),
+        ] });
+
+        full("audit_change_record_list", &mut body, &employees).unwrap();
+
+        assert_eq!(
+            body["data"],
+            json!([record("c3", Some(energy), Some(energy))])
+        );
+        let mut one = json!({ "data": record("c1", Some(payroll), None) });
+        assert_eq!(
+            full("audit_change_record_get", &mut one, &employees),
+            Err(UNAVAILABLE)
+        );
+    }
+
+    #[test]
+    fn a_position_with_a_payroll_line_loses_every_total_that_counts_it() {
+        let employees = with_a_payroll_title();
+        let lines =
+            || json!([{ "title_id": "t1", "amount": 200 }, { "title_id": "t2", "amount": 300 }]);
+        let position = json!({ "data": {
+            "company_owes": { "total": 500, "open_payables": lines() },
+            "shareholder_owes": {
+                "total": 1_000,
+                "paid_bills": { "total": 500, "items": lines() },
+                "open_receivables": { "total": 500, "items": lines() },
+                "grain_debts": { "total_value": 0, "items": [] },
+            },
+            "net": { "amount": -500, "grain_value_missing": false },
+        } });
+
+        let mut shown = position.clone();
+        full("finance_shareholder_position_get", &mut shown, &employees).unwrap();
+        assert_eq!(shown, position);
+
+        for (list, blocks) in [
+            (
+                "/data/company_owes/open_payables",
+                &["/data/company_owes"][..],
+            ),
+            (
+                "/data/shareholder_owes/paid_bills/items",
+                &[
+                    "/data/shareholder_owes",
+                    "/data/shareholder_owes/paid_bills",
+                ][..],
+            ),
+            (
+                "/data/shareholder_owes/open_receivables/items",
+                &[
+                    "/data/shareholder_owes",
+                    "/data/shareholder_owes/open_receivables",
+                ][..],
+            ),
+        ] {
+            let mut body = position.clone();
+            body.pointer_mut(list).unwrap()[1]["title_id"] = json!(PAYROLL_TITLE);
+            let mut expected = position.clone();
+            expected
+                .pointer_mut(list)
+                .unwrap()
+                .as_array_mut()
+                .unwrap()
+                .pop();
+            for (block, key) in blocks
+                .iter()
+                .map(|block| (*block, "total"))
+                .chain([("/data", "net")])
+            {
+                expected
+                    .pointer_mut(block)
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(key);
+            }
+
+            full("finance_shareholder_position_get", &mut body, &employees).unwrap();
+            assert_eq!(body, expected, "{list}");
+        }
+    }
+
+    #[test]
+    fn a_list_cut_at_its_ceiling_counts_as_a_payroll_line_in_a_company_with_one() {
+        let position = |bills_cut: bool, payables_cut: bool| {
+            json!({ "data": {
+                "company_owes": {
+                    "total": 200,
+                    "open_payables": [{ "title_id": "t1", "amount": 200 }],
+                    "open_payables_truncated": payables_cut,
+                },
+                "shareholder_owes": {
+                    "total": 500,
+                    "paid_bills": { "total": 200, "truncated": bills_cut, "items": [] },
+                    "open_receivables": { "total": 300, "truncated": false, "items": [] },
+                },
+                "net": { "amount": -300, "grain_value_missing": false },
+            } })
+        };
+        let left_out = |mut shown: Value, employees: &Employees| {
+            full("finance_shareholder_position_get", &mut shown, employees).unwrap();
+            [
+                "/data/net",
+                "/data/company_owes/total",
+                "/data/shareholder_owes/total",
+                "/data/shareholder_owes/paid_bills/total",
+                "/data/shareholder_owes/open_receivables/total",
+            ]
+            .into_iter()
+            .filter(|total| shown.pointer(total).is_none())
+            .collect::<Vec<_>>()
+        };
+        let payroll = with_a_payroll_title();
+
+        assert_eq!(
+            left_out(position(true, false), &payroll),
+            [
+                "/data/net",
+                "/data/shareholder_owes/total",
+                "/data/shareholder_owes/paid_bills/total"
+            ]
+        );
+        assert_eq!(
+            left_out(position(false, true), &payroll),
+            ["/data/net", "/data/company_owes/total"]
+        );
+        assert!(left_out(position(false, false), &payroll).is_empty());
+        assert!(left_out(position(true, true), &employees()).is_empty());
     }
 
     #[test]

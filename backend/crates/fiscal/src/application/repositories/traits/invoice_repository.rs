@@ -303,6 +303,9 @@ pub trait InvoiceRepository: Send + Sync {
         Ok(HashMap::new())
     }
 
+    /// Refuses a received note whose month is closed: the month it was recorded in, or its own.
+    async fn check_month(&self, company_id: Uuid, invoice_id: Uuid) -> Result<(), RepositoryError>;
+
     async fn saved_by(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
     async fn register_received(

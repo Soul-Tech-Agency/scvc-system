@@ -12,6 +12,7 @@ use super::figure_rules::{encontro_shares, reversed_shares};
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
+use crate::enterprise::entities::broker_debit::BrokerDebit;
 use crate::enterprise::entities::commission::{
     Commission, CommissionLoad, CommissionMark, CommissionRecord,
 };
@@ -52,6 +53,17 @@ struct CommissionRow {
     value: Option<i64>,
     status: String,
     created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct BrokerDebitRow {
+    proposal_id: Uuid,
+    commission_id: Uuid,
+    created_at: DateTime<Utc>,
+    amount: i64,
+    seq: i16,
+    to_check: bool,
+    declined: bool,
 }
 
 impl CommissionRow {
@@ -360,6 +372,60 @@ impl CommissionRepository for PgCommissionRepository {
         .bind(company_id)
         .bind(brokerage_id)
         .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn broker_debits(
+        &self,
+        company_id: Uuid,
+        brokerage_id: Uuid,
+    ) -> Result<Vec<BrokerDebit>, RepositoryError> {
+        let rows: Vec<BrokerDebitRow> = sqlx::query_as(
+            "SELECT p.id AS proposal_id, p.commission_id, p.created_at,
+                    COALESCE(last.amount, p.amount) AS amount,
+                    COALESCE(last.seq, 0::smallint) AS seq,
+                    COALESCE(last.kind = 'to_check', false) AS to_check,
+                    COALESCE((SELECT d.kind = 'declined' FROM finance.broker_debit_events d
+                              WHERE d.proposal_id = p.id AND d.company_id = p.company_id
+                                AND d.kind IN ('declined', 'reopened')
+                              ORDER BY d.seq DESC LIMIT 1), false) AS declined
+             FROM finance.broker_debit_proposals p
+             LEFT JOIN LATERAL (SELECT e.amount, e.seq, e.kind FROM finance.broker_debit_events e
+                                WHERE e.proposal_id = p.id AND e.company_id = p.company_id
+                                ORDER BY e.seq DESC LIMIT 1) last ON true
+             WHERE p.company_id = $1 AND p.brokerage_id = $2",
+        )
+        .bind(company_id)
+        .bind(brokerage_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| BrokerDebit {
+                proposal_id: row.proposal_id,
+                company_id,
+                commission_id: row.commission_id,
+                created_at: row.created_at,
+                amount: row.amount,
+                seq: row.seq,
+                declined: row.declined,
+                to_check: row.to_check,
+            })
+            .collect())
+    }
+
+    async fn brokerage_of_debit(
+        &self,
+        company_id: Uuid,
+        proposal_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT brokerage_id FROM finance.broker_debit_proposals
+             WHERE company_id = $1 AND id = $2",
+        )
+        .bind(company_id)
+        .bind(proposal_id)
+        .fetch_optional(&self.pool)
         .await?)
     }
 

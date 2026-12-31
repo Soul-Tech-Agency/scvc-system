@@ -20,14 +20,14 @@ const CASES: readonly Case[] = [
   ["the owner of a grain merchant", "grain_merchant", owner, false, ["Dashboard", "Tickets", "A pagar", "Saldos"], true],
   ["the owner of a farm", "farm", owner, false, ["Dashboard", "Aplicações", "Colheitas", "A pagar"], true],
   ["a scale operator", "grain_merchant", can("ticket:read", "stock_balance:read"), false, ["Dashboard", "Tickets", "Saldos", "Minhas tarefas"], true],
-  ["whoever only creates manual tickets", "grain_merchant", can("manual_ticket:create"), false, ["Novo ticket", "Minhas tarefas"], true],
-  ["whoever reads tickets and nothing else", "grain_merchant", can("ticket:read"), false, ["Tickets", "Minhas tarefas"], true],
+  ["whoever only creates manual tickets", "grain_merchant", can("manual_ticket:create"), false, ["Novo ticket", "Minhas tarefas", "Hoje"], true],
+  ["whoever reads tickets and nothing else", "grain_merchant", can("ticket:read"), false, ["Tickets", "Minhas tarefas", "Hoje"], true],
   ["a farm manager", "farm", can("field_application:read", "field_harvest:read", "field:read"), false, ["Aplicações", "Colheitas", "Talhões", "Minhas tarefas"], true],
   ["an employee who can't see Dashboard", "farm", can("field_application:read"), true, ["Meu ponto", "Aplicações", "Minhas tarefas", "Início"], true],
   ["an employee who sees Dashboard", "farm", can("title:read"), true, ["Dashboard", "A pagar", "A receber", "Minhas tarefas"], true],
   ["an employee without permissions", "farm", can(), true, ["Início", "Meu ponto", "Minhas tarefas"], false],
   ["a member without permissions", "grain_merchant", can(), false, ["Início", "Minhas tarefas"], false],
-  ["whoever is filled from the menu", "farm", can("product:read", "partner:read"), false, ["Minhas tarefas", "Produtos", "Parceiros"], true],
+  ["whoever is filled from the menu", "farm", can("product:read", "partner:read"), false, ["Minhas tarefas", "Produtos", "Hoje", "Parceiros"], true],
 ];
 
 describe("bottomBarItems", () => {
@@ -47,13 +47,13 @@ describe("bottomBarItems", () => {
   it("skips a label that does not fit, in favor of the next one", () => {
     const { destinations } = bottomBarItems("farm", can("movement:read", "partner:read"));
 
-    expect(destinations.map((each) => each.label)).toEqual(["Minhas tarefas", "Saídas na cerealista", "Parceiros"]);
+    expect(destinations.map((each) => each.label)).toEqual(["Minhas tarefas", "Saídas na cerealista", "Hoje", "Parceiros"]);
   });
 
   it("never fills with an item that waits for the permission catalog", () => {
     const { destinations } = bottomBarItems("farm", can("camera:read"), { catalog: ["camera:read"] });
 
-    expect(destinations.map((each) => each.label)).toEqual(["Minhas tarefas"]);
+    expect(destinations.map((each) => each.label)).toEqual(["Minhas tarefas", "Hoje"]);
   });
 
   it("never shows what the menu hides, for any single permission", () => {

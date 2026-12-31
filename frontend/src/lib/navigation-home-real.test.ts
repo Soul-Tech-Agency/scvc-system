@@ -27,7 +27,7 @@ describe("the home rule on the real menu (Q144)", () => {
 
   it("does not land on Safras a cerealista member who only sees the closings there", () => {
     expect(homeHref("grain_merchant", restricted("finance_report:read", "purchase:read"))).toBe("/comercial/compras");
-    expect(homeHref("grain_merchant", restricted("finance_report:read"))).toBe("/tarefas/minhas");
+    expect(homeHref("grain_merchant", restricted("finance_report:read"))).toBe("/tarefas/hoje");
     expect(homeHref("grain_merchant", restricted("finance_report:read", "harvest:read", "purchase:read"))).toBe(
       "/estoque/safras",
     );

@@ -203,6 +203,7 @@ export function useUpdateContract(id: string) {
         queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: contractsTotalsKeys.all }),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
+        queryClient.invalidateQueries({ queryKey: CONTRACT_NOTICES_KEY }),
         refreshBrokerages(queryClient),
       ]);
     },
@@ -282,7 +283,6 @@ export function useRestoreContract() {
       Promise.all([
         refreshContracts(queryClient),
         queryClient.invalidateQueries({ queryKey: contractNumberKeys.all }),
-        queryClient.invalidateQueries({ queryKey: CONTRACT_NOTICES_KEY }),
       ]),
   });
 }

@@ -181,7 +181,12 @@ impl UpdateTransactionUseCase {
             planting_id,
         })?;
         if planting_id != stored.planting_id() {
-            require_planting(&self.ports, actor.company_id(), planting_id).await?;
+            require_planting(
+                self.ports.plantings.as_ref(),
+                actor.company_id(),
+                planting_id,
+            )
+            .await?;
         }
         if !changed {
             return Ok(None);

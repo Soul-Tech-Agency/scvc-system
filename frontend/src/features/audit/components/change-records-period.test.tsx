@@ -255,7 +255,7 @@ describe("ChangeRecordsPage period and paging", () => {
   it("offers a kind of record and an action seen in the data that the registry lacks, as they came", async () => {
     const odd = aChangeRecord({
       id: "cr9",
-      action: "weighing.partner_purged",
+      action: "exemplo.coisa_feita",
       entity: "ticket_group",
       before: null,
       after: { tickets: 3 },
@@ -264,7 +264,7 @@ describe("ChangeRecordsPage period and paging", () => {
     renderPage(<ChangeRecordsPage />);
 
     await screen.findByRole("table", { name: TABLE });
-    expect(screen.getByRole("link", { name: "weighing.partner_purged" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "exemplo.coisa_feita" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "Registro: Todos" }));
     const kinds = (await screen.findAllByRole("option")).map((option) => option.textContent);
     expect(kinds.at(-1)).toBe("ticket_group");
@@ -273,7 +273,7 @@ describe("ChangeRecordsPage period and paging", () => {
 
     await userEvent.click(screen.getByRole("combobox", { name: "Ação: Todas" }));
     const actions = (await screen.findAllByRole("option")).map((option) => option.textContent);
-    expect(actions.at(-1)).toBe("weighing.partner_purged");
+    expect(actions.at(-1)).toBe("exemplo.coisa_feita");
   });
 
   it("lets a code it has not seen be searched by what is typed", async () => {
@@ -282,11 +282,11 @@ describe("ChangeRecordsPage period and paging", () => {
 
     await screen.findByRole("table", { name: TABLE });
     await userEvent.click(screen.getByRole("combobox", { name: "Registro: Todos" }));
-    await userEvent.type(await screen.findByRole("combobox", { name: "Buscar registro" }), "conta");
+    await userEvent.type(await screen.findByRole("combobox", { name: "Buscar registro" }), "conta para");
 
     await waitFor(() => {
       const labels = screen.getAllByRole("option").map((option) => option.textContent);
-      expect(labels).toEqual(["Conta para pagamento do parceiro", "Conta bancária ou caixa", "Conta a pagar ou a receber", "Conta de acesso"]);
+      expect(labels).toEqual(["Conta para pagamento do parceiro"]);
     });
   });
 

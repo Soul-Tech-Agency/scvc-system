@@ -9,6 +9,7 @@ mod gateways;
 mod jobs;
 mod middleware;
 mod openapi;
+mod outbox_events;
 mod router;
 mod server;
 mod upload_events;
@@ -374,6 +375,8 @@ fn subscribers(
         adapters::printable_forms_pdfs(gateways.file_storage.clone()),
     ));
     subscribers.extend(dashboard::subscribers(pool.clone()));
+    let last = outbox_events::CompanyPurgedSubscriber::new(pool.clone(), &subscribers);
+    subscribers.push(Arc::new(last));
     subscribers
 }
 
@@ -754,6 +757,14 @@ mod tests {
     #[tokio::test]
     async fn the_end_of_a_membership_reaches_the_time_clock_limits() {
         assert!(registered(&[]).contains(&("time_clock_limits.MemberRemoved", "MemberRemoved")));
+    }
+
+    #[tokio::test]
+    async fn the_subscriber_that_clears_the_queue_comes_after_every_other() {
+        assert_eq!(
+            registered(&[]).last(),
+            Some(&("outbox.CompanyPurged", "CompanyPurged"))
+        );
     }
 
     #[tokio::test]

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Plus, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -14,10 +14,11 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
-import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
+import { FieldErrorMessage, FieldLabelText, FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { MoneyInput } from "@/components/shared/money-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { WarningNote } from "@/components/shared/warning-note";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -26,7 +27,7 @@ import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/pro
 import { QuantityInput } from "@/components/shared/quantity-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { FieldLegend, FieldSet } from "@/components/ui/field";
+import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
@@ -52,7 +53,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
-import { parseQuantity, productUnitSymbol, type QuantityUnit } from "@/lib/units";
+import { formatQuantity, parseQuantity, productUnitSymbol, quantityDecimalsMessage, type QuantityUnit } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
@@ -97,6 +98,8 @@ export const INPUT_PURCHASE_FORM_TEXTS = {
   items: "Itens",
   add: "Adicionar item",
   costHelp: "O valor de toda a quantidade, não o preço de uma unidade.",
+  perPackage: "por embalagem",
+  quantityCleared: "Quantidade apagada. Digite de novo.",
   grain: "É grão: use a compra de grão.",
   grainHint: "Use a compra de grão.",
   expenseHint: "Escolha uma categoria de despesa.",
@@ -112,7 +115,14 @@ export const INPUT_PURCHASE_FORM_TEXTS = {
   paid: "Já foi pago",
 };
 
-const EMPTY_ITEM: InputPurchaseItemInput = { product: null, unit: null, quantity: null, cost: null };
+const EMPTY_ITEM: InputPurchaseItemInput = {
+  product: null,
+  unit: null,
+  packageGrams: null,
+  quantity: null,
+  fromPackages: false,
+  cost: null,
+};
 
 const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
   codes: {
@@ -183,7 +193,7 @@ const STOCK_UNITS: Readonly<Record<string, QuantityUnit>> = { liter: "L", kilogr
 
 const STOCK_UNIT_WORDS: Partial<Record<QuantityUnit, string>> = { L: "litros", kg: "quilos", un: "unidades" };
 
-type Preset = ExpensePreset & { productUnit: QuantityUnit | null };
+type Preset = ExpensePreset & { productUnit: QuantityUnit | null; packageGrams?: number | null };
 
 function presetDefaults(preset: Preset, today: string): InputPurchaseFormInput {
   return {
@@ -192,6 +202,7 @@ function presetDefaults(preset: Preset, today: string): InputPurchaseFormInput {
       {
         product: preset.productUnit === null ? null : preset.productId,
         unit: preset.productUnit,
+        packageGrams: preset.packageGrams,
         quantity: stockQuantity(preset, preset.productUnit),
         cost: preset.amount,
         fromRequest: true,
@@ -213,12 +224,62 @@ function requestQuantityNote(preset: Preset | null, unit: QuantityUnit | null): 
   return `O pedido foi de ${preset.quantityText}. Digite a quantidade na unidade do estoque: ${word}.`;
 }
 
+function wholePackages(quantity: number | null, packageGrams: number | null): number | null {
+  return quantity !== null && packageGrams && quantity % packageGrams === 0 ? quantity / packageGrams : null;
+}
+
 function itemIndexOf(field: string | null): number | null {
   const match = field ? /items(?:\[|\.)(\d+)/.exec(field) : null;
   return match ? Number(match[1]) : null;
 }
 
 type PurchaseForm = UseFormReturn<InputPurchaseFormInput, unknown, InputPurchaseFormValues>;
+
+function PackagesField({
+  id,
+  label,
+  value,
+  hasQuantity,
+  describedBy,
+  onChange,
+  onBlur,
+}: {
+  id: string;
+  label: ReactNode;
+  value: number | null;
+  hasQuantity: boolean;
+  describedBy: string | undefined;
+  onChange: (value: number | null) => void;
+  onBlur: (event: FocusEvent<HTMLInputElement>) => void;
+}) {
+  const [refused, setRefused] = useState<string | null>(null);
+  if (refused !== null && hasQuantity) setRefused(null);
+  const invalid = refused !== null;
+  const errorId = `${id}-error`;
+  return (
+    <Field data-invalid={invalid || undefined} className="mt-2">
+      <FieldLabel htmlFor={id}>
+        <FieldLabelText label={label} optional />
+      </FieldLabel>
+      <NumberTextInput
+        id={id}
+        inputMode="numeric"
+        className="text-right tabular-nums"
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? errorId : describedBy}
+        value={refused ?? (value === null ? "" : String(value))}
+        sanitize={(text) => text.replace(/[^\d.,]/g, "")}
+        onChange={(text) => {
+          const whole = !/[.,]/.test(text);
+          setRefused(whole ? null : text);
+          onChange(whole && text !== "" ? Number(text) : null);
+        }}
+        onBlur={onBlur}
+      />
+      {invalid ? <FieldErrorMessage id={errorId} message={quantityDecimalsMessage("un")} /> : null}
+    </Field>
+  );
+}
 
 function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | null }) {
   const helpId = useId();
@@ -233,11 +294,26 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
   const polite = usePoliteText(totalText);
   const totalInvalid = submitCount > 0 && total <= 0;
   useFocusOnSubmit(totalLine, totalInvalid, submitCount);
+  const [spoken, setSpoken] = useState("");
+  const quantityStatus = usePoliteText(spoken);
 
   const live = (index: number) => () => index < form.getValues("items").length;
 
   const describedBy = (base: string | undefined, ...extra: string[]) =>
     [base, ...extra].filter(Boolean).join(" ") || undefined;
+
+  const typePackages = (index: number, packageGrams: number, packages: number | null) => {
+    const grams = packages === null ? null : packages * packageGrams;
+    if (grams !== null && !Number.isSafeInteger(grams)) return;
+    form.setValue(`items.${index}.fromPackages`, grams !== null);
+    form.setValue(`items.${index}.quantity`, grams, { shouldDirty: true, shouldValidate: grams !== null });
+    setSpoken(grams === null ? "" : `Item ${index + 1}: ${formatQuantity(grams, "kg")}`);
+  };
+
+  const leavePackages = (index: number) => {
+    const name = `items.${index}.quantity` as const;
+    form.setValue(name, form.getValues(name), { shouldTouch: true, shouldValidate: true });
+  };
 
   const productField = (index: number, hideLabel: boolean) => (
     <FormField
@@ -260,11 +336,17 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
             product.category === "grain" ? { disabled: true, note: INPUT_PURCHASE_FORM_TEXTS.grain } : undefined
           }
           onChange={(next, product) => {
+            const item = form.getValues(`items.${index}`);
             const unit = product ? productUnitSymbol(product.unit) : null;
-            if (unit !== form.getValues(`items.${index}.unit`)) {
+            const packageGrams = product?.package_grams ?? null;
+            if (unit !== item.unit || (item.fromPackages && packageGrams !== item.packageGrams)) {
               form.setValue(`items.${index}.unit`, unit);
               form.setValue(`items.${index}.quantity`, null);
+              if (item.fromPackages && unit) {
+                setSpoken(`Item ${index + 1}: ${INPUT_PURCHASE_FORM_TEXTS.quantityCleared}`);
+              }
             }
+            form.setValue(`items.${index}.packageGrams`, packageGrams);
             field.onChange(next);
           }}
           onBlur={rowBlur(field.onBlur, live(index))}
@@ -280,13 +362,24 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
     const cost = typeof item?.cost === "number" ? item.cost : null;
     const perUnit = unit ? unitCost(cost, quantity, unit) : null;
     const perUnitId = `${helpId}-per-${index}`;
+    const packageGrams = item?.packageGrams ?? null;
+    const packages = wholePackages(quantity, packageGrams);
+    const perPackage = unitCost(cost, packages, "un");
+    const packagesId = `${helpId}-packages-${index}`;
+    const perPackageId = `${packagesId}-per`;
     return (
       <div className="flex flex-col gap-1">
         <FormField
           control={form.control}
           name={`items.${index}.quantity`}
           hideLabel={hideLabel}
-          note={item?.fromRequest ? requestQuantityNote(preset, unit) : undefined}
+          note={
+            unit && item?.fromPackages && quantity === null
+              ? INPUT_PURCHASE_FORM_TEXTS.quantityCleared
+              : item?.fromRequest
+                ? requestQuantityNote(preset, unit)
+                : undefined
+          }
           label={
             <>
               Quantidade{" "}
@@ -302,17 +395,50 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
                 name={field.name}
                 unit={unit}
                 value={field.value}
-                onChange={field.onChange}
-                onBlur={rowBlur(field.onBlur, live(index))}
+                onChange={(next) => {
+                  if (item?.fromPackages) {
+                    form.setValue(`items.${index}.fromPackages`, false);
+                    setSpoken("");
+                  }
+                  field.onChange(next);
+                }}
+                onBlur={(event) => {
+                  if (event.relatedTarget?.id !== packagesId) rowBlur(field.onBlur, live(index))();
+                }}
               />
             ) : (
               <Input {...controlProps} ref={field.ref} name={field.name} value="" disabled readOnly />
             )
           }
         />
+        {unit && packageGrams ? (
+          <PackagesField
+            id={packagesId}
+            label={
+              <>
+                {`Embalagens de ${formatQuantity(packageGrams, "kg")}`}{" "}
+                <span className="sr-only">{`do item ${index + 1}`}</span>
+              </>
+            }
+            value={packages}
+            hasQuantity={item?.quantity != null}
+            describedBy={perPackage === null ? undefined : perPackageId}
+            onChange={(next) => typePackages(index, packageGrams, next)}
+            onBlur={(event) => {
+              if (event.relatedTarget?.getAttribute("name") !== `items.${index}.quantity`) {
+                rowBlur(() => leavePackages(index), live(index))();
+              }
+            }}
+          />
+        ) : null}
         {perUnit !== null && unit ? (
           <p id={perUnitId} className="text-sm text-muted-foreground">
             <Money value={perUnit} per={unit} />
+          </p>
+        ) : null}
+        {perPackage !== null ? (
+          <p id={perPackageId} className="text-sm text-muted-foreground">
+            <Money value={perPackage} /> {INPUT_PURCHASE_FORM_TEXTS.perPackage}
           </p>
         ) : null}
       </div>
@@ -445,6 +571,9 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
         </p>
         <p role="status" className="sr-only">
           {polite}
+        </p>
+        <p role="status" className="sr-only">
+          {quantityStatus}
         </p>
         {totalInvalid ? (
           <FieldErrorMessage id={`${totalId}-error`} message={INPUT_PURCHASE_MESSAGES.total} />
@@ -812,8 +941,10 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         form.setValue(`items.${line}.product`, null, typed);
         form.setValue(`items.${line}.unit`, null, typed);
         form.setValue(`items.${line}.quantity`, null, typed);
+        form.setValue(`items.${line}.fromPackages`, false);
       } else if (next.quantityText !== preset.quantityText) {
         form.setValue(`items.${line}.quantity`, stockQuantity(next, form.getValues(`items.${line}.unit`)), typed);
+        form.setValue(`items.${line}.fromPackages`, false);
       }
       form.setValue(`items.${line}.cost`, next.amount, typed);
     }
@@ -1013,7 +1144,12 @@ function PresetForm({ preset, productId }: { preset: ExpensePreset; productId: s
   if (product.isPending) return <LoadingState rows={5} />;
   if (!product.data && !gone) return <ErrorAlert message={errorMessage(product.error)} onRetry={() => void product.refetch()} />;
   const unit = gone ? null : productUnitSymbol(product.data?.unit);
-  return <InputPurchaseForm preset={{ ...preset, productUnit: unit }} productGone={gone} />;
+  return (
+    <InputPurchaseForm
+      preset={{ ...preset, productUnit: unit, packageGrams: product.data?.package_grams }}
+      productGone={gone}
+    />
+  );
 }
 
 export function InputPurchaseFormPage({ preset = null }: { preset?: ExpensePreset | null }) {

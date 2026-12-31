@@ -21,6 +21,8 @@ pub struct SendCodeRequest {
     pub destination: String,
     pub code: String,
     pub expires_at: DateTime<Utc>,
+    /// Whether an earlier try of the event failed.
+    pub retried: bool,
     pub inbox: InboxEntry,
 }
 
@@ -78,6 +80,7 @@ impl SendCodeUseCase {
         )
         .await;
         if let Err(error) = &sent
+            && request.retried
             && SendFailure::of(error) == Some(SendFailure::Refused)
         {
             self.delivery_repository
@@ -127,6 +130,7 @@ mod tests {
             destination: destination.to_string(),
             code: "123456".to_string(),
             expires_at: Utc::now() + TimeDelta::minutes(10),
+            retried: false,
             inbox: inbox("notification.LoginCodeRequested"),
         }
     }
@@ -320,7 +324,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_address_ends_the_event_and_a_send_that_times_out_is_tried_again() {
+    async fn a_refusal_ends_an_event_tried_before_and_a_send_that_times_out_is_tried_again() {
         for (failure, ended) in [(SendFailure::Refused, true), (SendFailure::TimedOut, false)] {
             let repository = Arc::new(FakeDeliveryRepository::default());
             let usecase = SendCodeUseCase::new(
@@ -331,7 +335,8 @@ mod tests {
                 )),
                 APP_NAME.to_string(),
             );
-            let request = request(LoginCodePurpose::Login, Channel::Email, "ana@example.com");
+            let mut request = request(LoginCodePurpose::Login, Channel::Email, "ana@example.com");
+            request.retried = true;
             let entry = request.inbox;
 
             let result = usecase.handle(&Caller::system(None), request).await;
@@ -340,6 +345,28 @@ mod tests {
             assert_eq!(repository.inbox_has(&entry), ended, "{failure}");
             assert!(repository.all().is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn a_code_refused_in_its_first_try_is_sent_in_the_second_however_late_the_first_was() {
+        let repository = Arc::new(FakeDeliveryRepository::default());
+        let mut entry = inbox("notification.LoginCodeRequested");
+        entry.event_id = Uuid::parse_str("0190a8a8-7b1c-7c3e-8f00-0000000000a1").unwrap();
+        let refusing = FakeMessageGateway::failing_with(SendFailure::Refused, &["ana@example.com"]);
+
+        let mut results = Vec::new();
+        for (retried, gateway) in [(false, refusing), (true, FakeMessageGateway::default())] {
+            let usecase =
+                SendCodeUseCase::new(repository.clone(), Arc::new(gateway), APP_NAME.to_string());
+            let mut request = request(LoginCodePurpose::Login, Channel::Email, "ana@example.com");
+            request.retried = retried;
+            request.inbox = entry;
+            let sent = usecase.handle(&Caller::system(None), request).await;
+            results.push((sent.is_ok(), repository.inbox_has(&entry)));
+        }
+
+        assert_eq!(results, [(false, false), (true, true)]);
+        assert_eq!(repository.all().len(), 1);
     }
 
     #[tokio::test]

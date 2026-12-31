@@ -49,6 +49,7 @@ type RegisterPath =
   | "/purchase-requests/{id}/quotes"
   | "/tasks"
   | "/observations"
+  | "/routines"
   | "/employees/{id}/time-punches";
 type Confirmation = { flag: string; code: string; button: string };
 

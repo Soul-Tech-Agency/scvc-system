@@ -1237,6 +1237,15 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
             return Err(conflict("commissions_reversed_one_way"));
         }
     }
+    for event in &changes.broker_debit_events {
+        if state
+            .broker_debit_events
+            .iter()
+            .any(|stored| (stored.proposal_id, stored.seq) == (event.proposal_id, event.seq))
+        {
+            return Err(conflict("broker_debit_events_seq_key"));
+        }
+    }
     for change in &changes.commissions {
         let commission = change.entity();
         let known = state
@@ -1498,6 +1507,7 @@ impl UnitOfWork for FakeFinance {
             credit: _,
             paid_by_other,
             transactions,
+            statement_match: _,
             categories,
             titles,
             purged_titles,
@@ -1547,6 +1557,7 @@ impl UnitOfWork for FakeFinance {
             deleted_commissions,
             commission_reversals,
             broker_debit_proposals,
+            broker_debit_events,
             commission_marks,
             quality_standards,
             contract_qualities,
@@ -1924,6 +1935,7 @@ impl UnitOfWork for FakeFinance {
         });
         state.commission_reversals.extend(commission_reversals);
         state.broker_debit_proposals.extend(broker_debit_proposals);
+        state.broker_debit_events.extend(broker_debit_events);
         for removed in removed_partner_attachments {
             if let Some(stored) = state
                 .partner_contract_attachments
@@ -1967,7 +1979,7 @@ impl UnitOfWork for FakeFinance {
                 .contracts
                 .iter()
                 .filter(|contract| {
-                    contract.company_id() == company_id && contract.partner_id() == partner_id
+                    contract.company_id() == company_id && contract.is_buyer(partner_id)
                 })
                 .map(|contract| contract.id())
                 .collect();
@@ -1991,6 +2003,28 @@ impl UnitOfWork for FakeFinance {
                         reversed.reason =
                             crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string();
                     }
+                }
+            }
+            let named: Vec<Uuid> = state
+                .contracts
+                .iter()
+                .filter(|contract| contract.company_id() == company_id)
+                .filter(|contract| {
+                    contract.is_buyer(partner_id)
+                        || state.brokerages.iter().any(|brokerage| {
+                            brokerage.contract_id() == contract.id()
+                                && brokerage.broker_id() == partner_id
+                        })
+                })
+                .map(|contract| contract.id())
+                .collect();
+            for id in named {
+                if let Some(reason) = state
+                    .contract_marks
+                    .get_mut(&id)
+                    .and_then(|marks| marks.removal.as_mut()?.reason.as_mut())
+                {
+                    *reason = crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string();
                 }
             }
             for settlement in &mut state.settlements {

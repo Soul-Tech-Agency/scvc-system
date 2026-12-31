@@ -183,7 +183,8 @@ pub(super) async fn write(
     Ok(())
 }
 
-/// The partner was forgotten: what was typed on the advances of his contracts goes with him.
+/// The partner was forgotten: what was typed on the advances of his contracts, also as an additional
+/// buyer, goes with him, and why a contract of his, or one he brokered, was removed or opened again.
 pub(super) async fn forget_texts(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -196,13 +197,33 @@ pub(super) async fn forget_texts(
                reversal_reason = CASE WHEN a.reversal_reason IS NOT NULL THEN $3 END
            FROM finance.contracts c
            WHERE c.id = a.contract_id AND c.company_id = a.company_id
-             AND c.company_id = $1 AND c.partner_id = $2
+             AND c.company_id = $1
+             AND (c.partner_id = $2
+                  OR EXISTS (SELECT 1 FROM finance.contract_buyers b
+                             WHERE b.contract_id = c.id AND b.partner_id = $2))
            RETURNING a.id
          )
          UPDATE finance.contract_advance_moves m SET reversal_reason = $3
          FROM theirs
          WHERE m.contract_advance_id = theirs.id AND m.company_id = $1
            AND m.reversed_at IS NOT NULL",
+    )
+    .bind(company_id)
+    .bind(partner_id)
+    .bind(FORGOTTEN_REASON)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE finance.contracts c
+         SET removal_reason = CASE WHEN c.removal_reason IS NOT NULL THEN $3 END,
+             reopen_reason = CASE WHEN c.reopen_reason IS NOT NULL THEN $3 END
+         WHERE c.company_id = $1
+           AND (c.removal_reason IS NOT NULL OR c.reopen_reason IS NOT NULL)
+           AND (c.partner_id = $2
+                OR EXISTS (SELECT 1 FROM finance.contract_buyers b
+                           WHERE b.contract_id = c.id AND b.partner_id = $2)
+                OR EXISTS (SELECT 1 FROM finance.brokerages k
+                           WHERE k.contract_id = c.id AND k.broker_id = $2))",
     )
     .bind(company_id)
     .bind(partner_id)

@@ -130,8 +130,7 @@ function InlineAction({
   onCharge: (debt: GrainDebt) => void;
 }) {
   if (!canCharge) return null;
-  if (debt.is_residue) return <ResidueNote />;
-  if (!debt.actions.charge) return null;
+  if (!debt.actions.charge) return debt.is_residue ? <ResidueNote /> : null;
   return (
     <Button
       type="button"

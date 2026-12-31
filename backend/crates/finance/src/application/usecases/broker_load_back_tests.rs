@@ -16,6 +16,7 @@ use super::fixation::register::{RegisterFixationRequest, RegisterFixationUseCase
 use super::fixation::remove::{RemoveFixationRequest, RemoveFixationUseCase};
 use super::fixtures::{Kit, date, inbox, moment, sacks};
 use super::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase, MovementOutcome};
+use super::not_charged::origin_guard::testing::not_charge;
 use super::purchase::ContractInput;
 use super::purchase::update::{UpdatePurchaseRequest, UpdatePurchaseUseCase};
 use super::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
@@ -26,6 +27,7 @@ use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commission_rate::CommissionRate::{
     self, Fixed, PerSack, Percentage,
@@ -76,7 +78,10 @@ impl Scene {
         pricing: Pricing,
         rate: CommissionRate,
     ) -> Self {
-        let kit = Kit::new();
+        let mut kit = Kit::new();
+        if let Some(repositories) = repositories {
+            kit.repositories = repositories;
+        }
         let contract = Contract::new(
             kit.company_id,
             ContractTerms {
@@ -115,7 +120,7 @@ impl Scene {
             },
         );
         let scene = Self {
-            repositories: repositories.unwrap_or_else(|| kit.repositories.clone()),
+            repositories: kit.repositories.clone(),
             kit,
             contract,
             old,
@@ -148,6 +153,28 @@ impl Scene {
         assert_eq!(scene.owed().await, (10_000, 0));
         scene.pay(paid).await;
         scene
+    }
+
+    /// Two loads of R$ 50,00 to a broker who left. He got R$ 40,00 of the first one and forgave
+    /// its other R$ 10,00 and R$ 40,00 of the second; the last R$ 10,00 were passed on.
+    pub async fn forgiven(repositories: Option<Repositories>) -> Self {
+        let scene = Self::new(repositories, ContractKind::Sale, PerSack(10), 4_000).await;
+        let bill = scene.bill(scene.old.id()).await.unwrap();
+        not_charge(&scene.kit, &bill, 5_000).await;
+        scene.replace(PerSack(15), 9_000, Some(1_000)).await;
+        scene
+    }
+
+    /// What each debit proposed to who left is worth, the oldest first.
+    pub async fn debits(&self) -> Vec<i64> {
+        self.repositories
+            .commissions
+            .broker_debits(self.kit.company_id, self.old.id())
+            .await
+            .unwrap()
+            .iter()
+            .map(|debit| debit.amount)
+            .collect()
     }
 
     async fn store(&self, fill: impl FnOnce(&mut Changes)) {
@@ -476,6 +503,62 @@ async fn it_comes_back_the_same_whatever_was_corrected_and_however_many_times() 
                 );
             }
         }
+    }
+}
+
+/// What he was paid for the load pays it again: nobody asks it back any more.
+#[tokio::test]
+async fn the_debit_of_a_load_leaves_when_it_is_launched_again() {
+    let scene = Scene::new(None, ContractKind::Sale, PerSack(10), 6_000).await;
+    scene.replace(PerSack(15), 6_000, Some(4_000)).await;
+    let load = scene.loads[0];
+    scene.undo(load).await;
+    let proposed: Vec<i64> = scene
+        .kit
+        .store
+        .state()
+        .broker_debit_proposals
+        .iter()
+        .map(|proposal| proposal.amount())
+        .collect();
+    assert_eq!(proposed, [5_000]);
+
+    scene.launch(load.ticket, DAYS[0], 500).await;
+
+    let changes: Vec<_> = scene
+        .kit
+        .store
+        .state()
+        .broker_debit_events
+        .iter()
+        .map(|event| (event.kind, event.cause, event.amount))
+        .collect();
+    assert_eq!(
+        changes,
+        [(
+            BrokerDebitEventKind::Canceled,
+            Some(BrokerDebitCause::LoadBack),
+            0
+        )]
+    );
+}
+
+/// The first load back pays itself with the R$ 40,00 he got for it. The second one, which he forgave,
+/// leaves them to be given back.
+#[tokio::test]
+async fn a_load_that_comes_back_takes_off_the_debit_the_money_it_had() {
+    for (back, left) in [(0, 0), (1, 4_000)] {
+        let scene = Scene::forgiven(None).await;
+        for load in &scene.loads {
+            scene.undo(*load).await;
+        }
+        assert_eq!(scene.debits().await, [4_000]);
+
+        scene
+            .launch(scene.loads[back].ticket, DAYS[back], 500)
+            .await;
+
+        assert_eq!(scene.debits().await, [left]);
     }
 }
 

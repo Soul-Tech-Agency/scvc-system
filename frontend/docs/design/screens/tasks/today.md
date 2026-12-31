@@ -1,12 +1,12 @@
 # Hoje
 
-**Route:** `/tarefas/hoje` · **Layout:** App · **Phone-first** (6.22) · **Users:** every employee (the farm hand, the weigher, the farm manager) and anyone with routines or tasks · **Permission to open:** every member (no permission); the block "Vistoria de hoje" needs `observation:create`
+**Route:** `/tarefas/hoje` · **Layout:** App · **Phone-first** (6.22) · **Users:** every employee (the farm hand, the weigher, the farm manager) and anyone with routines or tasks · **Permission to open:** every member (no permission); the block "Vistoria de hoje", not built yet, needs `observation:create`
 
 Rules: `backend/crates/tasks/docs/routines.md` (Hoje, RoutineRun, Concluding a run), `backend/crates/tasks/docs/tasks.md` (Minhas tarefas), tasks-and-routines **AC-25**, **AC-9**. Patterns: `design-system.md` 6.6, 6.9, 6.22, 7.4.
 
 ## Purpose
 
-One screen for the question "what do I have to do today?": the routines due today to check off, the tasks that are late or due today, and, for who does the round, how much of the inspection is left. It is the first screen of a member who has nothing else to read: the home of the app (`/`) lands on Início (`screens/staff/employee-home.md`) for a member linked to a current employee, and here for a member who is not an employee and has nothing else (`navigation.md`, the home rule). Hoje stays one tap from Início ("Minhas tarefas de hoje").
+One screen for the question "what do I have to do today?": the routines due today to check off, the tasks that are late or due today, and, for who does the round, how much of the inspection is left. The home of the app (`/`) lands on Início (`screens/staff/employee-home.md`) for a member linked to a current employee and for every member without any permission, and here for a member who is not an employee, has some permission and has nothing else to read (`navigation.md`, the home rule). Hoje stays one tap from Início ("Minhas tarefas de hoje"), and that is how who has no permission gets here: his short menu does not have it.
 
 It does not repeat Minhas tarefas: it shows only what is late or due today, and links to the full list. The routines are shown here and nowhere else for the employee.
 
@@ -23,29 +23,35 @@ Phone (360 px):
 |                                |
 | Rotinas de hoje   1 de 3 feitas|  h2
 | +----------------------------+ |
-| | Tratar as galinhas         | |
-| | Galinheiro · 3 itens       | |
-| | [Pendente]                 | |
-| +----------------------------+ |
 | | Limpar a moega             | |
 | | Silo · 5 itens             | |
 | | [Pendente]                 | |
 | +----------------------------+ |
+| +----------------------------+ |
+| | Tratar as galinhas         | |
+| | Galinheiro · 3 itens       | |
+| | [Pendente]                 | |
+| +----------------------------+ |
+| +----------------------------+ |
 | | Dar água aos bezerros      | |
-| | Animais · 2 itens   [Feita]| |
+| | Animais · 2 itens          | |
+| | [Feita]                    | |
 | +----------------------------+ |
 |                                |
-| Tarefas para hoje          2   |  h2
+| Tarefas para hoje (2)          |  h2
 | +----------------------------+ |
 | | Trocar lâmpada da moega    | |
-| | nº 1 · [Atrasada · 2 dias] | |
+| | nº 1 · Silos e Armazenagem | |
+| | [Atrasada · 2 dias]        | |
+| +----------------------------+ |
 | +----------------------------+ |
 | | Limpar o pátio             | |
-| | nº 7 · [Vence hoje]        | |
+| | nº 7 · Barracão            | |
+| | [Vence hoje]               | |
 | +----------------------------+ |
 | Ver todas as minhas tarefas (5)|  link
 |                                |
-| Vistoria de hoje               |  h2 (observation:create)
+| Vistoria de hoje               |  h2 (not built yet)
 | 3 setores faltam visitar.      |
 | [      Fazer a vistoria      ] |
 +--------------------------------+
@@ -66,8 +72,8 @@ Each block loads and fails on its own, so one slow call never hides the others.
 | Part | Content | API field |
 |---|---|---|
 | Heading | "Rotinas de hoje" and, at the right, "{feitas} de {total} feitas" (`text-sm`, `tabular-nums`) | `status` of each run |
-| Row | the run's title as a link to `/tarefas/execucoes/{id}`; below, "{setor ou área} · {n} itens" ("sem itens" when the routine has none); a badge at the end: **Pendente** or **Feita** | `title`, `sector`/`area`, `items`, `status` |
-| Order | pending first (by title, the API's order), then the done ones, which are drawn in `text-muted-foreground` | |
+| Row | the run's title as a link to `/tarefas/execucoes/{id}`; below, "{setor ou área} · {n} itens" ("sem itens" when the routine has none); a badge: **Pendente** or **Feita** | `title`, `sector`/`area`, `items`, `status` |
+| Order | pending first (by title, the API's order), then the done ones | |
 
 A run that is done shows "Feita"; the rest of the card is the same link, so the person can still open it and read what was checked. The block is hidden when the person has no run today. Tapping a row opens the run (`routine-run.md`), where the items are checked; nothing is concluded from Hoje, so a row has no button.
 
@@ -75,9 +81,11 @@ Source: `GET /routine-runs/mine` (`tasks_routine_run_list_mine`) → the caller'
 
 ### Tarefas para hoje
 
-The person's open tasks that are **Atrasada** or **Vence hoje**, from the same call as Minhas tarefas (`GET /tasks/mine?per_page=100`, filtered on the screen by `situation`). Each is a compact `WorkItemCard` without a button: the title link, "nº {número}", and the situation badge with the days ("Atrasada · 2 dias", "Vence hoje"). At most 5 are listed; under them the link "Ver todas as minhas tarefas ({total de abertas})" goes to `/tarefas/minhas`. With none late or due today but with open tasks the block says one line: "Nenhuma tarefa atrasada nem para hoje." and keeps the link. With no open task at all the block is hidden.
+The person's open tasks that are **Atrasada** or **Vence hoje**, from the same call as Minhas tarefas (`GET /tasks/mine?per_page=100`, filtered on the screen by `situation`). The heading counts them. Each is a `WorkItemCard` without a button: the title link, the context line of Minhas tarefas ("nº 1 · Silos e Armazenagem"), and the situation badge with the days ("Atrasada · 2 dias", "Vence hoje"). At most 5 are listed; under them the link "Ver todas as minhas tarefas ({total de abertas})" goes to `/tarefas/minhas`. With none late or due today but with open tasks the block says one line: "Nenhuma tarefa atrasada nem para hoje." and keeps the link. With no open task at all the block is hidden.
 
 ### Vistoria de hoje (`observation:create`)
+
+Not built: it waits for the page of the round (`inspection-round.md`).
 
 | Case | Text | Button |
 |---|---|---|
@@ -93,7 +101,7 @@ This is the screen's only primary button, and it appears only for who does the r
 
 | State | What the user sees |
 |---|---|
-| Loading, first | the real header with today's date; a skeleton of 2 rows under each heading |
+| Loading, first | the real header with today's date; a skeleton of 2 cards under each heading |
 | Empty (no routine, no open task, no round) | `Empty` with icon `Sun`, title "Nada para você hoje", text "Quando houver uma rotina ou uma tarefa para você, ela aparece aqui." |
 | A block failed | `Alert` (destructive) inside that block with the API's message and "Tentar de novo"; the other blocks stay |
 | Offline | the shell's banner |

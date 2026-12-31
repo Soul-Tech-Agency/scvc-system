@@ -82,7 +82,7 @@ impl TolerateContractUseCase {
                 .before(record(data.tolerated, None))
                 .after(record(stamp, stamp.map(|_| short)))
                 .personal_fields(["/notes"])
-                .subject_ids([contract.partner_id()]);
+                .subject_ids(contract.buyer_ids());
             let mut changes = Changes::audited(action);
             changes.tolerances.push(ContractTolerance {
                 company_id,
@@ -165,7 +165,7 @@ impl SetTolerancePercentUseCase {
             .before(record(data.tolerance_percent))
             .after(record(hundredths))
             .personal_fields(["/notes"])
-            .subject_ids([contract.partner_id()]);
+            .subject_ids(contract.buyer_ids());
             let mut changes = Changes::audited(action);
             changes.tolerance_percents.push(TolerancePercent {
                 company_id,

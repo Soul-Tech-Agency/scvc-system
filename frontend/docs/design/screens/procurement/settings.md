@@ -8,7 +8,7 @@ Rules: `backend/crates/procurement/docs/choosing-and-buying.md` (Settings, Appro
 
 One decision: **does a purchase need someone's approval before it is bought?** Off by default. While it is on, a request is approved ("Aprovado" or "Não aprovado") before the buyer marks the purchase: every one, or only those from an amount on, inclusive, when the owner types it (user, 2026-12-29).
 
-While approval is on, the system tells people **in the bell**, with a toast and the sound, and nothing goes by WhatsApp or e-mail (user, 2026-12-29, BAL-52; `system/app-shell.md` 3.3, rows 8a to 8c): who has “Aprovação de compras” sees the requests that wait, except the ones he chose himself, and who can buy sees the ones approved and not approved. Both need to be able to see the requests (`purchase_request:read`), and the option's text says so, because the owner gives each permission by itself.
+While approval is on, the system tells people **in the bell**, with a toast and the sound, and nothing goes by WhatsApp or e-mail (user, 2026-12-29, BAL-52; `system/app-shell.md` 3.3, rows 8a to 8c): who has “Aprovação de compras” sees the requests that wait (the ones whose store he chose himself too, with no toast and no sound), and who can buy sees the ones approved and not approved. Both need to be able to see the requests (`purchase_request:read`), and the option's text says so, because the owner gives each permission by itself.
 
 The page reaches it from the list's "Configurações" button and says, in the buyer's and the approver's words, what each answer changes, so the owner decides without having to try it.
 
@@ -29,10 +29,9 @@ The page reaches it from the list's "Configurações" button and says, in the bu
 |     O comprador escolhe a loja e o pedido espera a aprovação de  |
 |     quem tem a permissão “Aprovação de compras”. Só depois de    |
 |     aprovado a compra pode ser marcada. O pedido que espera      |
-|     aparece no sininho do sistema para quem aprova, menos para   |
-|     quem escolheu a loja. Depois da decisão, aparece para quem   |
-|     pode comprar. Nos dois casos, a pessoa precisa poder ver os  |
-|     pedidos de compra.                                           |
+|     aparece no sininho do sistema para quem aprova. Depois da    |
+|     decisão, aparece para quem pode comprar. Nos dois casos, a   |
+|     pessoa precisa poder ver os pedidos de compra.               |
 |                                                                  |
 | Exigir a partir de                                               |
 | [ R$                500,00 ]                                     |

@@ -890,6 +890,10 @@ impl InvoiceRepository for FakeInvoiceRepository {
             }))
     }
 
+    async fn check_month(&self, _: Uuid, _: Uuid) -> Result<(), RepositoryError> {
+        Ok(())
+    }
+
     async fn saved_by(&self, _attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
         Ok(self.key_lookups.lock().unwrap().pop().flatten())
     }

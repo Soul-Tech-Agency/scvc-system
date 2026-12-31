@@ -330,13 +330,6 @@ fn transaction(category: &str) -> Value {
     } })
 }
 
-fn transaction_correction(category: &str) -> Value {
-    json!({
-        "operation_id": "finance_transaction_update", "path_params": { "id": OPEN_SETTLEMENT },
-        "body": { "version": 1, "category_id": category },
-    })
-}
-
 fn drying_cost_items(categories: &[&str]) -> Value {
     let items: Vec<Value> = categories
         .iter()
@@ -359,7 +352,6 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
         } }),
         input_purchase(PAYROLL_CATEGORY),
         transaction(PAYROLL_CATEGORY),
-        transaction_correction(PAYROLL_CATEGORY),
         drying_cost_items(&[ENERGY_CATEGORY, PAYROLL_CATEGORY]),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": OPEN_TITLE }, "body": { "category_id": PAYROLL_CATEGORY } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": PAYROLL_TITLE }, "body": { "description": "Outra" } }),
@@ -384,7 +376,6 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
         } }),
         input_purchase(ENERGY_CATEGORY),
         transaction(ENERGY_CATEGORY),
-        transaction_correction(ENERGY_CATEGORY),
         drying_cost_items(&[ENERGY_CATEGORY]),
     ] {
         let (_, text) = server
@@ -408,21 +399,14 @@ async fn a_manual_transaction_among_the_payroll_records_is_never_read_or_changed
             assert_eq!(error, refused, "{token} {answer}");
             assert_eq!(answer == UNAVAILABLE, refused, "{token} {answer}");
         }
-        for item in [
-            json!({
-                "operation_id": "finance_transaction_update", "path_params": { "id": id },
-                "body": { "version": 1, "description": "Outra" },
-            }),
-            json!({
-                "operation_id": "finance_transaction_remove", "path_params": { "id": id },
-                "body": { "reason": "Lançado em duplicidade." },
-            }),
-        ] {
-            let (_, text) = server
-                .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))
-                .await;
-            assert_eq!(text.contains(UNAVAILABLE), refused, "{item} {text}");
-        }
+        let item = json!({
+            "operation_id": "finance_transaction_remove", "path_params": { "id": id },
+            "body": { "reason": "Lançado em duplicidade." },
+        });
+        let (_, text) = server
+            .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))
+            .await;
+        assert_eq!(text.contains(UNAVAILABLE), refused, "{item} {text}");
     }
 }
 
@@ -472,6 +456,52 @@ async fn a_fiscal_invoice_whose_title_is_a_payroll_one_is_refused_in_every_scope
         .await;
         assert!(!error, "{token} {answer}");
         assert_eq!(answer["data"]["title"]["id"], OPEN_TITLE);
+    }
+}
+
+#[tokio::test]
+async fn a_shareholder_s_position_says_when_its_totals_are_left_out() {
+    for payroll in [true, false] {
+        let server = server_with(move |resource| {
+            employees(payroll)
+                .route(
+                    "/shareholder-positions",
+                    get(|| async {
+                        Json(json!({ "data": [{ "partner_id": "p1", "net": 900 }] }))
+                    }),
+                )
+                .route(
+                    "/shareholder-positions/{title}",
+                    get(|Path(title): Path<String>| async move {
+                        Json(json!({ "data": {
+                            "company_owes": { "total": 900, "open_payables": [{ "title_id": title }] },
+                            "net": { "amount": 900, "grain_value_missing": false },
+                        } }))
+                    }),
+                )
+                .fallback_service(fake_api(resource))
+        })
+        .await;
+        for (arguments, left_out) in [
+            (
+                json!({ "operation_id": "finance_shareholder_position_list" }),
+                payroll,
+            ),
+            (
+                json!({ "operation_id": "finance_shareholder_position_get", "path": { "partner_id": PAYROLL_TITLE } }),
+                payroll,
+            ),
+            (
+                json!({ "operation_id": "finance_shareholder_position_get", "path": { "partner_id": OPEN_TITLE } }),
+                false,
+            ),
+        ] {
+            let (error, answer) = read(&server, FULL, arguments).await;
+            assert!(!error, "{answer}");
+            let net = answer["data"].get("net").or(answer["data"][0].get("net"));
+            assert_eq!(net.is_none(), left_out, "{answer}");
+            assert_eq!(answer["note"].is_string(), left_out, "{answer}");
+        }
     }
 }
 

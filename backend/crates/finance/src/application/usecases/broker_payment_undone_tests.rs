@@ -40,15 +40,15 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const REASON: &str = "Paguei a pessoa errada.";
 
-struct Brokered {
-    kit: Kit,
-    contract: Contract,
+pub(super) struct Brokered {
+    pub(super) kit: Kit,
+    pub(super) contract: Contract,
     brokerage_id: Uuid,
     account: Account,
 }
 
 /// The broker earns R$ 0,10 a sack.
-fn brokered() -> Brokered {
+pub(super) fn brokered() -> Brokered {
     let kit = Kit::new();
     let contract = to_be_fixed(&kit);
     let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
@@ -63,21 +63,47 @@ fn brokered() -> Brokered {
 
 impl Brokered {
     /// The bill's amount and what is open of it.
-    fn bill(&self) -> Option<(i64, i64)> {
+    pub(super) fn bill(&self) -> Option<(i64, i64)> {
         self.kit
             .broker_payable(self.brokerage_id)
             .map(|bill| (bill.amount(), bill.open_amount()))
     }
 
-    fn payable(&self) -> Title {
+    pub(super) fn payable(&self) -> Title {
         self.kit.broker_payable(self.brokerage_id).unwrap()
     }
 
-    async fn pay(&self, amount: i64) -> Settlement {
+    /// What each debit proposed to the broker is worth, the oldest first.
+    pub(super) async fn debits(&self) -> Vec<i64> {
+        self.kit
+            .repositories
+            .commissions
+            .broker_debits(self.kit.company_id, self.brokerage_id)
+            .await
+            .unwrap()
+            .iter()
+            .map(|debit| debit.amount)
+            .collect()
+    }
+
+    pub(super) async fn pay(&self, amount: i64) -> Settlement {
         self.pay_marked(amount, Vec::new()).await
     }
 
-    async fn pay_marked(&self, amount: i64, commissions: Vec<(Uuid, i64)>) -> Settlement {
+    pub(super) async fn pay_marked(
+        &self,
+        amount: i64,
+        commissions: Vec<(Uuid, i64)>,
+    ) -> Settlement {
+        self.settle(self.payable().id(), amount, commissions).await
+    }
+
+    pub(super) async fn settle(
+        &self,
+        title_id: Uuid,
+        amount: i64,
+        commissions: Vec<(Uuid, i64)>,
+    ) -> Settlement {
         RegisterSettlementUseCase::new(self.kit.repositories.clone(), self.kit.ports.clone())
             .with_commissions(commissions)
             .handle(
@@ -86,7 +112,7 @@ impl Brokered {
                     card_id: None,
                     installments: None,
                     retry: None,
-                    title_id: self.payable().id(),
+                    title_id,
                     version: None,
                     installment_number: 1,
                     account_id: self.account.id(),
@@ -101,11 +127,11 @@ impl Brokered {
             .data
     }
 
-    async fn reverse(&self, payment: &Settlement) -> Result<(), UseCaseError> {
+    pub(super) async fn reverse(&self, payment: &Settlement) -> Result<(), UseCaseError> {
         self.reverse_to(payment, None).await
     }
 
-    async fn reverse_to(
+    pub(super) async fn reverse_to(
         &self,
         payment: &Settlement,
         to_correct: Option<bool>,
@@ -123,7 +149,30 @@ impl Brokered {
             .map(|_| ())
     }
 
-    async fn undo_offset(&self, title_id: Option<Uuid>) -> Title {
+    /// An encontro of the broker's bill with one of ours to receive from him.
+    pub(super) async fn offset_with(&self, owed: &Title, amount: i64) {
+        let side = |title: &Title| EncontroSideInput {
+            title_id: title.id(),
+            installment_number: 1,
+            version: title.version(),
+        };
+        RegisterEncontroUseCase::new(self.kit.repositories.clone(), self.kit.ports.clone())
+            .handle(
+                &self.kit.owner(),
+                RegisterEncontroRequest {
+                    payable: side(&self.payable()),
+                    receivable: side(owed),
+                    amount,
+                    settled_on: today(),
+                    reason: "Acordo com o corretor".to_string(),
+                    retry: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    pub(super) async fn undo_offset(&self, title_id: Option<Uuid>) -> Title {
         let offset_id = self.kit.store.state().offsets[0].id();
         ReverseOffsetUseCase::new(self.kit.repositories.clone(), self.kit.ports.clone())
             .for_title(title_id)
@@ -174,9 +223,10 @@ impl Brokered {
             .unwrap();
     }
 
-    /// The load comes back: the broker is owed its R$ 50,00 once.
+    /// The broker has nothing to give back. The load comes back: he is owed its R$ 50,00 once.
     async fn owed_once_when_the_load_comes_back(&self) {
         assert_eq!(self.bill(), None);
+        assert_eq!(self.debits().await.iter().sum::<i64>(), 0);
         delivered(&self.kit, &self.contract, 500).await;
         assert_eq!(self.bill(), Some((5_000, 5_000)));
     }
@@ -245,7 +295,7 @@ async fn each_part_of_a_payment_undone_lowers_the_bill_by_what_it_was() {
 
 #[tokio::test]
 async fn of_two_paid_loads_whichever_payment_is_undone_leaves_nothing_to_pay_again() {
-    for (undone_first, left) in [(true, 3_000), (false, 5_000)] {
+    for (undone_first, left, debit) in [(true, 3_000, 0), (false, 5_000, 2_000)] {
         let sold = brokered();
         let sale = delivered(&sold.kit, &sold.contract, 500).await;
         delivered(&sold.kit, &sold.contract, 300).await;
@@ -253,11 +303,13 @@ async fn of_two_paid_loads_whichever_payment_is_undone_leaves_nothing_to_pay_aga
         let second = sold.pay(3_000).await;
         cancel(&sold.kit, &sale).await.unwrap();
         assert_eq!(sold.bill(), Some((8_000, 0)));
+        assert_eq!(sold.debits().await, [5_000]);
 
         let payment = if undone_first { &first } else { &second };
         sold.reverse(payment).await.unwrap();
 
         assert_eq!(sold.bill(), Some((left, 0)));
+        assert_eq!(sold.debits().await, [debit]);
     }
 }
 
@@ -286,9 +338,11 @@ async fn a_payment_made_after_the_load_was_undone_is_of_the_standing_load() {
 
     sold.reverse_to(&later, Some(true)).await.unwrap();
     assert_eq!(sold.bill(), Some((8_000, 3_000)));
+    assert_eq!(sold.debits().await, [5_000]);
 
     sold.reverse(&first).await.unwrap();
     assert_eq!(sold.bill(), Some((3_000, 3_000)));
+    assert_eq!(sold.debits().await, [0]);
 }
 
 #[tokio::test]
@@ -311,6 +365,7 @@ async fn a_payment_marked_on_a_standing_load_only_opens_it_again() {
     sold.reverse(&standing).await.unwrap();
 
     assert_eq!(sold.bill(), Some((8_000, 3_000)));
+    assert_eq!(sold.debits().await, [5_000]);
 }
 
 #[tokio::test]
@@ -345,25 +400,7 @@ async fn an_offset_undone_after_the_load_takes_the_broker_s_bill_and_opens_the_o
     })
     .unwrap();
     sold.kit.store_title(&owed);
-    let side = |title: &Title| EncontroSideInput {
-        title_id: title.id(),
-        installment_number: 1,
-        version: title.version(),
-    };
-    RegisterEncontroUseCase::new(sold.kit.repositories.clone(), sold.kit.ports.clone())
-        .handle(
-            &sold.kit.owner(),
-            RegisterEncontroRequest {
-                payable: side(&sold.payable()),
-                receivable: side(&owed),
-                amount: 5_000,
-                settled_on: today(),
-                reason: "Acordo com o corretor".to_string(),
-                retry: None,
-            },
-        )
-        .await
-        .unwrap();
+    sold.offset_with(&owed, 5_000).await;
     cancel(&sold.kit, &sale).await.unwrap();
 
     sold.undo_offset(Some(sold.payable().id())).await;
@@ -487,6 +524,7 @@ async fn who_paid_the_broker_is_owed_until_the_mark_is_undone() {
 
     sold.reverse(&refund).await.unwrap();
     assert_eq!(sold.bill(), Some((5_000, 5_000)));
+    assert_eq!(sold.debits().await, [5_000]);
     sold.undo_paid_by().await;
 
     sold.owed_once_when_the_load_comes_back().await;
@@ -578,15 +616,14 @@ async fn a_load_undone_without_a_new_debit_keeps_its_moment() {
     let old = delivered(&sold.kit, &sold.contract, 100).await;
     sold.pay(1_000).await;
     cancel(&sold.kit, &old).await.unwrap();
-    delivered(&sold.kit, &sold.contract, 500).await;
+    let sale = delivered(&sold.kit, &sold.contract, 500).await;
     not_charge(&sold.kit, &sold.payable(), 5_000).await;
-    let sale = delivered(&sold.kit, &sold.contract, 300).await;
-    let payment = sold.pay(3_000).await;
     cancel(&sold.kit, &sale).await.unwrap();
-    assert_eq!(sold.kit.store.state().broker_debit_proposals.len(), 1);
-    assert_eq!(sold.bill(), Some((9_000, 0)));
-
-    sold.reverse(&payment).await.unwrap();
-
+    assert_eq!(sold.debits().await, [1_000]);
     assert_eq!(sold.bill(), Some((6_000, 0)));
+
+    sold.undo_offset(None).await;
+
+    assert_eq!(sold.bill(), Some((1_000, 0)));
+    assert_eq!(sold.debits().await, [1_000]);
 }

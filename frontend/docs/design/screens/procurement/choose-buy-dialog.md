@@ -140,7 +140,7 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 
 **With an amount in the settings** ("Exigir a partir de"), what is needed depends on the purchase. A quote opens "Marcar compra" or "Escolher loja" by its own total. Without a quote the value is not known yet, so the button and the title are "Compra sem cotação": the dialog opens as "Marcar compra sem cotação", with the line "A compra de R$ 500,00 ou mais espera a aprovação."; once the value typed reaches the amount, the date and who bought leave, and the last sentence and the confirm become those of "Escolher loja sem cotação". What was typed stays, and so does the focus.
 
-**The notice sentence.** A request that waits shows in the bell of who has `purchase_approval:create` and `purchase_request:read` (the owners have both), **except whoever chose** (`system/app-shell.md` 3.3, row 8a; user, 2026-12-29, BAL-52). For a member who cannot approve (`useCan('purchase_approval:create')` is false) the sentence is "O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos."; for one who can, who may be the only one, "Se outra pessoa também aprova e pode ver os pedidos, o aviso aparece no sininho dela." The toast is only "Loja escolhida.": the window has just said the rest.
+**The notice sentence.** A request that waits shows in the bell of who has `purchase_approval:create` and `purchase_request:read` (the owners have both), whoever chose included, who gets no toast and no sound (`system/app-shell.md` 3.3, row 8a; user, 2026-12-29, BAL-52). So the sentence is the same for everyone: "O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos." The toast is only "Loja escolhida.": the window has just said the rest.
 
 "Marcar compra, loja aprovada": the title is "Marcar compra (Loja C)?", the summary line adds "Aprovada por {nome} em {data}.", there is no alert and no reason, and the fields are the date and who bought. For an approved store that came without a quote the summary shows the store and the value only.
 
@@ -224,7 +224,7 @@ As under Layout. The footer stacks below 640 px (6.4). The date field opens the 
 | AC-8a (bought without a quote at "Agropecuária São José" for R$ 380,00 on 15/10/2026 by "Marcelino": Comprado, no reason, no "Menor preço"; "Informe a loja."; "Informe o valor da compra.") | "Marcar compra sem cotação" |
 | AC-8b (with quotes, a store that wasn't quoted: "Escolha uma das cotações do pedido.") | the face is not offered over existing quotes; the 422 `quote_id` state |
 | AC-8c (approval on, no quotes: Aguardando aprovação; approved; another store or value: `choice_not_approved`; "Desfazer escolha" back to Aguardando) | "Escolher loja sem cotação"; "loja aprovada" |
-| AC-11a (the notice to the approvers, except whoever chose) | the notice sentence |
+| AC-11a (the notice to the approvers) | the notice sentence |
 | #181 AC-1 to AC-5 (the three fields, empty; all or none; not for who can't create bills) | "The bill in the same window"; Fields |
 | #181 AC-6, AC-7 (a refused bill leaves the purchase; the connection falls; pressed twice; never the bill of another purchase) | the bill's states; the rereads |
 | #181 AC-8 (undoing a purchase with a bill) | as today: `cancel-and-undo-dialogs.md` |

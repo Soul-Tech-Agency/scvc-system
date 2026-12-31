@@ -44,6 +44,8 @@ export const SIGNED_COPIES_TEXTS = {
   remove: "Remover",
   removing: "Removendo…",
   removed: "Via removida.",
+  contractStays: "O contrato continua.",
+  contractStaysRemoved: "O contrato continua removido.",
   lastRemovedNote: "Sem ela, o contrato volta a ficar sem via assinada.",
   noMember: "(não é mais membro)",
 } as const;
@@ -224,7 +226,7 @@ export function SignedCopiesSection({
       ? [{ kind: "select" as const, label: SIGNED_COPIES_TEXTS.open, onSelect: () => void open(attachment, null) }]
       : []),
     { kind: "select", label: SIGNED_COPIES_TEXTS.download, onSelect: () => void download(attachment) },
-    ...(canUpdate
+    ...(mayUpdate
       ? [{ kind: "destructive" as const, label: SIGNED_COPIES_TEXTS.remove, onSelect: () => setRemoving(attachment) }]
       : []),
   ];
@@ -241,6 +243,10 @@ export function SignedCopiesSection({
       {SIGNED_COPIES_TEXTS.add}
     </Button>
   ) : null;
+
+  const afterRemoval = readOnly
+    ? SIGNED_COPIES_TEXTS.contractStaysRemoved
+    : [SIGNED_COPIES_TEXTS.contractStays, ...(active.length === 1 ? [SIGNED_COPIES_TEXTS.lastRemovedNote] : [])].join(" ");
 
   const confirmRemoval = async () => {
     if (!removing) return;
@@ -354,7 +360,7 @@ export function SignedCopiesSection({
         title={SIGNED_COPIES_TEXTS.removeTitle}
         description={
           removing
-            ? `O arquivo ${removing.file_name} é apagado de vez e não há como recuperá-lo. O contrato continua.${active.length === 1 ? ` ${SIGNED_COPIES_TEXTS.lastRemovedNote}` : ""}`
+            ? `O arquivo ${removing.file_name} é apagado de vez e não há como recuperá-lo. ${afterRemoval}`
             : ""
         }
         confirmLabel={SIGNED_COPIES_TEXTS.remove}
