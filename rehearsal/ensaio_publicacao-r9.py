@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, e a fixacao usada excluida. SO NA NUVEM.
+"""Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, a fixacao usada excluida e a pagina da
+fazenda. A imagem que nao baixou tenta de novo. SO NA NUVEM.
 
   python3 ensaio_publicacao-r9.py --antiga A --nova N --volta V --pasta PASTA_NOVA
   python3 ensaio_publicacao-r9.py --autoteste
@@ -20,8 +21,8 @@ _spec.loader.exec_module(r8)
 r7, r1 = r8.r7, r8.r7.r1
 Parada, T, MOTIVO = r8.Parada, r8.T, r8.MOTIVO
 
-r7.NOVA = "1b176d7466ade51c27b49bad7c8c12f1b83e64f8"
-r7.VOLTA = "8e34914ea781b24310b6370bb6026a36434caf85"
+r7.NOVA = "70bbd88b4cb5fe5feeb34e60bb885dbdec0e9d00"
+r7.VOLTA = "2c2849ce73a932b281be64bf51ef539d6dbed483"
 
 FASES = ("nova", "volta", "ida")
 GRUPOS = {
@@ -53,6 +54,11 @@ FIXACAO = (
     "nova: com corretor por percentual, a fixação usada é excluída, a carga espera preço e é fixada de novo",
     "volta: lê a comissão estornada, e também exclui a fixação usada e fixa a carga de novo",
     "ida de novo: vale a fixação da volta, e as duas comissões estornadas dizem que foi pela fixação")
+FAZENDA = (
+    "nova: a fazenda vê a saída do grão dela na cerealista, lançada ainda na antiga",
+    "volta: a página da fazenda não existe, e a saída do grão dela é lançada como hoje",
+    "ida de novo: a fazenda vê também a saída lançada na volta")
+SAIDAS, CAPACIDADE = "/movements/at-grain-merchants", "/finance/reports/receiving-capacity"
 V_PAGINAS = "volta: as páginas e listas do que as chaves gravaram abrem"
 VALOR, SACA_FIXA = 5_000_000, 13_000  # centavos: contrato de R$ 50.000,00 a R$ 130,00 a saca
 A_FIXAR, SACAS = 18 * T, 300  # a carga do contrato a fixar; a comissao e de 1%
@@ -63,6 +69,10 @@ FORMULARIO = {
     "signatures": None,
 }
 
+TENTATIVAS, ESPERA = 3, 60  # segundos
+REDE = re.compile(r"unexpected status|(?<![\w.:])(?:429|50[234])(?![\w:]|\.\d)|TLS handshake timeout|i/o timeout|"
+                  r"connection reset|ECONNRESET", re.I)
+COMPILACAO = re.compile(r"could not compile|build failed|Failed to compile|Type error:")
 DEFINICAO = re.compile(rf"const ({'|'.join(GRUPOS)})\s*:\s*bool\s*=\s*(true|false);")
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -73,10 +83,40 @@ def ligadas(texto):
         chave: "ligado" if valor == "true" else "desligado" for chave, valor in DEFINICAO.findall(texto)}
 
 
+def baixa_imagem(comando):
+    return comando[:2] == ["docker", "build"] or (
+        comando[:2] == ["docker", "compose"] and ("up" in comando or "run" in comando))
+
+
+def insiste(roda):
+    """Registro de imagens ou rede fora do ar: tenta de novo, e diz. Erro de compilacao para na hora."""
+    def com_tentativas(self, comando, **resto):
+        for tentativa in range(1, TENTATIVAS + 1):
+            try:
+                return roda(self, comando, **resto)
+            except Parada as erro:
+                texto, registro = str(erro), resto.get("registro")
+                if tentativa == TENTATIVAS or not baixa_imagem(comando) or not (
+                        " saiu com " in texto and REDE.search(texto)):
+                    raise
+                if COMPILACAO.search((self.pasta / "logs" / registro).read_text(encoding="utf-8")
+                                     if registro else texto):
+                    raise
+                linha = [linha for linha in texto.splitlines() if REDE.search(linha)][-1].strip()
+                self.nota(f"{registro or 'compose'}: tentativa {tentativa} de {TENTATIVAS} caiu no registro de imagens "
+                          f"ou na rede; de novo em {ESPERA} s: {linha[:300]}")
+                r1.PARAR.wait(ESPERA)
+    return com_tentativas
+
+
 class Estado(r8.Estado):
     def prepara(self):
         super().prepara()
         self.grupos = [("fixacao", FIXACAO)]
+        if r7.git("grep", "-qF", f'"{SAIDAS}"', r1.NOVA, "--", "backend/openapi.json").returncode == 0:
+            self.grupos.append(("fazenda", FAZENDA))
+        else:
+            self.nota("página das saídas da fazenda: não existe na nova: parte pulada")
         for chave, (nome, itens) in GRUPOS.items():
             if self.ligada(chave) and (nome != "formulario" or self.ligada("CONTRACTS_BY_VALUE_OPEN")):
                 self.grupos.append((nome, itens))
@@ -119,7 +159,7 @@ class Estado(r8.Estado):
 
     def cria_dados(self):
         mes = super().cria_dados()
-        for nomes, passo in ((("negativo",), self.prepara_cevada),
+        for nomes, passo in ((("negativo",), self.prepara_cevada), (("fazenda",), self.prepara_vinculo),
                              (("fixacao", "aprovacao", "valor", "formulario"), self.prepara_sorgo)):
             itens = [item for nome, itens in self.grupos if nome in nomes for item in itens]
             if itens:
@@ -165,6 +205,35 @@ class Estado(r8.Estado):
             "ends_on": (self.hoje + dias).isoformat()}, empresa=self.f)["id"]
         self.movimento("adjustment", 100 * T, safra=self.safras["sorghum"], produto=sorgo, direction="increase",
                        reason="Contagem inventada de sorgo")
+
+    def prepara_vinculo(self):
+        """A fazenda ligada ao cadastro dela na cerealista, com 5 t guardadas e uma saida de 2 t."""
+        self.da_fazenda = self.api("POST", "/partners", {
+            "name": "Fazenda Exemplo", "types": ["producer"], "document": "12.345.678/0001-95"}, empresa=self.f)["id"]
+        self.api("POST", "/company-links", {"farm_company_id": self.fazenda, "partner_id": self.da_fazenda},
+                 empresa=self.f)
+        self.movimento("entry", 5 * T, dono=self.da_fazenda)
+        self.movimento("exit", 2 * T, dono=self.da_fazenda)
+
+    # ---------- a fazenda ve o grao dela saindo da cerealista ----------
+
+    def confere_saidas(self, *certas):
+        veio = [(la["status"], la["recent_count"], [saida["quantity"] for saida in la["lines"]])
+                for la in self.api("GET", SAIDAS, empresa=self.fazenda)]
+        certo = [("ok", len(certas), list(certas))]
+        return [] if veio == certo else [f"(situação, em 7 dias, gramas): {veio}, e não {certo}"]
+
+    def nova_fazenda(self):
+        self.confere(FAZENDA[0], self.confere_saidas(2 * T), "uma cerealista, uma saída, 2 t")
+
+    def volta_fazenda(self):
+        codigo = self.pede(self.fazenda, "GET", SAIDAS)[0]
+        self.movimento("exit", T, dono=self.da_fazenda)
+        self.confere(FAZENDA[1], [] if codigo == 400 else [f"o endereço da página respondeu {codigo}"],
+                     "400 no endereço; saída de 1 t lançada")
+
+    def ida_fazenda(self):
+        self.confere(FAZENDA[2], self.confere_saidas(T, 2 * T), "duas saídas, 1 t e 2 t")
 
     # ---------- estoque da companhia abaixo de zero ----------
 
@@ -451,6 +520,14 @@ class Estado(r8.Estado):
         veio, certo = self.creditos(campo), self.restam
         return [] if veio == certo else [f"restam {sorted(veio.values())}, e não {sorted(certo.values())}"]
 
+    def capacidade(self):
+        """Quanto ainda posso receber, em centavos."""
+        return self.api("GET", CAPACIDADE, empresa=self.f)["capacity"]
+
+    def confere_capacidade(self, certa):
+        veio = self.capacidade()
+        return [] if veio == certa else [f"quanto ainda posso receber: {veio} centavos, e não {certa}"]
+
     def versao_da_conta(self, conta):
         return self.api("GET", f"/titles/{conta}", empresa=self.f)["version"]
 
@@ -483,7 +560,10 @@ class Estado(r8.Estado):
             "kind": "receivable", "partner_id": self.cliente, "category_id": receita, "confirm_duplicate": True,
             "description": "Conta paga com crédito", "installments": [{"amount": 80_000, "due_on": hoje}]},
             empresa=f)["id"]
-        baixas = []
+        for falta in self.api("GET", CAPACIDADE, empresa=f)["missing_board_prices"]:  # sem lousa ele nao da o valor
+            self.api("POST", "/board-prices", {"product_id": falta["product_id"], "price_per_sack": 10_000}, empresa=f)
+        self.foto_quieta()  # nada em curso: dai em diante, so este passo muda quanto ainda posso receber
+        podia, baixas = self.capacidade(), []
         for valor in (100_000, 60_000):
             baixas.append(self.api("POST", "/settlements", {
                 "title_id": self.vendida, "version": self.versao_da_conta(self.vendida), "installment_number": 1,
@@ -492,6 +572,7 @@ class Estado(r8.Estado):
                          {"reason": MOTIVO, "to_correct": False, "keep_as_credit": True})
         inteiros = self.creditos("balance")
         erros = [] if sorted(inteiros.values()) == [60_000, 100_000] else [f"créditos: {sorted(inteiros.values())}"]
+        erros += self.confere_capacidade(podia)  # o dinheiro entrou, e e do cliente
         usado, devolvido = sorted(inteiros, key=inteiros.get, reverse=True)
         self.movidos = []
         for credito, como, corpo in (
@@ -505,27 +586,34 @@ class Estado(r8.Estado):
         self.usos = [s["id"] for s in self.api("GET", f"/titles/{self.com_credito}", empresa=f)["settlements"]
                      if s["offset_purpose"] == "credit_use"]
         self.devolucoes = [i for i, t in self.extrato().items() if t["origin"] == "credit_return"]
-        erros += self.confere_restam("balance")
+        erros += self.confere_restam("balance") + self.confere_capacidade(podia + 50_000)
         if (len(self.usos), len(self.devolucoes)) != (1, 1):
             erros.append(f"{len(self.usos)} uso(s) na conta e {len(self.devolucoes)} devolução(ões) no extrato")
-        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][0], erros, "restam R$ 500,00 e R$ 350,00")
+        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][0], erros,
+                     "restam R$ 500,00 e R$ 350,00, fora de quanto ainda posso receber")
 
     def volta_credito(self):
         erros = self.confere_restam("amount")
+        na_nova, aqui = (veio[CAPACIDADE]["data"]["capacity"] for veio in (self.paginas, self.paginas_na_volta))
+        if na_nova != aqui:
+            erros.append(f"quanto ainda posso receber: {na_nova} centavos na nova, {aqui} ao chegar na volta")
         erros += self.recusado("desfazer o uso", "settlement_of_customer_credit", lambda: self.pede(
             self.f, "DELETE", f"/settlements/{self.usos[0]}", {"reason": MOTIVO, "to_correct": False}))
         erros += self.recusado("desfazer a devolução", "transaction_of_customer_credit", lambda: self.pede(
             self.f, "DELETE", f"/transactions/{self.devolucoes[0]}"))
-        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][1], erros, "R$ 500,00 e R$ 350,00; as duas com 422")
+        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][1], erros,
+                     "R$ 500,00 e R$ 350,00; quanto ainda posso receber igual ao da nova; as duas com 422")
 
     def ida_credito(self):
-        erros = self.confere_restam("balance")
+        erros, podia = self.confere_restam("balance"), self.capacidade()
         for credito, movido in self.movidos:
             self.pede_ok(self.f, "DELETE", f"/partner-credits/{credito}/moves/{movido}", {"reason": MOTIVO})
         inteiros = sorted(self.creditos("balance").values())
         if inteiros != [60_000, 100_000]:
             erros.append(f"depois de desfazer: {inteiros}")
-        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][2], erros, "de volta a R$ 1.000,00 e R$ 600,00")
+        erros += self.confere_capacidade(podia - 50_000)
+        self.confere(GRUPOS["CUSTOMER_CREDIT_ACTIVE"][1][2], erros,
+                     "de volta a R$ 1.000,00 e R$ 600,00; quanto ainda posso receber cai R$ 500,00")
 
     # ---------- paginas e listas ----------
 
@@ -534,7 +622,8 @@ class Estado(r8.Estado):
         listas = ["/tickets", "/tickets?stock_status=rejected", "/stock-balances",
                   "/stock-balances?negative=true&exclude_closed_harvests=true", "/movements", "/sales", "/contracts",
                   "/titles", "/settlements", "/fixations", "/commissions"]
-        caminhos = [c + ("&" if "?" in c else "?") + "per_page=100" for c in listas] + ["/accounts", "/dashboard"]
+        caminhos = [c + ("&" if "?" in c else "?") + "per_page=100" for c in listas]
+        caminhos += ["/accounts", "/dashboard", CAPACIDADE]
         if nomes & {"motivo", "credito"}:
             caminhos.append(f"/transactions?account_id={self.caixa()}&per_page=100")
         if "sorghum" in self.safras:
@@ -547,6 +636,7 @@ class Estado(r8.Estado):
             if hasattr(self, atributo)]
 
     def guarda_paginas(self):
+        self.foto_quieta()  # um evento em curso mudaria os numeros entre a nova e a volta
         self.paginas = {}
         for caminho in self.onde_aparece():
             codigo, self.paginas[caminho] = self.pede(self.f, "GET", caminho)
@@ -554,9 +644,10 @@ class Estado(r8.Estado):
                 raise Parada(f"{ID.sub('{id}', caminho)} respondeu {codigo} já na nova")
 
     def volta_paginas(self):
-        erros = []
+        erros, self.paginas_na_volta = [], {}
         for caminho, na_nova in self.paginas.items():
             codigo, corpo = self.pede(self.f, "GET", caminho)
+            self.paginas_na_volta[caminho] = corpo
             rota = ID.sub("{id}", caminho)
             if codigo != 200:
                 erros.append(f"{rota}: {codigo}")
@@ -567,6 +658,7 @@ class Estado(r8.Estado):
 
 def mais_escritas():
     rotas, modelo = r7.rotas, "/printable-forms/templates"
+    r7.ESCRITAS["antiga"] += rotas("post", "/company-links")
     r7.ESCRITAS["nova"] += (
         rotas("post", "/tickets/{id}/repost", "/manual-tickets/{id}/approve", "/manual-tickets/{id}/refuse",
               "/contracts", "/fixations", "/titles", "/settlements", "/transactions", "/partner-credits/{id}/use",
@@ -592,11 +684,48 @@ def instala_chaves():
     r7.interruptores = todas
 
 
+def vezes(comando, *erros):
+    """Quantas vezes roda um comando que falha com estes erros, nesta ordem, e quantas ele avisa."""
+    class Mudo:
+        avisos = 0
+
+        def nota(self, texto):
+            self.avisos += 1
+
+    def roda(self, comando, **resto):
+        nonlocal rodou
+        rodou += 1
+        if rodou <= len(erros):
+            raise Parada(f"docker build saiu com 1: {erros[rodou - 1]}")
+
+    rodou, mudo = 0, Mudo()
+    try:
+        insiste(roda)(mudo, comando)
+    except Parada:
+        return rodou, mudo.avisos, "parou"
+    return rodou, mudo.avisos, "seguiu"
+
+
+def autoteste_da_rede():
+    monta, fora = ["docker", "build", "-t", "x"], "rust:1: unexpected status from HEAD request to x: 502 Bad Gateway"
+    rust = "503 |     soma(a);\nerror: could not compile `finance` (lib) due to 1 previous error"
+    r1.PARAR.set()  # para nao esperar os 60 s
+    assert vezes(monta) == (1, 0, "seguiu")
+    assert vezes(monta, fora, "net/http: TLS handshake timeout") == (3, 2, "seguiu")
+    assert vezes(monta, *[fora] * 3) == (3, 2, "parou")
+    assert vezes(["docker", "compose", "-p", "x", "up", "-d"], "429 Too Many Requests") == (2, 1, "seguiu")
+    for erro in (rust, "#12 502.3 No space left on device", "src/a.rs:504:9: outro erro"):
+        assert vezes(monta, erro) == (1, 0, "parou"), erro
+    assert vezes(["docker", "exec", "x", "psql"], "connection reset by peer") == (1, 0, "parou")
+    r1.PARAR.clear()
+
+
 def autoteste():
     r8.autoteste()
-    grupos = [("fixacao", FIXACAO), *GRUPOS.values()]
+    autoteste_da_rede()
+    grupos = [("fixacao", FIXACAO), ("fazenda", FAZENDA), *GRUPOS.values()]
     nomes = [item for _, itens in grupos for item in itens] + [V_PAGINAS]
-    assert len(set(nomes)) == len(nomes) == 21
+    assert len(set(nomes)) == len(nomes) == 24
     assert not set(nomes) & {*r7.ESPERAS, *r7.NOVOS, *r8.ITENS}
     for nome, itens in grupos:
         for fase, _ in zip(FASES, itens):
@@ -617,5 +746,6 @@ if __name__ == "__main__":
     r8.mais_escritas()
     mais_escritas()
     instala_chaves()
+    r1.Comum.roda = insiste(r1.Comum.roda)
     r7.Estado = Estado
     sys.exit(r7.principal())
