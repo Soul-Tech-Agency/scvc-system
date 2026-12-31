@@ -3,9 +3,14 @@ pub mod get;
 pub mod list;
 pub mod register;
 
-use serde_json::json;
+use std::collections::HashMap;
 
-use crate::application::usecases::LabelIds;
+use serde_json::json;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::usecases::{LabelIds, Repositories};
+use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -46,4 +51,194 @@ pub fn label_ids<'a>(purchases: impl Iterator<Item = &'a InputPurchase>) -> Labe
         ids.titles.push(TitleOrigin::InputPurchase(purchase.id()));
     }
     ids
+}
+
+/// What came of the purchases, asked only for the ones that wait for their delivery, and the ids
+/// of their labels. Who received, closed or undid, and what they typed, only for a person on the
+/// screen.
+pub async fn with_deliveries(
+    repositories: &Repositories,
+    actor: &Actor,
+    purchases: &mut [InputPurchase],
+) -> Result<(HashMap<Uuid, Deliveries>, LabelIds), UseCaseError> {
+    let waiting: Vec<Uuid> = purchases
+        .iter()
+        .filter(|purchase| purchase.awaits_delivery())
+        .map(InputPurchase::id)
+        .collect();
+    let mut deliveries = if waiting.is_empty() {
+        HashMap::new()
+    } else {
+        repositories
+            .input_purchases
+            .deliveries(actor.company_id(), &waiting)
+            .await?
+    };
+    let mut ids = label_ids(purchases.iter());
+    if actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none() {
+        ids.members.extend(
+            purchases
+                .iter()
+                .filter_map(|purchase| purchase.undone()?.by),
+        );
+        ids.members
+            .extend(deliveries.values().flat_map(Deliveries::people));
+    } else {
+        purchases
+            .iter_mut()
+            .for_each(InputPurchase::hide_undo_reason);
+        deliveries.values_mut().for_each(Deliveries::hide_reasons);
+    }
+    Ok((deliveries, ids))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::input_purchase::get::{
+        GetInputPurchaseRequest, GetInputPurchaseUseCase,
+    };
+    use crate::application::usecases::input_purchase::list::{
+        ListInputPurchasesRequest, ListInputPurchasesUseCase,
+    };
+    use crate::enterprise::entities::input_delivery::{
+        InputPurchaseClosing, InputReceipt, InputReceiptItem, InputUndo,
+    };
+    use crate::enterprise::entities::input_purchase::{InputPurchaseItem, InputPurchaseRecord};
+    use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+
+    const REASON: &str = "Combinado com o fornecedor";
+
+    /// A purchase undone, with a receipt undone and a closing reopened, all by `user`.
+    fn seeded(kit: &Kit, user: Uuid) -> Uuid {
+        let undo = || InputUndo {
+            at: Utc::now(),
+            by: Some(user),
+            reason: Some(REASON.to_string()),
+        };
+        let purchase = InputPurchase::restore(InputPurchaseRecord {
+            id: Uuid::now_v7(),
+            company_id: kit.company_id,
+            supplier_id: kit.supplier,
+            invoice_number: None,
+            purchased_on: date("2026-03-10"),
+            category_id: kit.category("Combustível").id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 10, 1_000).unwrap()],
+            status: InputPurchaseStatus::Registered,
+            purchase_request_id: None,
+            freight_value: None,
+            freight_id: None,
+            awaits_delivery: true,
+            undone: Some(undo()),
+            version: 0,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+        let id = purchase.id();
+        let deliveries = Deliveries {
+            receipts: vec![InputReceipt {
+                id: Uuid::now_v7(),
+                received_on: date("2026-03-12"),
+                received_by: user,
+                created_at: Utc::now(),
+                excess_reason: Some(REASON.to_string()),
+                items: vec![InputReceiptItem {
+                    line: 1,
+                    quantity: 11,
+                    excess: 1,
+                    cost: 1_000,
+                }],
+                undone: Some(undo()),
+            }],
+            closings: vec![InputPurchaseClosing {
+                id: Uuid::now_v7(),
+                line: 1,
+                quantity: 10,
+                cost: 1_000,
+                reason: Some(REASON.to_string()),
+                closed_by: user,
+                closed_at: Utc::now(),
+                reopened: Some(undo()),
+            }],
+        };
+        kit.members.set(kit.company_id, user, "Maria Souza");
+        kit.store.seed(|state| {
+            state.input_purchases.push(purchase);
+            state.input_deliveries.insert(id, deliveries);
+        });
+        id
+    }
+
+    fn reasons(purchase: &InputPurchase, deliveries: &Deliveries) -> Vec<String> {
+        let receipt = &deliveries.receipts[0];
+        let closing = &deliveries.closings[0];
+        [
+            purchase.undone().unwrap().reason.clone(),
+            receipt.excess_reason.clone(),
+            receipt.undone.as_ref().unwrap().reason.clone(),
+            closing.reason.clone(),
+            closing.reopened.as_ref().unwrap().reason.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// How many reasons the caller reads and whether it reads the name, on the detail and on the
+    /// list.
+    async fn read(kit: &Kit, actor: &Actor, id: Uuid) -> [(usize, bool); 2] {
+        let user = kit.store.state().input_deliveries[&id].receipts[0].received_by;
+        let detail = GetInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(actor, GetInputPurchaseRequest { id })
+            .await
+            .unwrap();
+        let list = ListInputPurchasesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                actor,
+                ListInputPurchasesRequest {
+                    page: None,
+                    per_page: None,
+                    supplier_id: None,
+                    product_id: None,
+                    status: None,
+                    from: None,
+                    to: None,
+                    in_barter: None,
+                    pending_delivery: None,
+                },
+            )
+            .await
+            .unwrap();
+        [
+            (
+                reasons(&detail.data, &detail.deliveries).len(),
+                detail.labels.member(user).is_some(),
+            ),
+            (
+                reasons(&list.data[0], &list.deliveries[&id]).len(),
+                list.labels.member(user).is_some(),
+            ),
+        ]
+    }
+
+    #[tokio::test]
+    async fn a_person_reads_who_and_why_and_a_key_and_the_assistant_do_not() {
+        let kit = Kit::new();
+        let id = seeded(&kit, Uuid::now_v7());
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            kit.company_id,
+            ["input_purchase:read".to_string()].into(),
+        );
+        let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+
+        let person = kit.member(&["input_purchase:read"]);
+        assert_eq!(read(&kit, &person, id).await, [(5, true); 2]);
+        assert_eq!(read(&kit, &key, id).await, [(0, false); 2]);
+        assert_eq!(read(&kit, &assistant, id).await, [(0, false); 2]);
+    }
 }

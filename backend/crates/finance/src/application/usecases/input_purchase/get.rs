@@ -1,8 +1,9 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::label_ids;
+use super::with_deliveries;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 
 pub struct GetInputPurchaseRequest {
@@ -13,6 +14,7 @@ pub struct GetInputPurchaseResponse {
     pub data: InputPurchase,
     pub labels: Labels,
     pub barter_contract_id: Option<Uuid>,
+    pub deliveries: Deliveries,
 }
 
 pub struct GetInputPurchaseUseCase {
@@ -35,19 +37,19 @@ impl GetInputPurchaseUseCase {
     ) -> Result<GetInputPurchaseResponse, UseCaseError> {
         actor.require("input_purchase:read")?;
 
-        let purchase = self
+        let mut purchase = self
             .repositories
             .input_purchases
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("input_purchase"))?;
-        let labels = load_labels(
+        let (mut deliveries, ids) = with_deliveries(
             &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&purchase)),
+            actor,
+            std::slice::from_mut(&mut purchase),
         )
         .await?;
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
 
         let barter_contract_id = self
             .repositories
@@ -57,6 +59,7 @@ impl GetInputPurchaseUseCase {
             .remove(&purchase.id());
         Ok(GetInputPurchaseResponse {
             barter_contract_id,
+            deliveries: deliveries.remove(&purchase.id()).unwrap_or_default(),
             data: purchase,
             labels,
         })

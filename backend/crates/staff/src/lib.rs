@@ -25,7 +25,7 @@ pub use infra::database::payroll_queries::{
 };
 pub use infra::database::queries::{
     EmployeePartners, EmployeePerson, find_employee_partner_ids, find_employee_people,
-    find_employee_salary_flags, is_employee_linked,
+    find_employee_salary_flags, is_employee_linked, will_launch_salary,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;

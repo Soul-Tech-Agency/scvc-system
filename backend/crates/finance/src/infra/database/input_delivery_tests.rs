@@ -1,0 +1,367 @@
+//! #107: what a purchase of inputs still lacks, read from PostgreSQL.
+use std::sync::Arc;
+
+use shared_kernel::{Actor, PageRequest, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::company_data_repository::PgCompanyDataRepository;
+use super::document_tests::Docs;
+use super::testing::{reapply_after, revert_after};
+use crate::application::repositories::traits::input_purchase_repository::InputPurchaseFilter;
+use crate::application::usecases::company::purge::{
+    PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+};
+use crate::application::usecases::fixtures::{date, inbox, owner};
+use crate::application::usecases::input_purchase::get::{
+    GetInputPurchaseRequest, GetInputPurchaseResponse, GetInputPurchaseUseCase,
+};
+use crate::enterprise::entities::input_delivery::{Delivered, Deliveries, InputDelivery};
+use crate::enterprise::entities::input_purchase::InputPurchase;
+
+const BEFORE: &str = "20270317100000";
+const DOWN: &str =
+    include_str!("../../../migrations/20270318100000_create_input_receipts.down.sql");
+
+/// A purchase of 3.000 kg for R$ 10.000,00.
+async fn bought(docs: &Docs) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.input_purchases
+           (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, 'registered', now())",
+    )
+    .bind(id)
+    .bind(docs.company_id())
+    .bind(docs.kit.supplier)
+    .bind(date("2026-03-10"))
+    .bind(docs.expense.id())
+    .execute(&docs.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.input_purchase_items
+           (input_purchase_id, line, product_id, quantity, cost)
+         VALUES ($1, 1, $2, 3000000, 1000000)",
+    )
+    .bind(id)
+    .bind(docs.kit.diesel.id)
+    .execute(&docs.pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn waiting(docs: &Docs) -> Uuid {
+    let id = bought(docs).await;
+    run(
+        &docs.pool,
+        "UPDATE finance.input_purchases SET awaits_delivery = true WHERE id = $1",
+        id,
+    )
+    .await;
+    id
+}
+
+async fn run(pool: &PgPool, sql: &'static str, id: Uuid) {
+    sqlx::query(sql).bind(id).execute(pool).await.unwrap();
+}
+
+async fn receive(docs: &Docs, purchase: Uuid, quantity: i64, excess: i64, cost: i64) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.input_receipts
+           (id, company_id, input_purchase_id, received_on, received_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, now())",
+    )
+    .bind(id)
+    .bind(docs.company_id())
+    .bind(purchase)
+    .bind(date("2026-03-12"))
+    .bind(Uuid::now_v7())
+    .execute(&docs.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.input_receipt_items
+           (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+         VALUES ($1, $2, 1, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(purchase)
+    .bind(quantity)
+    .bind(excess)
+    .bind(cost)
+    .execute(&docs.pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn close(docs: &Docs, purchase: Uuid, quantity: i64, cost: i64) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.input_purchase_closings
+           (id, company_id, input_purchase_id, line, quantity, cost, reason, closed_by, closed_at)
+         VALUES ($1, $2, $3, 1, $4, $5, 'Acabou no fornecedor', $6, now())",
+    )
+    .bind(id)
+    .bind(docs.company_id())
+    .bind(purchase)
+    .bind(quantity)
+    .bind(cost)
+    .bind(Uuid::now_v7())
+    .execute(&docs.pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn listed(docs: &Docs, pending_delivery: Option<bool>) -> Vec<InputPurchase> {
+    let filter = InputPurchaseFilter {
+        pending_delivery,
+        ..InputPurchaseFilter::default()
+    };
+    docs.repositories
+        .input_purchases
+        .list(
+            docs.company_id(),
+            &filter,
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap()
+        .items
+}
+
+async fn got(docs: &Docs, actor: &Actor, id: Uuid) -> GetInputPurchaseResponse {
+    GetInputPurchaseUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+        .handle(actor, GetInputPurchaseRequest { id })
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_filter_finds_what_the_delivery_says(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    bought(&docs).await;
+    let awaiting = waiting(&docs).await;
+    let partial = waiting(&docs).await;
+    receive(&docs, partial, 1_100_000, 100_000, 333_333).await;
+    let received = waiting(&docs).await;
+    receive(&docs, received, 2_000_000, 0, 666_667).await;
+    receive(&docs, received, 1_000_000, 0, 333_333).await;
+    let settled = waiting(&docs).await;
+    close(&docs, settled, 3_000_000, 1_000_000).await;
+    let again = waiting(&docs).await;
+    let undone = receive(&docs, again, 3_000_000, 0, 1_000_000).await;
+    run(
+        &pool,
+        "UPDATE finance.input_receipts SET undone_at = now() WHERE id = $1",
+        undone,
+    )
+    .await;
+    let reopened = waiting(&docs).await;
+    let closing = close(&docs, reopened, 3_000_000, 1_000_000).await;
+    run(
+        &pool,
+        "UPDATE finance.input_purchase_closings
+         SET reopened_at = now(), reopened_by = id, reopen_reason = 'Vai chegar' WHERE id = $1",
+        closing,
+    )
+    .await;
+
+    let all = listed(&docs, None).await;
+    let ids: Vec<Uuid> = all.iter().map(InputPurchase::id).collect();
+    let deliveries = docs
+        .repositories
+        .input_purchases
+        .deliveries(docs.company_id(), &ids)
+        .await
+        .unwrap();
+    let none = Deliveries::default();
+    let pending: Vec<Uuid> = all
+        .iter()
+        .filter(|purchase| {
+            let deliveries = deliveries.get(&purchase.id()).unwrap_or(&none);
+            matches!(
+                Delivered::of(purchase, deliveries).delivery,
+                Some(InputDelivery::Awaiting | InputDelivery::Partial)
+            )
+        })
+        .map(InputPurchase::id)
+        .collect();
+
+    assert_eq!(all.len(), 7);
+    let mut expected = [awaiting, partial, again, reopened];
+    expected.sort();
+    let mut sorted = pending.clone();
+    sorted.sort();
+    assert_eq!(sorted, expected);
+    let found: Vec<Uuid> = listed(&docs, Some(true))
+        .await
+        .iter()
+        .map(InputPurchase::id)
+        .collect();
+    assert_eq!(found, pending);
+    assert_eq!(listed(&docs, Some(false)).await.len(), 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_undone_purchase_says_who_when_and_why_and_misses_nothing(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    let maria = Uuid::now_v7();
+    docs.kit
+        .members
+        .set(docs.company_id(), maria, "Maria Souza");
+    sqlx::query(
+        "UPDATE finance.input_purchases
+         SET undone_at = now(), undone_by = $2, undo_reason = 'Lançada em dobro' WHERE id = $1",
+    )
+    .bind(id)
+    .bind(maria)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let answer = got(&docs, &docs.owner(), id).await;
+    let delivered = Delivered::of(&answer.data, &answer.deliveries);
+    assert_eq!(delivered.delivery, None);
+    assert_eq!(delivered.lines[0].missing, 0);
+    let undone = answer.data.undone().unwrap();
+    assert_eq!(answer.labels.member(maria), Some("Maria Souza"));
+    assert_eq!(undone.by, Some(maria));
+    assert_eq!(undone.reason.as_deref(), Some("Lançada em dobro"));
+    assert!(listed(&docs, Some(true)).await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_company_reads_no_receipt(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    receive(&docs, id, 1_000_000, 0, 333_333).await;
+    close(&docs, id, 500_000, 166_667).await;
+    let other = Uuid::now_v7();
+
+    let theirs = docs
+        .repositories
+        .input_purchases
+        .deliveries(other, &[id])
+        .await
+        .unwrap();
+    assert!(theirs.is_empty());
+    let answer = GetInputPurchaseUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+        .handle(&owner(other), GetInputPurchaseRequest { id })
+        .await;
+    assert!(matches!(
+        answer,
+        Err(UseCaseError::NotFound("input_purchase"))
+    ));
+    let ours = got(&docs, &docs.owner(), id).await.deliveries;
+    assert_eq!((ours.receipts.len(), ours.closings.len()), (1, 1));
+}
+
+async fn row(pool: &PgPool, id: Uuid) -> String {
+    sqlx::query_scalar(
+        "SELECT (to_jsonb(p) - ARRAY['awaits_delivery', 'undone_at', 'undone_by', 'undo_reason']
+                 || jsonb_build_object('item', to_jsonb(i)))::text
+         FROM finance.input_purchases p
+         JOIN finance.input_purchase_items i ON i.input_purchase_id = p.id
+         WHERE p.id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_from_before_the_migration_reads_received_with_no_value_changed(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    revert_after(&pool, BEFORE).await;
+    let id = bought(&docs).await;
+    let before = row(&pool, id).await;
+
+    reapply_after(&pool, BEFORE).await;
+
+    assert_eq!(row(&pool, id).await, before);
+    let answer = got(&docs, &docs.owner(), id).await;
+    let delivered = Delivered::of(&answer.data, &answer.deliveries);
+    assert_eq!(delivered.delivery, Some(InputDelivery::Received));
+    assert_eq!(delivered.lines[0].received, 3_000_000);
+    assert_eq!(answer.data.total(), 1_000_000);
+    assert_eq!(answer.data.undone(), None);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_refuses_to_lose_a_purchase_that_waits_or_was_undone(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    assert!(refuses_to_go_back(&pool).await);
+
+    run(
+        &pool,
+        "UPDATE finance.input_purchases SET awaits_delivery = false, undone_at = now()
+         WHERE id = $1",
+        id,
+    )
+    .await;
+    assert!(refuses_to_go_back(&pool).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_refuses_to_lose_a_receipt_or_a_closing(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = bought(&docs).await;
+    let receipt = receive(&docs, id, 1_000_000, 0, 333_333).await;
+    assert!(refuses_to_go_back(&pool).await);
+
+    run(
+        &pool,
+        "DELETE FROM finance.input_receipts WHERE id = $1",
+        receipt,
+    )
+    .await;
+    close(&docs, id, 500_000, 166_667).await;
+    assert!(refuses_to_go_back(&pool).await);
+}
+
+async fn refuses_to_go_back(pool: &PgPool) -> bool {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(DOWN))
+        .execute(pool)
+        .await
+        .is_err_and(|error| error.to_string().contains("would lose them"))
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_purge_of_the_company_leaves_no_receipt_or_closing(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    receive(&docs, id, 1_000_000, 0, 333_333).await;
+    close(&docs, id, 500_000, 166_667).await;
+
+    PurgeCompanyFinanceUseCase::new(
+        Arc::new(PgCompanyDataRepository::new(pool.clone())),
+        docs.repositories.unit_of_work.clone(),
+        docs.kit.storage.clone(),
+    )
+    .handle(
+        &Actor::system(None, docs.company_id()),
+        PurgeCompanyFinanceRequest {
+            inbox: inbox("finance.CompanyPurged"),
+        },
+    )
+    .await
+    .unwrap();
+
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM finance.input_receipts)
+              + (SELECT count(*) FROM finance.input_receipt_items)
+              + (SELECT count(*) FROM finance.input_purchase_closings)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}

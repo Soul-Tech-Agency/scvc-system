@@ -8,6 +8,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
+import { carriedAdvancesKeys } from "../api/keys";
 import {
   EMPLOYEE_ID,
   EMPLOYEE_PAYMENT_ID,
@@ -128,6 +129,15 @@ describe("a vale that goes on to other months (#183)", () => {
   });
 
   it.each([
+    ["more than a salary took", [december], "Falta descontar: R$ 6.000,00, dos próximos salários."],
+    ["no salary took any", [], "Falta descontar: R$ 6.000,00, a partir do próximo salário."],
+  ])("doesn't promise a single salary when %s", async (_, deductions, text) => {
+    serveEmployeePayment(() => aVale({ deductions, waiting_amount: 600_000 }));
+    renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it.each([
     [
       "stopped by a salary typed by hand",
       aVale({ waiting_amount: 80_001, stopped_by_month: "2027-01" }),
@@ -142,6 +152,16 @@ describe("a vale that goes on to other months (#183)", () => {
       "canceled with two salaries paid",
       aVale({ deductions: [december, { ...january, paid: true }] }, { status: "canceled" }),
       "Foram descontados R$ 2.999,99 do salário de 12/2026 e R$ 800,01 do salário de 01/2027, que já foram pagos e não mudam. Acerte esses valores com o funcionário.",
+    ],
+    [
+      "canceled with a salary of a closed month",
+      aVale({ deductions: [{ ...december, paid: false, month_closed: true }, january] }, { status: "canceled" }),
+      "R$ 2.999,99 foram descontados do salário de 12/2026, que está em mês fechado e não muda. Acerte esse valor com o funcionário.",
+    ],
+    [
+      "canceled with one salary paid and one of a closed month",
+      aVale({ deductions: [december, { ...january, month_closed: true }] }, { status: "canceled" }),
+      "Foram descontados R$ 2.999,99 do salário de 12/2026 e R$ 800,01 do salário de 01/2027, que já foram pagos ou estão em mês fechado e não mudam. Acerte esses valores com o funcionário.",
     ],
   ])("says what to do with a vale %s", async (_, vale, text) => {
     serveEmployeePayment(() => vale);
@@ -190,18 +210,39 @@ describe("a vale that goes on to other months (#183)", () => {
     expect(lists.queries[0].get("to_month")).toBe("2026-09");
   });
 
+  it("stops saying that something waits when reading it again fails", async () => {
+    serveEmployeePayments(() => [], undefined, () => 80_001);
+    serveEmployeePayment(() => anEmployeePayment({ origin: "scheduled_salary", undeducted_advances: 80_001 }));
+    const { queryClient } = renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />);
+    expect(await screen.findByText(/É um valor só/)).toBeInTheDocument();
+    server.use(
+      http.get("/employee-payments", ({ response }) => response(500).json(errorBody("internal", "Erro inesperado."))),
+    );
+    await queryClient.invalidateQueries({ queryKey: carriedAdvancesKeys.until(EMPLOYEE_ID, "2026-09") });
+    expect(await screen.findByText("Há vale não descontado: R$ 800,01.")).toBeInTheDocument();
+  });
+
   it("names, before canceling, the months that change and the ones that don't (AC-10)", async () => {
     let vale = aVale({ waiting_amount: 80_001 });
     serveEmployeePayment(() => vale);
     renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />);
     const open = await screen.findByRole("button", { name: "Cancelar pagamento" });
-    vale = aVale({ deductions: [december, january] });
+    vale = aVale({
+      deductions: [
+        { salary_id: "november", month: "2026-11", amount: 10_000, paid: false, month_closed: true },
+        december,
+        january,
+      ],
+    });
     await userEvent.click(open);
     const dialog = await screen.findByRole("alertdialog");
     const rows = (name: string) =>
       within(within(dialog).getByRole("list", { name })).getAllByRole("listitem").map(plainText);
     await waitFor(() => expect(rows("Muda")).toEqual(["01/2027: R$ 800,01 voltam para o salário"]));
-    expect(rows("Não muda")).toEqual(["12/2026, já pago: R$ 2.999,99 a acertar com o funcionário"]);
+    expect(rows("Não muda")).toEqual([
+      "11/2026, mês fechado: R$ 100,00 a acertar com o funcionário",
+      "12/2026, já pago: R$ 2.999,99 a acertar com o funcionário",
+    ]);
     expect(within(dialog).queryByText(/Se este vale foi descontado/)).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Cancelar pagamento" })).toBeEnabled();
   });

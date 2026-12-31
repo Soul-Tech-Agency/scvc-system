@@ -10,6 +10,7 @@ import { choose } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
 import type { AdvanceSplit } from "../api/employee-payments";
+import { advanceSplitKeys, carriedAdvancesKeys } from "../api/keys";
 import { EMPLOYEE_ID, anEmployeePayment, serveEmployeePayments, serveEmploymentKind } from "../test/employee-payments";
 import { aCategory, anAccount } from "../test/factories";
 import { renderPage, serveAccounts, serveCategories, servePartners } from "../test/helpers";
@@ -222,6 +223,39 @@ describe("how a vale will be split, before saving it (#183)", () => {
     expect(saved.count).toBe(1);
   });
 
+  it("takes the split off, back to today's form, when reading it again fails", async () => {
+    const saved = serveRegister();
+    serveSplit((amount) => ({ deductions: [december], waiting_amount: amount - 299_999, no_deduction_reason: null }));
+    const { queryClient } = renderPage(<EmployeePaymentFormPage />);
+    await fill("Adiantamento (vale)", "380000");
+    expect(await screen.findByText(SPLIT)).toBeInTheDocument();
+    server.use(
+      http.get("/employee-payments/advance-split", ({ response }) =>
+        response(500).json(errorBody("internal", "Erro inesperado.")),
+      ),
+    );
+    void queryClient.invalidateQueries({ queryKey: advanceSplitKeys.split(EMPLOYEE_ID, "2026-12", 380_000) });
+    expect(await screen.findByText(TODAY)).toBeInTheDocument();
+    expect(screen.queryByText(SPLIT)).not.toBeInTheDocument();
+    expect(screen.getByText(/quando o salário é lançado automaticamente\.$/)).toBeInTheDocument();
+    await toLastStep();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar pagamento" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(saved.count).toBe(1);
+  });
+
+  it("takes off the vale a typed Salário doesn't take when reading it again fails", async () => {
+    serveEmployeePayments(() => [], undefined, (query) => (query.get("kind") === "advance" ? 50_000 : 0));
+    const { queryClient } = renderPage(<EmployeePaymentFormPage />);
+    await fill("Salário", "250000");
+    expect(await screen.findByText(/de vale a descontar/)).toBeInTheDocument();
+    server.use(
+      http.get("/employee-payments", ({ response }) => response(500).json(errorBody("internal", "Erro inesperado."))),
+    );
+    await queryClient.invalidateQueries({ queryKey: carriedAdvancesKeys.until(EMPLOYEE_ID, "2026-12") });
+    await waitFor(() => expect(screen.queryByText(/de vale a descontar/)).not.toBeInTheDocument());
+  });
+
   it("reads the split again for the next vale, never showing the one of before the save", async () => {
     const saved = serveRegister();
     serveSplit((amount) =>
@@ -284,6 +318,11 @@ describe("how a vale will be split, before saving it (#183)", () => {
         no_deduction_reason: "salary_paid",
       },
       "O salário de 12/2026 já tem pagamento e não muda. Este vale será descontado do salário de 01/2027, que ainda não foi pago.",
+    ],
+    [
+      "its month has no salary and the next one takes it",
+      { deductions: [{ month: "2027-01", amount: 50_000 }], waiting_amount: 0, no_deduction_reason: null },
+      "Este vale será descontado do salário de 01/2027, que ainda não foi pago.",
     ],
     [
       "the month is closed",

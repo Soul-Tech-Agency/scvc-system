@@ -3298,6 +3298,7 @@ mod lists {
                         supplier_id: supplier,
                         period: period(Some("2026-03-10"), Some("2026-03-10")),
                         in_barter: None,
+                        pending_delivery: None,
                     };
                     let (a, b) = (
                         real.input_purchases

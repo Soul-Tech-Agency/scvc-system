@@ -24,6 +24,7 @@ use crate::application::usecases::input_purchase::register::{
     InputItemInput, PaidFromInput, PurchaseFreightInput, RegisterInputPurchaseRequest,
     RegisterInputPurchaseUseCase,
 };
+use crate::enterprise::entities::input_delivery::{Delivered, Deliveries, InputUndo};
 use crate::enterprise::entities::input_purchase::InputPurchase;
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
@@ -115,6 +116,91 @@ pub struct InputPurchaseItemData {
     /// Seeds in kg: grams per package, as they were when it was bought
     #[schema(required = true, example = 20_000)]
     package_grams: Option<i64>,
+    /// The item's place in the purchase, from 1
+    #[schema(required = false, example = 1)]
+    line: i16,
+    /// What came, the `excess_quantity` included; the whole `quantity` when `awaits_delivery` is `false`
+    #[schema(required = false)]
+    received_quantity: i64,
+    /// What came beyond what was bought
+    #[schema(required = false)]
+    excess_quantity: i64,
+    /// What was closed as not coming
+    #[schema(required = false)]
+    closed_quantity: i64,
+    /// What is still to come
+    #[schema(required = false)]
+    missing_quantity: i64,
+    /// The part of `stock_cost` still to come
+    #[schema(required = false)]
+    missing_cost: i64,
+}
+
+/// `null` for the names and the texts typed when an integration key or the assistant asks
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputUndoData {
+    at: DateTime<Utc>,
+    /// `null` also when an integration key did it
+    #[schema(required = true, example = "Maria Souza")]
+    by_name: Option<String>,
+    #[schema(required = true)]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputReceiptItemData {
+    /// The item's `line`
+    #[schema(example = 1)]
+    line: i16,
+    /// What came, the `excess` included
+    quantity: i64,
+    /// What came beyond what was bought
+    excess: i64,
+    /// What it entered the stock with
+    cost: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputReceiptData {
+    id: Uuid,
+    received_on: NaiveDate,
+    #[schema(required = true, example = "João Souza")]
+    received_by_name: Option<String>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    excess_reason: Option<String>,
+    items: Vec<InputReceiptItemData>,
+    /// Not `null`: it doesn't count
+    undone: Option<InputUndoData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputPurchaseClosingData {
+    id: Uuid,
+    /// The item's `line`
+    #[schema(example = 1)]
+    line: i16,
+    quantity: i64,
+    cost: i64,
+    /// `null` when an integration key or the assistant asks
+    #[schema(required = true)]
+    reason: Option<String>,
+    #[schema(required = true, example = "Maria Souza")]
+    closed_by_name: Option<String>,
+    closed_at: DateTime<Utc>,
+    /// Not `null`: it doesn't count
+    reopened: Option<InputUndoData>,
+}
+
+fn undone_data(undone: Option<&InputUndo>, labels: &Labels) -> Option<InputUndoData> {
+    undone.map(|undone| InputUndoData {
+        at: undone.at,
+        by_name: undone
+            .by
+            .and_then(|id| labels.member(id))
+            .map(str::to_string),
+        reason: undone.reason.clone(),
+    })
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -150,10 +236,32 @@ pub struct InputPurchaseData {
     #[schema(required = true, example = "012/2026")]
     purchase_request_number: Option<String>,
     created_at: DateTime<Utc>,
+    #[schema(required = false)]
+    version: i64,
+    /// The goods enter the stock at each receipt; `false` when they entered at the register
+    #[schema(required = false)]
+    awaits_delivery: bool,
+    /// `awaiting`, `partial`, `received`, `received_with_difference`, or `not_received`; `null` when canceled, reversed, or undone
+    #[schema(example = "received")]
+    delivery: Option<String>,
+    undone: Option<InputUndoData>,
+    /// The undone ones included, by `received_on`
+    #[schema(required = false)]
+    receipts: Vec<InputReceiptData>,
+    /// What will not come, the reopened ones included, by `closed_at`
+    #[schema(required = false)]
+    closings: Vec<InputPurchaseClosingData>,
 }
 
 impl InputPurchaseData {
-    fn new(purchase: &InputPurchase, labels: &Labels, barter_contract_id: Option<Uuid>) -> Self {
+    fn new(
+        purchase: &InputPurchase,
+        labels: &Labels,
+        barter_contract_id: Option<Uuid>,
+        deliveries: &Deliveries,
+    ) -> Self {
+        let delivered = Delivered::of(purchase, deliveries);
+        let name = |id: Uuid| labels.member(id).map(str::to_string);
         Self {
             id: purchase.id(),
             supplier_id: purchase.supplier_id(),
@@ -172,7 +280,8 @@ impl InputPurchaseData {
                 .items()
                 .iter()
                 .zip(purchase.stock_costs())
-                .map(|(item, stock_cost)| {
+                .zip((1_i16..).zip(&delivered.lines))
+                .map(|((item, stock_cost), (line, delivered))| {
                     let product = labels.product(item.product_id());
                     InputPurchaseItemData {
                         product_id: item.product_id(),
@@ -185,6 +294,12 @@ impl InputPurchaseData {
                         cost: item.cost(),
                         stock_cost,
                         package_grams: item.package_grams(),
+                        line,
+                        received_quantity: delivered.received,
+                        excess_quantity: delivered.excess,
+                        closed_quantity: delivered.closed,
+                        missing_quantity: delivered.missing,
+                        missing_cost: delivered.missing_cost,
                     }
                 })
                 .collect(),
@@ -196,6 +311,48 @@ impl InputPurchaseData {
                 .and_then(|id| labels.purchase_request_number(id))
                 .map(str::to_string),
             created_at: purchase.created_at(),
+            version: purchase.version(),
+            awaits_delivery: purchase.awaits_delivery(),
+            delivery: delivered
+                .delivery
+                .map(|delivery| delivery.as_str().to_string()),
+            undone: undone_data(purchase.undone(), labels),
+            receipts: deliveries
+                .receipts
+                .iter()
+                .map(|receipt| InputReceiptData {
+                    id: receipt.id,
+                    received_on: receipt.received_on,
+                    received_by_name: name(receipt.received_by),
+                    created_at: receipt.created_at,
+                    excess_reason: receipt.excess_reason.clone(),
+                    items: receipt
+                        .items
+                        .iter()
+                        .map(|item| InputReceiptItemData {
+                            line: item.line,
+                            quantity: item.quantity,
+                            excess: item.excess,
+                            cost: item.cost,
+                        })
+                        .collect(),
+                    undone: undone_data(receipt.undone.as_ref(), labels),
+                })
+                .collect(),
+            closings: deliveries
+                .closings
+                .iter()
+                .map(|closing| InputPurchaseClosingData {
+                    id: closing.id,
+                    line: closing.line,
+                    quantity: closing.quantity,
+                    cost: closing.cost,
+                    reason: closing.reason.clone(),
+                    closed_by_name: name(closing.closed_by),
+                    closed_at: closing.closed_at,
+                    reopened: undone_data(closing.reopened.as_ref(), labels),
+                })
+                .collect(),
         }
     }
 }
@@ -227,6 +384,8 @@ pub struct InputPurchaseListQuery {
     #[param(example = "2026-03-31")]
     to: Option<NaiveDate>,
     in_barter: Option<bool>,
+    /// `true`: only with something still to come; `false`: only without
+    pending_delivery: Option<bool>,
 }
 
 #[utoipa::path(
@@ -292,7 +451,12 @@ pub async fn register(
     Ok((
         status,
         Json(InputPurchaseBody {
-            data: InputPurchaseData::new(&response.data, &response.labels, None),
+            data: InputPurchaseData::new(
+                &response.data,
+                &response.labels,
+                None,
+                &Deliveries::default(),
+            ),
         }),
     ))
 }
@@ -331,9 +495,11 @@ pub async fn list(
                     from: query.from,
                     to: query.to,
                     in_barter: query.in_barter,
+                    pending_delivery: query.pending_delivery,
                 },
             )
             .await?;
+    let none = Deliveries::default();
     Ok(Json(InputPurchaseListBody {
         data: response
             .data
@@ -343,6 +509,7 @@ pub async fn list(
                     purchase,
                     &response.labels,
                     response.barter_contracts.get(&purchase.id()).copied(),
+                    response.deliveries.get(&purchase.id()).unwrap_or(&none),
                 )
             })
             .collect(),
@@ -380,6 +547,7 @@ pub async fn get(
             &response.data,
             &response.labels,
             response.barter_contract_id,
+            &response.deliveries,
         ),
     }))
 }
