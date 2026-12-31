@@ -2,11 +2,10 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
-import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
@@ -19,7 +18,6 @@ import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
@@ -56,9 +54,9 @@ import {
 import { AccountSelect } from "./account-select";
 import { CardInstallmentsField } from "./card-installments-field";
 import { CategorySelect } from "./category-select";
-import { DoubleCountWarning } from "./double-count-warning";
 import { InfoNotice } from "./detail-parts";
-import { PlantingField, useShowsPlanting } from "./planting-field";
+import { PlantingDetails } from "./planting-details";
+import { useShowsPlanting } from "./planting-field";
 import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -166,39 +164,6 @@ function BalanceNote({
       </span>
       {negative ? <span>{TRANSACTION_FORM_TEXTS.negative}</span> : null}
     </span>
-  );
-}
-
-export const MORE_DETAILS = "Mais detalhes (opcional)";
-
-function MoreDetails({
-  form,
-}: {
-  form: UseFormReturn<TransactionFormInput, unknown, TransactionFormValues>;
-}) {
-  const [opened, setOpened] = useState(false);
-  const { errors } = useFormState({ control: form.control, name: "planting" });
-  const planting = useWatch({ control: form.control, name: "planting" });
-  const category = useWatch({ control: form.control, name: "category" });
-  const open = opened || Boolean(errors.planting);
-  return (
-    <Collapsible open={open} onOpenChange={setOpened}>
-      <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
-          <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
-          {MORE_DETAILS}
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-4 pt-2">
-        <PlantingField
-          control={form.control}
-          name="planting"
-          value={planting}
-          onCleared={() => form.setValue("planting", null)}
-        />
-        {planting ? <DoubleCountWarning categoryId={category ?? null} /> : null}
-      </CollapsibleContent>
-    </Collapsible>
   );
 }
 
@@ -619,7 +584,7 @@ function TransactionForm() {
                 )}
               />
             ) : null}
-            {kind === "saida" && showsPlanting ? <MoreDetails form={form} /> : null}
+            {kind === "saida" && showsPlanting ? <PlantingDetails /> : null}
             <FormActions
               submitLabel={KIND_TEXT[kind].submit}
               pendingLabel="Registrando…"
