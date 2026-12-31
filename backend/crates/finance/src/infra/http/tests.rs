@@ -39,6 +39,8 @@ use crate::infra::database::testing::{migrate, outbox_types};
 use crate::infra::events::subscribers;
 
 const SACK: i64 = 60_000;
+/// A seed of the company in packages of 20 kg.
+const SEED: Uuid = Uuid::from_u128(0x0192_f1c2_7a3b_7c4d_8e5f_6071_8293_a4b5);
 
 struct Api {
     pool: PgPool,
@@ -76,6 +78,7 @@ fn product(id: Uuid, name: &str, category: &str, subcategory: &str, unit: &str) 
         category: category.to_string(),
         subcategory: Some(subcategory.to_string()),
         unit: unit.to_string(),
+        package_grams: None,
     }
 }
 
@@ -111,6 +114,13 @@ async fn api(pool: &PgPool) -> Api {
             .with(
                 company_id,
                 product(corn, "Milho", "grain", "corn", "kilogram"),
+            )
+            .with(
+                company_id,
+                ProductInfo {
+                    package_grams: Some(20_000),
+                    ..product(SEED, "Semente Exemplo", "seed", "soybean", "kilogram")
+                },
             ),
     );
     let harvests: Arc<FakeHarvestCatalog> = Arc::new(
@@ -2910,6 +2920,45 @@ async fn an_input_purchase_already_paid_is_settled_and_its_reversal_reverts_it(p
         outbox_types(&pool)
             .await
             .contains(&"InputPurchaseRegistered".to_string())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_bought_seed_answers_with_the_package_of_its_own_purchase(pool: PgPool) {
+    let api = api(&pool).await;
+    let inputs = api.category("Outras despesas").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.supplier, "purchased_on": "2026-03-10", "category_id": inputs,
+                "items": [
+                    { "product_id": SEED, "quantity": 800_000, "cost": 880_000 },
+                    { "product_id": api.diesel, "quantity": 1_000, "cost": 600 }
+                ],
+                "installments": [{ "due_on": "2026-04-10", "amount": 880_600 }]
+            }),
+        )
+        .await;
+    let uri = format!("/input-purchases/{}", id(&purchase));
+    let read = api.ok(Method::GET, &uri, None).await;
+    sqlx::query(
+        "UPDATE finance.input_purchase_items SET package_grams = 25000 WHERE product_id = $1",
+    )
+    .bind(SEED)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let bought_in_other_bags = api.ok(Method::GET, &uri, None).await;
+
+    for answer in [&purchase, &read["data"]] {
+        assert_eq!(answer["items"][0]["package_grams"], 20_000);
+        assert_eq!(answer["items"][0]["quantity"], 800_000);
+        assert_eq!(answer["items"][1].get("package_grams"), Some(&Value::Null));
+    }
+    assert_eq!(
+        bought_in_other_bags["data"]["items"][0]["package_grams"],
+        25_000
     );
 }
 

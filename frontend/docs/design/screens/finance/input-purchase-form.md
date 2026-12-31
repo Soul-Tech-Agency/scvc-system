@@ -174,7 +174,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 
 ## Acceptance criteria covered
 
-AC-43 (typing), AC-44 (typing) and AC-45 of `docs/product/features/farm-input-receipt.md`: a seed typed by the package. How a saved purchase reads ("800 kg (40 embalagens de 20 kg)") waits for the package kept in its items. The rest has no feature spec. Derived from `InputPurchase`: at least one item of a product outside grain (`product_is_grain`), a quantity above zero and a cost of zero or more each, a total above zero; an expense category; a date not in the future; either the parcelas of the payable (whose total equals the items') or `paid_from`; the entries are made by the stock afterwards.
+AC-43 (typing), AC-44 (typing) and AC-45 of `docs/product/features/farm-input-receipt.md`: a seed typed by the package. How a saved purchase reads ("800 kg (40 embalagens de 20 kg)") is in `input-purchase.md`, "Itens". The rest has no feature spec. Derived from `InputPurchase`: at least one item of a product outside grain (`product_is_grain`), a quantity above zero and a cost of zero or more each, a total above zero; an expense category; a date not in the future; either the parcelas of the payable (whose total equals the items') or `paid_from`; the entries are made by the stock afterwards.
 
 ## Open points
 

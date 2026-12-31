@@ -107255,12 +107255,22 @@
           "product_unit",
           "quantity",
           "cost",
-          "stock_cost"
+          "stock_cost",
+          "package_grams"
         ],
         "properties": {
           "cost": {
             "type": "integer",
             "format": "int64"
+          },
+          "package_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seeds in kg: grams per package, as they were when it was bought",
+            "example": 20000
           },
           "product_category": {
             "type": [

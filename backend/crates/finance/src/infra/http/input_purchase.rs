@@ -112,6 +112,9 @@ pub struct InputPurchaseItemData {
     cost: i64,
     /// What the item enters the stock with: its cost and its share of the freight
     stock_cost: i64,
+    /// Seeds in kg: grams per package, as they were when it was bought
+    #[schema(required = true, example = 20_000)]
+    package_grams: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -181,6 +184,7 @@ impl InputPurchaseData {
                         quantity: item.quantity(),
                         cost: item.cost(),
                         stock_cost,
+                        package_grams: item.package_grams(),
                     }
                 })
                 .collect(),

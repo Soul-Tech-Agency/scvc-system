@@ -2682,18 +2682,21 @@ async fn write_input_purchase(
             let products: Vec<Uuid> = items.iter().map(|item| item.product_id()).collect();
             let quantities: Vec<i64> = items.iter().map(|item| item.quantity()).collect();
             let costs: Vec<i64> = items.iter().map(|item| item.cost()).collect();
+            let packages: Vec<Option<i64>> =
+                items.iter().map(|item| item.package_grams()).collect();
             sqlx::query(
                 "INSERT INTO finance.input_purchase_items
-                   (input_purchase_id, line, product_id, quantity, cost)
-                 SELECT $1, line, product_id, quantity, cost
-                 FROM unnest($2::smallint[], $3::uuid[], $4::bigint[], $5::bigint[])
-                   AS item (line, product_id, quantity, cost)",
+                   (input_purchase_id, line, product_id, quantity, cost, package_grams)
+                 SELECT $1, line, product_id, quantity, cost, package_grams
+                 FROM unnest($2::smallint[], $3::uuid[], $4::bigint[], $5::bigint[], $6::bigint[])
+                   AS item (line, product_id, quantity, cost, package_grams)",
             )
             .bind(purchase.id())
             .bind(&lines)
             .bind(&products)
             .bind(&quantities)
             .bind(&costs)
+            .bind(&packages)
             .execute(&mut *conn)
             .await?;
         }

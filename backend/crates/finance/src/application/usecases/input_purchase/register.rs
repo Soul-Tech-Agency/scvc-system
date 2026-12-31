@@ -276,6 +276,12 @@ impl RegisterInputPurchaseUseCase {
                 ));
             }
         }
+        purchase.keep_packages(|id| {
+            products
+                .iter()
+                .find(|product| product.id == id)
+                .and_then(|product| product.package_grams)
+        });
 
         let purchase_request = require_bought(
             &self.ports,
@@ -394,9 +400,13 @@ impl RegisterInputPurchaseUseCase {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::product_catalog::ProductInfo;
     use crate::application::usecases::fixtures::{Kit, date, decode};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
@@ -446,6 +456,58 @@ mod tests {
         let event: InputPurchaseRegistered = decode(&kit.store.events()[0]);
         assert_eq!(event.items[0].cost, 1_200_000);
         assert_eq!(event.input_purchase_id, purchase.id());
+    }
+
+    #[tokio::test]
+    async fn a_seed_keeps_what_its_package_weighed_that_day_and_the_quantity_typed() {
+        let kit = Kit::new();
+        let seed = ProductInfo {
+            id: Uuid::now_v7(),
+            name: "Semente Exemplo".to_string(),
+            category: "seed".to_string(),
+            subcategory: Some("soybean".to_string()),
+            unit: "kilogram".to_string(),
+            package_grams: Some(20_000),
+        };
+        let ports = Ports {
+            products: Arc::new(
+                FakeProductCatalog::default()
+                    .with(kit.company_id, seed.clone())
+                    .with(kit.company_id, kit.diesel.clone()),
+            ),
+            ..kit.ports.clone()
+        };
+        let item = |product_id, quantity, cost| InputItemInput {
+            product_id,
+            quantity,
+            cost,
+        };
+
+        let purchase = RegisterInputPurchaseUseCase::new(kit.repositories.clone(), ports)
+            .handle(
+                &kit.owner(),
+                RegisterInputPurchaseRequest {
+                    items: vec![
+                        item(seed.id, 310_000, 880_000),
+                        item(kit.diesel.id, 1, 320_000),
+                    ],
+                    ..request(&kit)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let kept: Vec<_> = purchase
+            .items()
+            .iter()
+            .map(|item| (item.quantity(), item.package_grams()))
+            .collect();
+        assert_eq!(kept, [(310_000, Some(20_000)), (1, None)]);
+        let after = kit.store.actions()[0].after.clone().unwrap();
+        let items = &after["input_purchase"]["items"];
+        assert_eq!(items[0]["package_grams"], 20_000);
+        assert!(items[1]["package_grams"].is_null());
     }
 
     #[tokio::test]

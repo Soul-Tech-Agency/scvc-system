@@ -66,18 +66,20 @@ async fn assemble(
     }
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut items: HashMap<Uuid, Vec<InputPurchaseItem>> = HashMap::new();
-    let item_rows: Vec<(Uuid, Uuid, i64, i64)> = sqlx::query_as(
-        "SELECT input_purchase_id, product_id, quantity, cost FROM finance.input_purchase_items
+    let item_rows: Vec<(Uuid, Uuid, i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT input_purchase_id, product_id, quantity, cost, package_grams
+         FROM finance.input_purchase_items
          WHERE input_purchase_id = ANY($1) ORDER BY input_purchase_id, line",
     )
     .bind(&ids)
     .fetch_all(&mut *conn)
     .await?;
-    for (purchase_id, product_id, quantity, cost) in item_rows {
+    for (purchase_id, product_id, quantity, cost, package_grams) in item_rows {
+        let item = InputPurchaseItem::new(product_id, quantity, cost).map_err(corrupt)?;
         items
             .entry(purchase_id)
             .or_default()
-            .push(InputPurchaseItem::new(product_id, quantity, cost).map_err(corrupt)?);
+            .push(item.in_packages_of(package_grams));
     }
     rows.into_iter()
         .map(|row| {

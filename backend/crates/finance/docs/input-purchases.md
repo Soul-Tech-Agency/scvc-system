@@ -13,6 +13,7 @@ A purchase of supplies (fuel, fertilizer, seeds, parts...) is registered once, i
   - It is never also an expense of a talhão: neither payable can name a plantio.
   - Undoing the purchase takes the freight out of the stock with the entries, and removes the carrier's freight and reverses its payable ("Estornada"). While that payable has settlements, the stock refuses the undo as it does for the supplier's (`check_undo`, `title_has_settlements`). A payment registered between the stock's reversal and its event keeps the freight and its payable, with `freight_kept` in the audit; the purchase's status and its purchase request follow only the supplier's payable, so the purchase is `Canceled` and the request is free again. What is still open of that freight is in the forecast's `undone` (`docs/cash-forecast.md`).
   - A purchase from before has no freight: its cost doesn't change, and a freight registered on its own is not linked to it.
+- **The package of a seed** (#107, AC-43 to AC-45; user, 2026-12-30). Each item keeps the `package_grams` its product had when the purchase was registered, so that the page reads "800 kg (40 embalagens de 20 kg)". The quantity is always what was typed, in grams, and nothing is worked out from the package: not the stock, not the costs. Changing or clearing the product's package later changes no saved purchase. `null` in a product without a package and in every purchase from before.
 - With a nota, its XML or PDF can be attached in `fiscal`, linked to the input purchase.
 - A purchase typed wrong is undone in `inventory`, by reversing its entries (all at once, and only while the stock still has them). `finance` then cancels it and reverses its payable ("Estornada", never removed). While the payable has settlements the stock refuses the reversal (`title_has_settlements`): to undo a purchase already paid, remove the settlement first. Only a payment registered between the stock's reversal and its event keeps both, with the purchase `Reverted`; the payable is then reversed with its last settlement.
 - The payable is described as `Compra de insumos em {dd/mm/aaaa}`, or `Compra de insumos (NF {invoice_number}) em {dd/mm/aaaa}` with a nota.
@@ -32,7 +33,7 @@ A purchase of supplies (see Input purchases).
 | invoice_number | `Option<String>` | the number of the supplier's nota, when there is one |
 | purchased_on | `NaiveDate` | not in the future |
 | category_id | `Uuid` | an `Expense` category for the payable (e.g., `Combustível`) |
-| items | `Vec<InputPurchaseItem>` | at least one: `product_id` (a product of the company outside the `Grain` category, checked with `ProductCatalog`; `DomainError::Rule` with code `product_is_grain`), `quantity` (greater than 0, in the product's smallest unit), and `cost` (the item's total, in cents, greater than or equal to 0); the items' total must be greater than 0 |
+| items | `Vec<InputPurchaseItem>` | at least one: `product_id` (a product of the company outside the `Grain` category, checked with `ProductCatalog`; `DomainError::Rule` with code `product_is_grain`), `quantity` (greater than 0, in the product's smallest unit), and `cost` (the item's total, in cents, greater than or equal to 0); the items' total must be greater than 0; and `package_grams`, what each bag or big bag of a seed weighs, copied from the product by `register` and never sent (see The package of a seed) |
 | freight_value | `Option<i64>` | the freight, in cents, greater than 0 (`invalid` on `freight.value`) |
 | freight_id | `Option<Uuid>` | the `Freight` of the carrier; `None` when the freight is in the supplier's nota |
 | status | `InputPurchaseStatus` | `Registered`, `Canceled`, or `Reverted`; it always has a payable to the supplier of the purchase's total, the items plus the freight of the same nota (a title with this input purchase as origin) |
@@ -68,4 +69,4 @@ A purchase of supplies (see Input purchases).
 | Table | Description |
 |---|---|
 | `finance.input_purchases` | input purchases; with `version`; `freight_value` and `freight_id` (unique) are `NULL` in every purchase without a freight |
-| `finance.input_purchase_items` | the items of each input purchase |
+| `finance.input_purchase_items` | the items of each input purchase; `package_grams` is `NULL` in an item without a package, and has no check |
