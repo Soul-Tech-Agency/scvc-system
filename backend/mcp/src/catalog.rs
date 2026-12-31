@@ -1015,7 +1015,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(service.len(), 21);
+        assert_eq!(service.len(), 20);
         for operation in service {
             assert!(!operation.serves("farm"), "{}", operation.id);
             assert!(operation.serves("grain_merchant"), "{}", operation.id);

@@ -35622,7 +35622,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's categories not removed, by kind, then name; the first read creates the system categories and the suggestions */
+            /** @description The company's categories not removed, by kind, then name; the first read creates the system categories and the suggestions. Who sees the bills and not each person's pay doesn't get the payroll ones (`is_payroll`), nor finds them by id, unless they have `employee_payment:create`: then show those only when registering a payment to an employee, since any other record refuses them as unknown */
             200: {
                 headers: {
                     [name: string]: unknown;

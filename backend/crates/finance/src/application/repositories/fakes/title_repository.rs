@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::shareholder_repository::is_payroll;
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::title_repository::{
     TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
@@ -178,6 +179,12 @@ impl TitleRepository for FakeFinance {
         today: NaiveDate,
         page: &PageRequest,
     ) -> Result<TitlePage, RepositoryError> {
+        let pay = if filter.hide_pay {
+            let every: Vec<Uuid> = self.state().titles.iter().map(Title::id).collect();
+            self.payroll_among(company_id, &every).await?
+        } else {
+            HashSet::new()
+        };
         let state = self.state();
         let settled_by = |title: &Title, purposes: &[OffsetPurpose]| -> i64 {
             state
@@ -201,6 +208,7 @@ impl TitleRepository for FakeFinance {
             .titles
             .iter()
             .filter(|title| title.company_id() == company_id && !title.is_removed())
+            .filter(|title| !pay.contains(&title.id()))
             .filter(|title| {
                 let not_charged = settled_by(
                     title,
@@ -271,6 +279,47 @@ impl TitleRepository for FakeFinance {
             open_amount,
             overdue_amount,
         })
+    }
+
+    async fn payroll_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        use crate::application::repositories::traits::sharing_repository::SharingRepository as Sharing;
+
+        let bills: Vec<(Uuid, Uuid)> = {
+            let state = self.state();
+            ids.iter()
+                .map(|id| {
+                    let settled = state
+                        .settlements
+                        .iter()
+                        .find(|settlement| settlement.id() == *id)
+                        .map(|settlement| settlement.title_id());
+                    (*id, settled.unwrap_or(*id))
+                })
+                .collect()
+        };
+        let every: Vec<Uuid> = bills.iter().map(|(_, bill)| *bill).collect();
+        let between = Sharing::intercompany_payroll(self, company_id, &every).await?;
+        let state = self.state();
+        Ok(bills
+            .into_iter()
+            .filter(|(id, bill)| {
+                between.contains(bill)
+                    || state.titles.iter().any(|title| {
+                        title.company_id() == company_id
+                            && title.id() == *bill
+                            && is_payroll(&state, title)
+                    })
+                    || state
+                        .employee_payments
+                        .iter()
+                        .any(|payment| payment.company_id() == company_id && payment.id() == *id)
+            })
+            .map(|(id, _)| id)
+            .collect())
     }
 
     async fn origin_statuses(

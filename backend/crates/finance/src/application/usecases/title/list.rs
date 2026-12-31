@@ -9,8 +9,9 @@ use super::{hide_payroll, label_ids};
 use crate::application::repositories::traits::title_repository::{Presence, TitleFilter};
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{TitleDocumentsSummary, title_summaries};
-use crate::application::usecases::invalid;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, hides_pay, invalid, load_labels, page, parse,
+};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -56,6 +57,7 @@ impl ListTitlesRequest {
             payroll: self.payroll,
             q: self.q.filter(|q| !q.trim().is_empty()),
             hide_payroll: !sees_payroll(actor),
+            hide_pay: hides_pay(actor),
             not_charged: self.not_charged == Some(true),
             offsettable: false,
         })
@@ -138,7 +140,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, WITHOUT_PAY, date};
     use crate::enterprise::entities::offset::ReversalDraft;
     use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -166,6 +168,49 @@ mod tests {
             q: None,
             not_charged: None,
         }
+    }
+
+    #[tokio::test]
+    async fn who_may_not_see_the_pay_gets_neither_the_payroll_bills_nor_their_amounts() {
+        let kit = Kit::new();
+        let power = kit.manual_title(TitleKind::Payable, "2026-04-10", 80_000);
+        let salaries = kit.category("Salários").id();
+        kit.store.seed(|state| {
+            for category in &mut state.categories {
+                if category.id() == salaries {
+                    category.mark_payroll(true).unwrap();
+                }
+            }
+        });
+        let salary = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.supplier),
+            description: "Salário",
+            category_id: salaries,
+            origin: TitleOrigin::Manual,
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 300_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&salary);
+        let usecase = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let shown = usecase
+            .handle(&kit.member(&["title:read", WITHOUT_PAY]), request())
+            .await
+            .unwrap();
+        assert_eq!(shown.data.len(), 1);
+        assert_eq!(shown.data[0].id(), power.id());
+        assert_eq!((shown.meta.total, shown.totals.open_amount), (1, 80_000));
+
+        let today = usecase
+            .handle(&kit.member(&["title:read"]), request())
+            .await
+            .unwrap();
+        assert_eq!((today.meta.total, today.totals.open_amount), (2, 380_000));
     }
 
     fn seed(kit: &Kit, kind: TitleKind, due_on: &str, amount: i64, settled: i64) -> Title {

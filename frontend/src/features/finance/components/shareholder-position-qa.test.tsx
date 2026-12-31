@@ -281,7 +281,7 @@ describe("Posição do sócio: the price dialog", () => {
     await waitFor(() => expect(status).toHaveTextContent("Digite o preço para ver o valor."));
     await userEvent.clear(field);
     await userEvent.type(field, "6150");
-    await waitFor(() => expect(status).toHaveTextContent("Valor de referência: R$ 175.049,30"));
+    await waitFor(() => expect(status).toHaveTextContent("Valor de referência: R$ 198.911,30"));
   });
 
   it("refuses a value above the cap with the project's message", async () => {

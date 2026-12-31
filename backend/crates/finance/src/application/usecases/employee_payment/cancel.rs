@@ -7,7 +7,7 @@ use super::employee_payment_json;
 use super::salary_advances::{Recompute, deducted_from, open_title, recompute};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock::{due_months, refuse_closed};
-use crate::application::usecases::{Labels, Repositories};
+use crate::application::usecases::{Labels, Repositories, refuse_hidden_pay};
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::title::title_has_settlements;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
@@ -37,6 +37,7 @@ impl CancelEmployeePaymentUseCase {
         request: CancelEmployeePaymentRequest,
     ) -> Result<CancelEmployeePaymentResponse, UseCaseError> {
         actor.require("employee_payment:delete")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "employee_payment").await?;
 
         let stored = self
             .repositories
@@ -149,7 +150,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::employee_payment::tests::recorded;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, WITHOUT_PAY, date};
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
@@ -192,6 +193,24 @@ mod tests {
             action.read_permission.as_deref(),
             Some("employee_payment:read")
         );
+    }
+
+    #[tokio::test]
+    async fn who_may_not_see_the_pay_does_not_find_the_payment() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        let payment = recorded(&kit, jose, "salary", "2026-09", 250_000).await;
+
+        assert!(matches!(
+            usecase(&kit)
+                .handle(
+                    &kit.member(&["employee_payment:delete", "title:read", WITHOUT_PAY]),
+                    CancelEmployeePaymentRequest { id: payment.id() },
+                )
+                .await,
+            Err(UseCaseError::NotFound("employee_payment"))
+        ));
+        assert_eq!(kit.store.live_titles().len(), 1);
     }
 
     #[tokio::test]

@@ -819,21 +819,15 @@ pub async fn find_settlement_title_id(
     .await?)
 }
 
-/// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
-/// category), the input purchases that generated them, their settlements, the manual lançamentos
-/// of a payroll category, the entries of a credit card that paid them, both sides of what another
-/// company paid or was refunded of one, and the links of the restricted documents to the bills'
-/// payments, removed ones included, for the assistant (#111, AC-8c; ADR 0053).
-pub async fn find_payroll_record_ids(
-    pool: &PgPool,
-    company_id: Uuid,
-) -> Result<Vec<Uuid>, RepositoryError> {
-    Ok(sqlx::query_scalar(concat!(
-        "WITH ",
-        restricted_documents!("'{}'"),
-        ", ",
-        expense_refunds!(),
-        "
+/// The query of `find_payroll_record_ids`, one column.
+macro_rules! payroll_records {
+    () => {
+        concat!(
+            "WITH ",
+            restricted_documents!("'{}'"),
+            ", ",
+            expense_refunds!(),
+            "
          SELECT title_id FROM payroll_record_titles
          UNION ALL
          SELECT t.origin_id FROM finance.titles t
@@ -906,11 +900,56 @@ pub async fn find_payroll_record_ids(
          ) found
          WHERE (pay.expense_company_id = $1 OR pay.account_company_id = $1)
            AND found.id IS NOT NULL AND ",
-        is_payroll_payment!()
+            is_payroll_payment!()
+        )
+    };
+}
+
+/// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
+/// category), the input purchases that generated them, their settlements, the manual lançamentos
+/// of a payroll category, the entries of a credit card that paid them, both sides of what another
+/// company paid or was refunded of one, and the links of the restricted documents to the bills'
+/// payments, removed ones included, for the assistant (#111, AC-8c; ADR 0053).
+pub async fn find_payroll_record_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(payroll_records!())
+        .bind(company_id)
+        .fetch_all(pool)
+        .await?)
+}
+
+/// Of these ids of the company's records, the ones that show a person's pay (#158): those of
+/// `find_payroll_record_ids`, the entries of their settlements, the payments to employees and the
+/// payroll categories.
+pub async fn find_payroll_among(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar::<_, Uuid>(concat!(
+        "SELECT listed.id FROM (",
+        payroll_records!(),
+        "
+         UNION ALL
+         SELECT x.id FROM finance.transactions x
+         JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = x.company_id
+         JOIN payroll_record_titles t ON t.title_id = s.title_id
+         WHERE x.company_id = $1 AND x.origin = 'settlement'
+         UNION ALL
+         SELECT id FROM finance.employee_payments WHERE company_id = $1
+         UNION ALL
+         SELECT id FROM finance.categories WHERE company_id = $1 AND is_payroll
+         ) listed (id)
+         WHERE listed.id = ANY($2)"
     ))
     .bind(company_id)
+    .bind(ids)
     .fetch_all(pool)
-    .await?)
+    .await?
+    .into_iter()
+    .collect())
 }
 
 /// Whether `find_payroll_record_ids` holds a title of the company, for the assistant (#111, AC-8c).

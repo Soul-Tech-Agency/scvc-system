@@ -2,7 +2,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::category_json;
+use super::{category_json, hides_payroll};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::category::Category;
@@ -36,6 +36,7 @@ impl RemoveCategoryUseCase {
             .categories
             .find(actor.company_id(), request.id)
             .await?
+            .filter(|category| !category.is_payroll() || !hides_payroll(actor))
             .ok_or(UseCaseError::NotFound("category"))?;
         let mut category = stored.clone();
         category.remove()?;

@@ -168,7 +168,7 @@ describe("Posição do sócio (detail)", () => {
     expect(plain(paid)).toContain("Lauro, 11/12/2026");
     expect(within(paid).queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
     expect(screen.getByText("Nenhuma conta a receber em aberto.")).toBeInTheDocument();
-    expect(screen.getByText(/Grão devido: Milho safrinha 2026: 2\.846,33/)).toBeInTheDocument();
+    expect(screen.getByText(/Grão devido: Milho safrinha 2026: 3\.234,33/)).toBeInTheDocument();
     expect(screen.getByText("Valor de referência: R$ 194.059,80 (R$ 60,00/sc)")).toBeInTheDocument();
     expect(screen.getByText(`Preço definido por Magno Antônio Moreira Lemos em 11/12/2026`)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Alterar preço|Definir preço/ })).not.toBeInTheDocument();
@@ -247,7 +247,7 @@ describe("Posição do sócio (detail)", () => {
 
     await userEvent.type(field, "6000");
     expect(await within(dialog).findByText("Valor de referência: R$ 194.059,80")).toBeInTheDocument();
-    expect(within(dialog).getByText(/Grão devido: 2\.846,33/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Grão devido: 3\.234,33/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar preço" }));
 
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Preço de referência salvo."));

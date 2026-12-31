@@ -18,8 +18,8 @@ use crate::application::usecases::purchase_request_expense::{
 };
 use crate::application::usecases::withholding::reversed_of;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_machine, require_partner,
-    require_planting,
+    Labels, Ports, Repositories, invalid, load_labels, named_category, refuse_hidden_pay,
+    require_machine, require_partner, require_planting,
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::settlement::Settlement;
@@ -107,6 +107,7 @@ impl UpdateTitleUseCase {
         request: UpdateTitleRequest,
     ) -> Result<UpdateTitleResponse, UseCaseError> {
         actor.require("title:update")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "title").await?;
         capped_installments(request.installments.as_deref().unwrap_or_default())?;
 
         let stored = self
@@ -143,12 +144,7 @@ impl UpdateTitleUseCase {
             && category_id != title.category_id()
         {
             title.check_category_change()?;
-            let category = self
-                .repositories
-                .categories
-                .find(actor.company_id(), category_id)
-                .await?
-                .ok_or(UseCaseError::NotFound("category"))?;
+            let category = named_category(&self.repositories, actor, category_id).await?;
             title.kind().check_category(category.kind())?;
             if category.is_payroll() {
                 refuse_payroll(

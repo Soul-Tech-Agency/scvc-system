@@ -245,7 +245,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(CategoryListQuery),
     responses(
-        (status = 200, description = "The company's categories not removed, by kind, then name; the first read creates the system categories and the suggestions", body = CategoryListBody),
+        (status = 200, description = "The company's categories not removed, by kind, then name; the first read creates the system categories and the suggestions. Who sees the bills and not each person's pay doesn't get the payroll ones (`is_payroll`), nor finds them by id, unless they have `employee_payment:create`: then show those only when registering a payment to an employee, since any other record refuses them as unknown", body = CategoryListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `category:read` (`forbidden`)", body = ErrorBody),

@@ -22,7 +22,9 @@ use crate::application::usecases::partner_credit::{
 use crate::application::usecases::payment_load::{PaymentLoad, loads_to_choose};
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels, reads_reasons};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, load_labels, reads_reasons, refuse_hidden_pay,
+};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_credit::PartnerCredit;
 use crate::enterprise::entities::purchase::Purchase;
@@ -121,6 +123,7 @@ impl GetTitleUseCase {
         request: GetTitleRequest,
     ) -> Result<GetTitleResponse, UseCaseError> {
         actor.require("title:read")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "title").await?;
 
         let mut title = self
             .repositories

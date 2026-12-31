@@ -6,10 +6,18 @@ pub mod report;
 pub mod update;
 
 use serde_json::json;
+use shared_kernel::Actor;
 
+use crate::application::usecases::hides_pay;
 use crate::enterprise::entities::category::Category;
 
 pub const NAME_IN_USE: &str = "Já existe uma categoria com este nome nesta companhia.";
+
+/// Who may not see each person's pay reads the payroll categories only to register a payment to an
+/// employee (#158).
+fn hides_payroll(actor: &Actor) -> bool {
+    hides_pay(actor) && !actor.has("employee_payment:create")
+}
 
 pub fn category_json(category: &Category) -> serde_json::Value {
     json!({

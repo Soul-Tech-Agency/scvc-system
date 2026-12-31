@@ -236,16 +236,19 @@ impl CategoryRepository for PgCategoryRepository {
         &self,
         company_id: Uuid,
         kind: Option<CategoryKind>,
+        hide_payroll: bool,
         page: &PageRequest,
     ) -> Result<Page<Category>, RepositoryError> {
         let kind = kind.map(|kind| kind.as_str());
         let items = sqlx::query_as::<_, CategoryRow>(concat!(
             select_categories!(),
             " WHERE company_id = $1 AND deleted_at IS NULL AND ($2::text IS NULL OR kind = $2)
-              ORDER BY kind, name, id LIMIT $3 OFFSET $4"
+                AND NOT ($3 AND is_payroll)
+              ORDER BY kind, name, id LIMIT $4 OFFSET $5"
         ))
         .bind(company_id)
         .bind(kind)
+        .bind(hide_payroll)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -255,10 +258,12 @@ impl CategoryRepository for PgCategoryRepository {
         .collect::<Result<_, _>>()?;
         let total: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.categories
-             WHERE company_id = $1 AND deleted_at IS NULL AND ($2::text IS NULL OR kind = $2)",
+             WHERE company_id = $1 AND deleted_at IS NULL AND ($2::text IS NULL OR kind = $2)
+               AND NOT ($3 AND is_payroll)",
         )
         .bind(company_id)
         .bind(kind)
+        .bind(hide_payroll)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })

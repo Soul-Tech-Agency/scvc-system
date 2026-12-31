@@ -39,7 +39,7 @@ What the company pays each employee, recorded as it is paid. Decided by the user
 - The payroll's INSS and FGTS are paid in one guide a month, to the government. They are not employee payments: the guide is a manual payable (e.g., in `Impostos`), not split per employee.
 - The payable is a generated title. Its total is fixed (`title_total_fixed`). Its due date changes through title `update` while it has no settlement. A wrong amount is fixed by canceling the payment and recording it again.
 - The payable's screen shows the employee's primary payment account (his PIX), as for any partner (Title routes in `docs/titles-and-settlements.md`).
-- **Who sees the pay** (decided: "only who can see the finance"): the list of payments needs `employee_payment:read`. The payable, its settlement, its transaction, and the category report show to whoever has the finance permissions that read them, as for any payable. Nothing is hidden from them.
+- **Who sees the pay** (decided: "only who can see the finance"): the list of payments needs `employee_payment:read`. The payable, its settlement, its transaction, and the category report show to whoever has the finance permissions that read them, as for any payable. Who sees the bills without "Ver o salário de cada pessoa" (#158, `docs/routes-and-permissions.md`) doesn't find the payable nor cancels the payment (`not_found`); nobody is in that case until the bills open to the narrow code.
 
 ## Entities
 
