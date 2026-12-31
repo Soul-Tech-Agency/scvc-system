@@ -17,9 +17,9 @@ One form serves three places: the **inspection** (a sector of the round), a **ta
 | `?setor={id}` | inspection | the one in the link, locked | none | `/tarefas/vistoria` |
 | no parameter | inspection | chosen in step 1 | none | `/tarefas/vistoria` |
 | `?tarefa={id}` | task nº N | the task's sector, if it has one; optional | none | `/tarefas/{id}` |
-| `?execucao={id}` | run of a routine | the routine's sector, if it has one; optional | **Feito** | `/tarefas/execucoes/{id}` |
+| `?execucao={id}` | run of a routine | the run's sector; chosen by the person when it has none or it was removed; required | **Feito** | `/tarefas/execucoes/{id}` |
 
-Under the `h1` "Nova observação" a line of `text-muted-foreground` says where it belongs: "Na vistoria de hoje" · "Na tarefa nº 7: Trocar lâmpada da moega" · "Na rotina Tratar as galinhas, 17/10/2026". With `tarefa` or `execucao` the screen reads that record first (`GET /tasks/{id}` or `GET /routine-runs/{id}`); one the person cannot read answers 403 and the screen shows `ForbiddenState`.
+Under the `h1` "Nova observação" a line of `text-muted-foreground` says where it belongs: "Na vistoria de hoje" · "Na tarefa nº 7: Trocar lâmpada da moega" · "Na rotina Tratar as galinhas, 17/10/2026". With `tarefa` or `execucao` the screen reads that record first (`GET /tasks/{id}` or `GET /routine-runs/{id}`); one the person cannot read answers 403 and the screen shows `ForbiddenState`; a run that does not exist shows `Not found` with "Voltar para Hoje".
 
 ## Steps (new)
 
@@ -136,7 +136,7 @@ While a file is "Enviando" or "Aguardando" the two buttons are disabled with the
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Setor | `SectorCombobox`; with a preset it is a locked line "Galinheiro · Barracão" and a `link` "Trocar" that unlocks the combobox. Inspection: "Setor"; task or run: "Setor (opcional)" and a clear button | inspection: yes | the link's, else empty (task and run: their record's) | "Escolha o setor." · "Escolha um setor ativo." | `sector_id` |
+| Setor | `SectorCombobox`; with a preset it is a locked line "Galinheiro · Barracão" and a `link` "Trocar" that unlocks the combobox. Inspection and run: "Setor"; task: "Setor (opcional)" and a clear button | inspection and run: yes | the link's, else empty (task and run: their record's) | "Escolha o setor." · "Escolha um setor ativo." | `sector_id` |
 | Ponto (opcional) | `Input`, up to 200 characters, placeholder "Ex.: telhado", helper "Onde no setor: telhado, portão, a Mulk." | no | empty | "Use até 200 caracteres." | `point` |
 | Situação | `RadioGroup` grid above | yes | `done` for a run; else none | "Escolha a situação." | `situation` (`ok`, `done`, `minor`, `moderate`, `severe`) |
 | O que você viu ou fez | `Textarea`, 4 rows, no limit shown (10.000 at most), `enterkeyhint="enter"` (a line break; step 1 continues with its button), placeholder "Ex.: Goteira sobre os sacos de adubo" | yes | empty | "Descreva o que foi visto." · "Use até 10.000 caracteres." | `text` |
@@ -176,19 +176,19 @@ On 201 without files: toast "Observação registrada." (with a task: "Observaç�
 | 409 `conflict` | toast with the API's message; what was typed stays |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver observações" (only with `observation:read`), or "Ver a tarefa" in the observation of a task, in another tab, and the button "Registrar outro"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver observações" (only with `observation:read`), or "Ver a tarefa" / "Ver a rotina" in the observation of a task or run, in another tab, and the button "Registrar outro"; what was typed stays |
 
 ## Sending again
 
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
-- The pending key is of the path `/observations` and the task, when the observation is of one.
+- The pending key is of the path `/observations` and the task or the run, when the observation is of one.
 - The task a finding opens is saved with it, so it is opened once too.
 - After a lost answer or an earlier record the observations and the tasks are read again.
 
 ## Edit (one page)
 
-`/tarefas/observacoes/{id}/editar`, template Form (`max-w-2xl`), sections as `h2`: **A observação** (Setor, Ponto, Situação, Data da observação shown as a normal `DateInput`, O que você viu ou fez) and, when the observation has not opened a task yet and its situation is Leve, Média, or Grave, **Tarefa para resolver** (the same four questions and the box). An observation that **already opened a task** shows instead a `LabeledValue` "Tarefa aberta": the number, title, status badge, responsibles, and deadline as they are now, with a link to the task, and the line "Mudar a situação da observação não muda a tarefa." Not editable here: where it belongs (inspection, task, or run), its author, and the files (they are managed on the observation's page). `FormActions` "Cancelar" and "Salvar"; `PATCH /observations/{id}` with the changed fields (`tasks_observation_update`); toast "Alterações salvas.". A Grave observation with no task yet must send `action` ("Uma observação grave precisa de uma ação."). 409 `conflict`: `Alert` with "Atualizar". Without `observation:update` the route is a `ForbiddenState`.
+`/tarefas/observacoes/{id}/editar`, template Form (`max-w-2xl`), sections as `h2`: **A observação** (Setor, Ponto, Situação, Data da observação shown as a normal `DateInput`, O que você viu ou fez) and, when the observation has not opened a task yet and its situation is Leve, Média, or Grave, **Tarefa para resolver** (the same four questions and the box). An observation that **already opened a task** shows instead a `LabeledValue` "Tarefa aberta": the number, title, status badge, responsibles, and deadline as they are now, with a link to the task, and the line "Mudar a situação da observação não muda a tarefa." The sector is required, except on a task. Not editable here: where it belongs (inspection, task, or run), its author, and the files (they are managed on the observation's page). `FormActions` "Cancelar" and "Salvar"; `PATCH /observations/{id}` with the changed fields (`tasks_observation_update`); toast "Alterações salvas.". A Grave observation with no task yet must send `action` ("Uma observação grave precisa de uma ação."). 409 `conflict`: `Alert` with "Atualizar". Without `observation:update` the route is a `ForbiddenState`.
 
 ## States and texts
 

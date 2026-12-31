@@ -46,9 +46,8 @@ Default: **Últimos 7 dias**, newest first (the API's order is `date`, `created_
 | Quem registrou | "Quem registrou: Todos" | Todos; Eu; the members | `autor` (a `user_id`) | `author_id` |
 | Registrada em | "Registrada em: Todas" | Todas; Vistoria; Tarefa; Rotina | `tipo` (`inspection`, `task`, `routine_run`) | `record_of` |
 | (chip) Uma tarefa | "Só desta tarefa" with an `X`, from the task page | | `tarefa` | `task_id` |
-| (chip) Uma execução | "Só desta execução" with an `X` | | `execucao` | `routine_run_id` |
 
-A link with `tarefa` or `execucao` opens with no period, so the record's whole history shows (6.2).
+A link with `tarefa` opens with no period, so the task's whole history shows (6.2). The observations of a routine's run are on its own page (`routine-run.md`).
 
 ## Columns
 
@@ -68,7 +67,7 @@ No actions column: the row is a link; the menu of the observation is on its page
 
 | Action | What it does | Call |
 |---|---|---|
-| Open, filter, page | changes the URL, then the query | `GET /observations?page=&per_page=&from=&to=&area_id=&sector_id=&situation=&author_id=&task_id=&routine_run_id=&record_of=` (`tasks_observation_list`) → `{ data: [Observation], meta }` |
+| Open, filter, page | changes the URL, then the query | `GET /observations?page=&per_page=&from=&to=&area_id=&sector_id=&situation=&author_id=&task_id=&record_of=` (`tasks_observation_list`) → `{ data: [Observation], meta }` |
 
 ## States and texts
 

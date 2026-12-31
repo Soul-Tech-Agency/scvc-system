@@ -58,12 +58,19 @@ describe("routineSchema", () => {
     expect(errorsOf(valid({ items: Array.from({ length: 30 }, () => item) }))).toEqual({});
   });
 
-  it("leaves out the last item without text, only it, and only when another one has text", () => {
+  it("leaves out a new last item without text, only it, and only when another one has text", () => {
     const item = { item_id: null, text: "Ração" };
     const blank = { item_id: null, text: "  " };
     expect(routineSchema().parse(valid({ items: [item, blank] })).items).toEqual([item]);
     expect(errorsOf(valid({ items: [item, blank, blank] }))).toEqual({ "items.1.text": "Informe o item." });
     expect(errorsOf(valid({ items: [blank] }))).toEqual({ "items.0.text": "Informe o item." });
+  });
+
+  it("asks for the text of an item already saved that was emptied, also when it is the last", () => {
+    const emptied = { item_id: "item-ovos", text: "" };
+    expect(errorsOf(valid({ items: [{ item_id: "item-racao", text: "Ração" }, emptied] }))).toEqual({
+      "items.1.text": "Informe o item.",
+    });
   });
 });
 

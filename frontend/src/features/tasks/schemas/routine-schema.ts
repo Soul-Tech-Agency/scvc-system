@@ -26,9 +26,10 @@ type ItemInput = { item_id: string | null; text: string };
 const line = z.string().refine((value) => [...value.trim()].length <= TEXT_MAX, TOO_LONG);
 const isBlank = (text: string) => text.trim() === "";
 
-function withoutLastBlank(items: ItemInput[]): ItemInput[] {
+function withoutLastNewBlank(items: ItemInput[]): ItemInput[] {
   const last = items.at(-1);
-  return last && isBlank(last.text) && items.some(({ text }) => !isBlank(text)) ? items.slice(0, -1) : items;
+  const isNewBlank = last?.item_id === null && isBlank(last.text);
+  return isNewBlank && items.some(({ text }) => !isBlank(text)) ? items.slice(0, -1) : items;
 }
 
 function everyDaysOf(text: string): number | null {
@@ -52,11 +53,11 @@ export function routineSchema(formerKeys: readonly string[] = []) {
         .array(z.object({ item_id: z.string().nullable(), text: line }))
         .max(MAX_ITEMS, ROUTINE_MESSAGES.tooManyItems)
         .superRefine((items, context) => {
-          withoutLastBlank(items).forEach(({ text }, index) => {
+          withoutLastNewBlank(items).forEach(({ text }, index) => {
             if (isBlank(text)) context.addIssue({ code: "custom", path: [index, "text"], message: ROUTINE_MESSAGES.item });
           });
         })
-        .transform(withoutLastBlank),
+        .transform(withoutLastNewBlank),
     })
     .superRefine((values, context) => {
       if (values.kind === "every_n_days" && everyDaysOf(values.every_days) === null) {

@@ -35,7 +35,7 @@ export const FILTERED_EMPTY_TEXT =
   "Nenhuma observação corresponde aos filtros. Confira o que você escolheu ou limpe os filtros.";
 const DEFAULT_PERIOD = "7d";
 const SITUATION_FILTERS = ["problem", "ok", "done", "minor", "moderate", "severe"] as const;
-const RECORD_KINDS = ["inspection", "task"] as const;
+const RECORD_KINDS = ["inspection", "task", "routine_run"] as const;
 const SHEET_KEYS = ["area", "setor", "situacao", "autor", "tipo"] as const;
 
 type SituationFilter = (typeof SITUATION_FILTERS)[number];
@@ -60,6 +60,7 @@ const SITUATION_OPTIONS = [
 const RECORD_OPTIONS: { value: RecordFilter; label: string }[] = [
   { value: "inspection", label: "Vistoria" },
   { value: "task", label: "Tarefa" },
+  { value: "routine_run", label: "Rotina" },
 ];
 
 type FilterValues = {
