@@ -29,5 +29,5 @@ jobs:
           DEBUG_PRINT_LIMIT: "400000"
         run: |
           failed=0
-          for i in $(seq 1 1); do pnpm exec vitest run --reporter=verbose 'src/features/tasks/components/observation-files.test.tsx' 'src/lib/video-place.test.ts' 'src/features/tasks/lib/chosen-media.test.ts' 'src/features/tasks/components/observation-form.test.tsx' 'src/features/fiscal/import/import-pages.test.tsx' || failed=1; done
+          for i in $(seq 1 2); do pnpm exec vitest run --reporter=verbose 'src/components/shared/media-viewer.test.tsx' 'src/features/tasks/lib/chosen-media.test.ts' 'src/features/tasks/components/observation-files.test.tsx' 'src/lib/media.test.ts' 'src/lib/media-limits.test.ts' || failed=1; done
           exit $failed

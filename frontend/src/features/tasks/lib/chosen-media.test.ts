@@ -41,7 +41,7 @@ describe("a chosen video", () => {
   it("is refused when its movie can't be read", async () => {
     const { reduced, view } = await prepared(box("moov", `cortado${PLACE}`));
     expect([view.status, reduced]).toEqual(["refused", false]);
-    expect(view.message).toBe("Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).");
+    expect(view.message).toBe("Não foi possível ler este vídeo. Escolha de novo ou grave outro.");
   });
 });
 

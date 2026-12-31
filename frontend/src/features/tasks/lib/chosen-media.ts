@@ -68,7 +68,7 @@ export async function reducedMedia(media: ChosenMedia, signal: AbortSignal): Pro
     const view =
       error instanceof HeicLoadError
         ? failedView(size, error.message, true)
-        : plainView("refused", size, isVideo ? MEDIA_MESSAGES.type : MEDIA_MESSAGES.unreadablePhoto);
+        : plainView("refused", size, isVideo ? MEDIA_MESSAGES.unreadableVideo : MEDIA_MESSAGES.unreadablePhoto);
     return { ...media, view };
   }
 }
