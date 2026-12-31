@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{RepositoryError, UseCaseError};
@@ -157,6 +159,21 @@ fn service_ticket(
 }
 
 #[async_trait]
+impl inventory::TicketCodes for WeighingTicketDirectory {
+    async fn codes(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        Ok(weighing::find_tickets(&self.pool, company_id, ticket_ids)
+            .await?
+            .into_iter()
+            .map(|ticket| (ticket.id, ticket.scale_code))
+            .collect())
+    }
+}
+
+#[async_trait]
 impl fiscal::TicketDirectory for WeighingTicketDirectory {
     async fn find(
         &self,
@@ -278,6 +295,28 @@ mod tests {
                 second_weighing_at: inbound.second_weighing_at,
             }]
         );
+    }
+
+    #[sqlx::test]
+    async fn inventory_gets_the_code_of_the_company_s_tickets_still_there(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let kept = ticket(&pool, company_id, "outbound", None, &[]).await;
+        let removed = ticket(&pool, company_id, "outbound", None, &[]).await;
+        let other = ticket(&pool, Uuid::now_v7(), "outbound", None, &[]).await;
+        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+            .bind(removed.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = WeighingTicketDirectory::new(pool);
+
+        let codes =
+            inventory::TicketCodes::codes(&directory, company_id, &[kept.id, removed.id, other.id])
+                .await
+                .unwrap();
+
+        assert_eq!(codes, HashMap::from([(kept.id, "T-1".to_string())]));
     }
 
     #[sqlx::test]

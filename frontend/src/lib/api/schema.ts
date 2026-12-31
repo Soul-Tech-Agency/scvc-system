@@ -3956,6 +3956,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/movements/at-grain-merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_movement_at_grain_merchants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/movements/batch": {
         parameters: {
             query?: never;
@@ -14527,6 +14543,38 @@ export interface components {
              */
             quantity: number;
         };
+        GrainMerchantExitData: {
+            by_ticket: boolean;
+            /** Format: date */
+            day: string;
+            /** @example Soja */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            quantity: number;
+            /** @example 4521 */
+            ticket_code: string | null;
+            undone: boolean;
+        };
+        GrainMerchantExitsBody: {
+            data: components["schemas"]["GrainMerchantExitsData"][];
+        };
+        GrainMerchantExitsData: {
+            lines: components["schemas"]["GrainMerchantExitData"][];
+            more: boolean;
+            /** @example Cerealista Central */
+            name: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            recent_count: number | null;
+            status: components["schemas"]["GrainMerchantExitsStatusData"];
+        };
+        /** @enum {string} */
+        GrainMerchantExitsStatusData: "ok" | "forbidden" | "partner_removed";
         GrainMerchantHarvestData: {
             /** Format: date */
             ends_on: string;
@@ -19113,6 +19161,11 @@ export interface components {
              * @example 24200000
              */
             contracts_to_deliver: number;
+            /**
+             * Format: int64
+             * @description What is left of the customers' credits: in `cash`, but theirs to use or get back
+             */
+            customer_credits: number;
             missing_board_prices: components["schemas"]["MissingBoardPriceData"][];
             no_cash: boolean | null;
             /** Format: int64 */
@@ -46022,7 +46075,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account, each in `accounts`) + `receivable` (`receivable_titles`, the open receivables of sales and fixations, plus `contracts_to_deliver`, the priced part the open sale contracts still have to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
+            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account, each in `accounts`) − `customer_credits` (what is left of the customers' credits) + `receivable` (`receivable_titles`, the open receivables of sales and fixations, plus `contracts_to_deliver`, the priced part the open sale contracts still have to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -55860,6 +55913,80 @@ export interface operations {
                 };
             };
             /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's products other than grain, its grain in a transfer between companies or for an integration key or an assistant connection, or a partner's loss), an exit, a correction, or a decrease beyond the balance of a partner or of the company's own grain, or a loss or a `sale` beyond the company's own grain, without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), a partner's grain withdrawn from a harvest with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`; reopen it first), `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or an exit or loss with `used_in_harvest_id`: record the field application instead), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_movement_at_grain_merchants: {
+        parameters: {
+            query?: {
+                /** @example 2026-10-01T00:00:00-03:00 */
+                from?: string;
+                /** @example 2026-10-31T23:59:59-03:00 */
+                to?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period; `null` unless `ok` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainMerchantExitsBody"];
+                };
+            };
+            /** @description Malformed query, such as a time without its offset (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `movement:read`, or not a user, such as an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid period (`to` before `from`; `invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -83341,7 +83468,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`) */
+            /** @description The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 leave out what the sender didn't send: the names of the scale, the registry and people are `null`, `corrections` is empty even when `corrected`, and no mark, decision, or change or deletion at the scale is shown */
             201: {
                 headers: {
                     [name: string]: unknown;

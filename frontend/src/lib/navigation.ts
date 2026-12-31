@@ -268,6 +268,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "inventory",
+    label: "Saídas na cerealista",
+    href: "/estoque/saidas-na-cerealista",
+    icon: Truck,
+    kinds: FARMING_KINDS,
+    requires: "movement:read",
+  },
+  {
+    group: "inventory",
     label: "Produtos",
     href: "/estoque/produtos",
     icon: Package,

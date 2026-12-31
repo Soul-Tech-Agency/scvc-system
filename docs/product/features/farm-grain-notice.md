@@ -1,6 +1,6 @@
 # The farm is told when its grain leaves the cerealista (backlog #161, number proposed)
 
-**Status:** specified (2026-12-30), no open question of its own · **Track:** Full (company isolation) · **Modules:** `inventory` (owner), `app` (one adapter), frontend (`inventory`, bell) · **Company kinds:** seen in a farm linked to a cerealista · **Input:** user, 2026-12-29 (FAZ-P1, FAZ-41) · **Widens:** what crosses between linked companies, today a balance and the inbound tickets the harvest record reads ([ADR 0002](../../adr/0002-company-links.md), Decision 3 and AC-14) · **Rules:** [company links](../../../backend/crates/party/docs/company-links.md), [Balance at a linked cerealista](../../../backend/crates/inventory/docs/stock-balances.md), [movements](../../../backend/crates/inventory/docs/movements.md)
+**Status:** built in code, not verified (2026-12-31): slices 1 and 2, the server, and slice 3, the page and the bell; `security-qa` over the three before they go live · no open question of its own · **Track:** Full (company isolation) · **Modules:** `inventory` (owner), `app` (one adapter), frontend (`inventory`, bell) · **Company kinds:** seen in a farm linked to a cerealista · **Input:** user, 2026-12-29 (FAZ-P1, FAZ-41) · **Widens:** what crosses between linked companies, today a balance and the inbound tickets the harvest record reads ([ADR 0002](../../adr/0002-company-links.md), Decision 3 and AC-14) · **Rules:** [company links](../../../backend/crates/party/docs/company-links.md), [Balance at a linked cerealista](../../../backend/crates/inventory/docs/stock-balances.md), [movements](../../../backend/crates/inventory/docs/movements.md)
 
 All names and figures here are invented.
 
@@ -63,9 +63,9 @@ Nothing is stored, migrated or rewritten. An older version only lacks the page, 
 ## Notes for the Architect
 
 - One read, `GET /movements/at-grain-merchants?from=&to=`, with the farm as the active company, on the pattern of `at_grain_merchants.rs`: the partner comes from the link, never from the request, and each check comes before what it protects, in the same order (membership there, partner removed, document). Per cerealista: status, count of the last 7 days (registered, not undone), the 100 newest lines of the period, and `more`. The page uses the lines; the bell, the count.
-- Lines: `Exit` movements of a grain product with a line of `owner_id` = the link's partner, grouped by ticket. The ticket's code comes by a small port, in `app`, over `weighing::find_service_tickets`.
-- Found on the way (low): the harvest record's list of tickets of the cerealista (`farming_grain_merchant_tickets.rs`) doesn't compare the farm's document, as the balance does. Align it in slice 2.
-- `assistant-operations.txt`: `closed`. Docs in the same change: ADR 0002 (amendment), `company-links.md`, `movements.md`, `app-shell.md` (the category and the card). The page's address and name are the designer's (proposed: `/estoque/saidas-na-cerealista`).
+- Lines: `Exit` movements of a grain product with a line of `owner_id` = the link's partner, grouped by ticket. The ticket's code comes by a small port, in `app`, over `weighing::find_tickets`.
+- Found on the way (low): the harvest record's list of tickets of the cerealista (`farming_grain_merchant_tickets.rs`) didn't compare the farm's document, as the balance does. Aligned in slice 2.
+- `assistant-operations.txt`: `closed`. Docs in the same change: ADR 0002 (amendment), `company-links.md`, `movements.md`, `app-shell.md` (the category and the card). The page: [farm-exits](../../../frontend/docs/design/screens/inventory/farm-exits.md), `/estoque/saidas-na-cerealista`.
 
 ## Slices (each at most a day)
 

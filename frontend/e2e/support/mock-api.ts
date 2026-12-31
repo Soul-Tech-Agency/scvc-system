@@ -39,6 +39,7 @@ const notFound: Reply = { status: 404, body: errorBody("not_found", "Registro nÃ
 
 const noticeLists: Handlers = {
   "GET /contracts/notices": () => notFound,
+  "GET /movements/at-grain-merchants": () => notFound,
   "GET /movements/changes": () => notFound,
   "GET /payment-account-changes": () => notFound,
   "GET /time-sheets/notices": () => notFound,

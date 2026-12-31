@@ -26,7 +26,10 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 }
 
 describe("visibleNavigation", () => {
-  const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
+  const STOCK = [
+    "Estoque",
+    ["Saldos", "Dívidas de grão", "Movimentos", "Saídas na cerealista", "Produtos", "Safras"],
+  ];
   const MERCHANT_STOCK = [
     "Estoque",
     ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Resíduo da limpeza", "Safras"],
@@ -338,7 +341,7 @@ describe("visibleNavigation", () => {
         ),
       ),
     ).toEqual([
-      ["Estoque", ["Movimentos", "Safras"]],
+      ["Estoque", ["Movimentos", "Saídas na cerealista", "Safras"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
       ["Auditoria", ["Requisições"]],

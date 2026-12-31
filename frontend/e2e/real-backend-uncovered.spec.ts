@@ -176,6 +176,23 @@ test("fills the farm's harvest from the grain merchant's ticket and shows the gr
   expect(await balances(merchant, soy.productId)).toEqual([
     expect.objectContaining({ owner_id: partner.id, quantity: sacks(500) }),
   ]);
+
+  const taken = await api<{ id: string }>(merchant, "post", "/movements", {
+    kind: "exit",
+    reason: "Teste de navegador",
+    lines: [{ product_id: soy.productId, harvest_id: soy.harvestId, owner_id: partner.id, quantity: sacks(100) }],
+  });
+  const left = page.getByRole("region", { name: "Cerealista E2E Publicação" });
+  await open(page, "/estoque/saidas-na-cerealista");
+  await expect(left).toContainText(/Soja E2ERetirada sem ticket6\.000\s*kg \(100,00\s*sc\)/);
+  await expect(left).toContainText("Total do período: Soja E2E");
+  await checkAccessible(page);
+  await picture(page, "u-01-saidas-na-cerealista");
+
+  await api(merchant, "post", `/movements/${taken.id}/reverse`, { reason: "Teste de navegador" }, 200);
+  await open(page, "/estoque/saidas-na-cerealista");
+  await expect(left).toContainText("Desfeita");
+  await expect(left).not.toContainText("Total do período");
 });
 
 test("holds what the scale changed or removed until a person decides", async ({ page }) => {

@@ -409,9 +409,9 @@ impl RemoveSettlementUseCase {
         self
     }
 
-    /// Lets the tests keep a credit while a release has it off.
-    pub fn allowing_credit(mut self) -> Self {
-        self.credit_active = true;
+    /// As a release that has the customer's credit off.
+    pub fn without_credit(mut self) -> Self {
+        self.credit_active = false;
         self
     }
 }

@@ -542,6 +542,14 @@ impl TicketLabels {
         Ok(labels)
     }
 
+    /// The codes and what each is linked to, with no name of the registry, a scale or a person.
+    pub fn without_names(&self) -> Self {
+        Self {
+            aliases: self.aliases.clone(),
+            ..Self::default()
+        }
+    }
+
     pub async fn load_redo_users(
         &mut self,
         sources: &TicketSources,

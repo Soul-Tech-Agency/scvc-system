@@ -1,0 +1,377 @@
+//! #161: the grain that left an owner's balance, read from the movements.
+use chrono::{DateTime, Utc};
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::company_negative_tests::{settled, stored};
+use super::harvest_repository::PgHarvestRepository;
+use super::movement_repository::PgMovementRepository;
+use super::owner_exit_repository::PgOwnerExitRepository;
+use super::testing::{action, migrate};
+use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+use crate::application::repositories::traits::owner_exit_repository::{
+    OwnerExit, OwnerExitRepository,
+};
+use crate::application::usecases::fixtures::{harvest, soybean, soybean_residue};
+use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
+use crate::enterprise::entities::product::Product;
+use crate::enterprise::value_objects::crop::Crop;
+use crate::enterprise::value_objects::movement::line_cost::LineCost;
+use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+use crate::enterprise::value_objects::period::Period;
+
+const SACK: i64 = 60_000;
+const DAY: &str = "2026-01-10T14:00:00-03:00";
+
+fn moment(text: &str) -> DateTime<Utc> {
+    text.parse().unwrap()
+}
+
+/// A cerealista that keeps 10.000 sacks of soybean of a farm.
+#[derive(Clone)]
+struct World {
+    pool: PgPool,
+    soybean: Product,
+    farm: Uuid,
+}
+
+impl World {
+    async fn new(pool: &PgPool) -> Self {
+        migrate(pool).await;
+        let world = Self {
+            pool: pool.clone(),
+            soybean: soybean(Uuid::now_v7()),
+            farm: Uuid::now_v7(),
+        };
+        stored(pool, &[&world.soybean]).await;
+        world
+            .moved(MovementKind::Entry, Some(world.farm), 10_000, DAY)
+            .await;
+        world
+    }
+
+    async fn harvest(&self, name: &str, starts_on: &str, ends_on: &str) -> Uuid {
+        let harvest = harvest(
+            self.soybean.company_id(),
+            name,
+            Crop::Soybean,
+            starts_on,
+            ends_on,
+        );
+        PgHarvestRepository::new(self.pool.clone())
+            .register(&harvest, &action(harvest.id()))
+            .await
+            .unwrap();
+        harvest.id()
+    }
+
+    fn draft(&self, kind: MovementKind, origin: MovementOrigin, on: &str) -> MovementDraft {
+        MovementDraft {
+            company_id: self.soybean.company_id(),
+            kind,
+            origin,
+            transfer_purpose: None,
+            reason: matches!(kind, MovementKind::Adjustment | MovementKind::Loss)
+                .then(|| "Conferência do estoque".to_string()),
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: moment(on),
+            lines: Vec::new(),
+        }
+    }
+
+    async fn save(&self, movement: Movement) -> Movement {
+        let repository = PgMovementRepository::with_open_months(self.pool.clone());
+        settled(&repository, &movement.confirming_negative_balance(true)).await
+    }
+
+    /// Sacks typed by hand into this owner's stock, or out of it, below zero.
+    async fn moved(
+        &self,
+        kind: MovementKind,
+        owner_id: Option<Uuid>,
+        sacks: i64,
+        on: &str,
+    ) -> Movement {
+        let draft = MovementDraft {
+            lines: vec![line(&self.soybean, owner_id, None, sacks)],
+            ..self.draft(kind, MovementOrigin::Manual, on)
+        };
+        self.save(Movement::new(draft).unwrap()).await
+    }
+
+    /// One posting of a ticket: these sacks of the farm out of each harvest.
+    async fn posted(&self, ticket: Uuid, taken: &[(Option<Uuid>, i64)], on: &str) -> Vec<Movement> {
+        let exits = taken
+            .iter()
+            .map(|(harvest_id, sacks)| {
+                Movement::new(MovementDraft {
+                    lines: vec![line(&self.soybean, Some(self.farm), *harvest_id, -sacks)],
+                    ..self.draft(MovementKind::Exit, MovementOrigin::Ticket(ticket), on)
+                })
+                .unwrap()
+            })
+            .collect();
+        let mut saved = Vec::new();
+        for exit in Movement::posted_together(exits) {
+            saved.push(self.save(exit).await);
+        }
+        saved
+    }
+
+    async fn undo(&self, movements: &[Movement]) {
+        for movement in movements {
+            let reversal = Movement::reversal(movement, shared_kernel::now()).unwrap();
+            self.save(reversal).await;
+        }
+    }
+
+    async fn exits_of(&self, owner_id: Uuid, period: &Period, limit: u8) -> Vec<OwnerExit> {
+        PgOwnerExitRepository::new(self.pool.clone())
+            .list(self.soybean.company_id(), owner_id, period, limit)
+            .await
+            .unwrap()
+    }
+
+    async fn exits(&self) -> Vec<OwnerExit> {
+        self.exits_of(self.farm, &Period::default(), 100).await
+    }
+
+    async fn count_since(&self, since: DateTime<Utc>) -> i64 {
+        PgOwnerExitRepository::new(self.pool.clone())
+            .count_since(self.soybean.company_id(), self.farm, since)
+            .await
+            .unwrap()
+    }
+}
+
+fn line(
+    product: &Product,
+    owner_id: Option<Uuid>,
+    harvest_id: Option<Uuid>,
+    sacks: i64,
+) -> MovementLine {
+    MovementLine::new(
+        product.company_id(),
+        product.id(),
+        owner_id,
+        harvest_id,
+        sacks * SACK,
+        if sacks > 0 {
+            LineCost::Known(0)
+        } else {
+            LineCost::Average
+        },
+    )
+}
+
+fn exit(ticket_id: Option<Uuid>, sacks: i64, on: &str) -> OwnerExit {
+    OwnerExit {
+        occurred_at: moment(on),
+        product_name: "Soja".to_string(),
+        ticket_id,
+        quantity: sacks * SACK,
+        undone: false,
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_out_of_two_harvests_is_one_exit(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let start = shared_kernel::now();
+    let old = world
+        .harvest("Soja 24/25", "2024-09-01", "2025-04-30")
+        .await;
+    let current = world
+        .harvest("Soja 25/26", "2025-09-01", "2026-04-30")
+        .await;
+    let ticket = Uuid::now_v7();
+
+    world
+        .posted(ticket, &[(Some(old), 300), (Some(current), 200)], DAY)
+        .await;
+
+    assert_eq!(world.exits().await, [exit(Some(ticket), 500, DAY)]);
+    assert_eq!(world.count_since(start).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_undone_and_posted_again_is_two_exits_the_first_undone(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let start = shared_kernel::now();
+    let ticket = Uuid::now_v7();
+    let first = world.posted(ticket, &[(None, 300), (None, 200)], DAY).await;
+
+    world.undo(&first).await;
+    world.posted(ticket, &[(None, 490)], DAY).await;
+
+    assert_eq!(
+        world.exits().await,
+        [
+            exit(Some(ticket), 490, DAY),
+            OwnerExit {
+                undone: true,
+                ..exit(Some(ticket), 500, DAY)
+            },
+        ]
+    );
+    assert_eq!(world.count_since(start).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_count_takes_what_was_registered_lately_and_still_stands(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let start = shared_kernel::now();
+    world.posted(Uuid::now_v7(), &[(None, 500)], DAY).await;
+    let lately = shared_kernel::now();
+    world.posted(Uuid::now_v7(), &[(None, 400)], DAY).await;
+    world
+        .moved(MovementKind::Exit, Some(world.farm), -100, DAY)
+        .await;
+    let undone = world
+        .moved(MovementKind::Exit, Some(world.farm), -50, DAY)
+        .await;
+    world.undo(&[undone]).await;
+
+    assert_eq!(world.count_since(start).await, 3);
+    assert_eq!(world.count_since(lately).await, 2);
+    assert_eq!(world.exits().await.len(), 4);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_old_load_typed_today_counts_today_and_shows_on_its_day(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let old = "2026-01-02T23:30:00-03:00";
+    let today = shared_kernel::now();
+    world
+        .moved(MovementKind::Exit, Some(world.farm), -100, old)
+        .await;
+    world
+        .moved(MovementKind::Exit, Some(world.farm), -200, DAY)
+        .await;
+    let between = async |from: &str, to: &str| {
+        let period = Period::new(Some(moment(from)), Some(moment(to))).unwrap();
+        world.exits_of(world.farm, &period, 100).await
+    };
+
+    assert_eq!(world.count_since(today).await, 2);
+    assert_eq!(between(old, old).await, [exit(None, 100, old)]);
+    assert_eq!(
+        between("2026-01-03T00:00:00-03:00", "2026-01-31T23:59:59-03:00").await,
+        [exit(None, 200, DAY)]
+    );
+    assert_eq!(
+        world.exits().await,
+        [exit(None, 200, DAY), exit(None, 100, old)]
+    );
+    assert_eq!(
+        world.exits_of(world.farm, &Period::default(), 1).await,
+        [exit(None, 200, DAY)]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn purchases_corrections_losses_adjustments_and_entries_are_no_exits(pool: PgPool) {
+    let world = World::new(&pool).await;
+    for (origin, purpose, to) in [
+        (
+            MovementOrigin::Purchase(Uuid::now_v7()),
+            TransferPurpose::Purchase,
+            None,
+        ),
+        (
+            MovementOrigin::Manual,
+            TransferPurpose::Correction,
+            Some(Uuid::now_v7()),
+        ),
+    ] {
+        let destination = MovementLine::new(
+            world.soybean.company_id(),
+            world.soybean.id(),
+            to,
+            None,
+            100 * SACK,
+            LineCost::FromOrigin,
+        );
+        let draft = MovementDraft {
+            transfer_purpose: Some(purpose),
+            lines: vec![
+                line(&world.soybean, Some(world.farm), None, -100),
+                destination,
+            ],
+            ..world.draft(MovementKind::Transfer, origin, DAY)
+        };
+        world.save(Movement::new(draft).unwrap()).await;
+    }
+    for kind in [MovementKind::Loss, MovementKind::Adjustment] {
+        world.moved(kind, Some(world.farm), -100, DAY).await;
+    }
+
+    assert!(world.exits().await.is_empty());
+    assert_eq!(world.count_since(moment(DAY)).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_load_the_farm_bought_there_is_not_its_exit(pool: PgPool) {
+    let world = World::new(&pool).await;
+    world.moved(MovementKind::Entry, None, 1_000, DAY).await;
+    let bought = MovementDraft {
+        counterparty_id: Some(world.farm),
+        lines: vec![line(&world.soybean, None, None, -500)],
+        ..world.draft(
+            MovementKind::Exit,
+            MovementOrigin::Ticket(Uuid::now_v7()),
+            DAY,
+        )
+    };
+    world.save(Movement::new(bought).unwrap()).await;
+
+    assert!(world.exits().await.is_empty());
+    assert_eq!(world.count_since(moment(DAY)).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_partners_exit_is_never_read(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let joao = Uuid::now_v7();
+    world.moved(MovementKind::Exit, Some(joao), -300, DAY).await;
+    let elsewhere = World {
+        soybean: soybean(Uuid::now_v7()),
+        ..world.clone()
+    };
+    stored(&pool, &[&elsewhere.soybean]).await;
+    elsewhere
+        .moved(MovementKind::Exit, Some(world.farm), -200, DAY)
+        .await;
+
+    assert!(world.exits().await.is_empty());
+    assert_eq!(world.count_since(moment(DAY)).await, 0);
+    assert_eq!(
+        world.exits_of(joao, &Period::default(), 100).await,
+        [exit(None, 300, DAY)]
+    );
+    assert_eq!(elsewhere.exits().await, [exit(None, 200, DAY)]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_grain_is_read(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let residue = soybean_residue(world.soybean.company_id());
+    stored(&pool, &[&residue]).await;
+    for sacks in [100, -40] {
+        let kind = if sacks > 0 {
+            MovementKind::Entry
+        } else {
+            MovementKind::Exit
+        };
+        let draft = MovementDraft {
+            lines: vec![line(&residue, Some(world.farm), None, sacks)],
+            ..world.draft(kind, MovementOrigin::Manual, DAY)
+        };
+        world.save(Movement::new(draft).unwrap()).await;
+    }
+
+    assert!(world.exits().await.is_empty());
+    assert_eq!(world.count_since(moment(DAY)).await, 0);
+}

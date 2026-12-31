@@ -7,6 +7,7 @@ mod harvest;
 mod movement;
 #[cfg(test)]
 mod movement_retry_tests;
+mod movements_at_grain_merchants;
 mod product;
 mod residue_report;
 mod residue_setting;
@@ -30,6 +31,7 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::sale_directory::SaleDirectory;
 use crate::application::ports::shareholder_directory::ShareholderDirectory;
 use crate::application::ports::stock_change_directory::StockChangeDirectory;
+use crate::application::ports::ticket_codes::TicketCodes;
 use crate::application::ports::user_directory::UserDirectory;
 use crate::application::repositories::traits::grain_debt_repository::GrainDebtRepository;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -52,6 +54,7 @@ use crate::application::usecases::harvest::register::RegisterHarvestUseCase;
 use crate::application::usecases::harvest::remove::RemoveHarvestUseCase;
 use crate::application::usecases::harvest::update::UpdateHarvestUseCase;
 use crate::application::usecases::movement::accept_entry_reversal::AcceptEntryReversalUseCase;
+use crate::application::usecases::movement::at_grain_merchants::ExitsAtGrainMerchantsUseCase;
 use crate::application::usecases::movement::changes::ListStockChangesUseCase;
 use crate::application::usecases::movement::get::GetMovementUseCase;
 use crate::application::usecases::movement::list::ListMovementsUseCase;
@@ -73,6 +76,7 @@ use crate::infra::database::covered_tickets::CoveredTickets;
 use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
+use crate::infra::database::owner_exit_repository::PgOwnerExitRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 use crate::infra::database::residue_setting_repository::PgResidueSettingRepository;
 use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
@@ -337,12 +341,24 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         }))
 }
 
-/// Apart from `router` because it is the only route that reads another company through a link.
+/// Apart from `router` because they are the only routes that read another company through a link.
 pub fn grain_merchant_balances_router(
     pool: PgPool,
     memberships: Arc<dyn MembershipDirectory>,
     company_links: Arc<dyn CompanyLinkDirectory>,
+    ticket_codes: Arc<dyn TicketCodes>,
 ) -> Router {
+    let exits: Router = Router::new()
+        .route(
+            "/movements/at-grain-merchants",
+            get(movements_at_grain_merchants::list),
+        )
+        .with_state(Arc::new(ExitsAtGrainMerchantsUseCase::new(
+            Arc::new(PgOwnerExitRepository::new(pool.clone())),
+            memberships.clone(),
+            company_links.clone(),
+            ticket_codes,
+        )));
     Router::new()
         .route(
             "/stock-balances/at-grain-merchants",
@@ -354,6 +370,7 @@ pub fn grain_merchant_balances_router(
             memberships,
             company_links,
         )))
+        .merge(exits)
 }
 
 #[derive(OpenApi)]
@@ -377,6 +394,7 @@ pub fn grain_merchant_balances_router(
         movement::preview_batch,
         movement::list,
         movement::changes,
+        movements_at_grain_merchants::list,
         movement::get,
         movement::reverse,
         entry_reversal::preview,
@@ -431,6 +449,10 @@ pub fn grain_merchant_balances_router(
         movement::MovementListBody,
         movement::StockChangeData,
         movement::StockChangeListBody,
+        movements_at_grain_merchants::GrainMerchantExitsStatusData,
+        movements_at_grain_merchants::GrainMerchantExitData,
+        movements_at_grain_merchants::GrainMerchantExitsData,
+        movements_at_grain_merchants::GrainMerchantExitsBody,
         entry_reversal::EntryReversalUseKindData,
         entry_reversal::EntryReversalUseData,
         entry_reversal::EntryReversalBlockerKindData,

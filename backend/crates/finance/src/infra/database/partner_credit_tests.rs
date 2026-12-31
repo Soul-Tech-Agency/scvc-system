@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::company_data_repository::PgCompanyDataRepository;
+use super::dashboard_queries::find_receiving_capacity_totals;
 use super::document_tests::{Docs, form, pdf};
 use super::export::export_company;
 use crate::application::repositories::traits::transaction_repository::TransactionFilter;
@@ -23,6 +24,9 @@ use crate::application::usecases::partner_credit::undo::{
 };
 use crate::application::usecases::partner_credit::use_on_bill::{
     UseCreditRequest, UseCreditUseCase,
+};
+use crate::application::usecases::receiving_capacity::{
+    ReceivingCapacityRequest, ReceivingCapacityUseCase,
 };
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
@@ -56,7 +60,6 @@ async fn sold(docs: &Docs) -> (Title, Settlement) {
 async fn reverse(docs: &Docs, settlement: &Settlement, keep: bool) -> Result<(), UseCaseError> {
     RemoveSettlementUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
         .keeping_as_credit(keep)
-        .allowing_credit()
         .handle(
             &docs.owner(),
             RemoveSettlementRequest {
@@ -307,7 +310,6 @@ async fn use_credit(
         .await?
         .unwrap();
     UseCreditUseCase::new(docs.repositories.clone())
-        .allowing_credit()
         .handle(
             &docs.owner(),
             UseCreditRequest {
@@ -327,7 +329,6 @@ async fn give_back(
     refund_document_id: Uuid,
 ) -> Result<PartnerCreditMove, UseCaseError> {
     ReturnCreditUseCase::new(docs.repositories.clone())
-        .allowing_credit()
         .handle(
             &docs.owner(),
             ReturnCreditRequest {
@@ -419,6 +420,27 @@ async fn cash(docs: &Docs) -> i64 {
         .balance
 }
 
+/// How much grain the company may still receive, the same in the report and on the panel.
+async fn capacity(docs: &Docs) -> i64 {
+    let report = ReceivingCapacityUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+        .handle(&docs.owner(), ReceivingCapacityRequest)
+        .await
+        .unwrap()
+        .data;
+    let mut conn = docs.pool.acquire().await.unwrap();
+    let panel = find_receiving_capacity_totals(
+        &mut conn,
+        docs.company_id(),
+        None,
+        &[],
+        shared_kernel::now(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(panel.total, report.capacity);
+    report.capacity.unwrap()
+}
+
 /// What the category of the sale received, whatever the day.
 async fn received(docs: &Docs) -> i64 {
     docs.repositories
@@ -487,6 +509,36 @@ async fn a_credit_is_returned_only_with_a_proof_no_other_return_used(pool: PgPoo
     assert_eq!(cash(&docs).await, kept - 31_000);
     assert_eq!(balance(&docs, credit_id).await, 10_000);
     assert_eq!(code(give_back(&docs, credit_id, 10_000, one).await), "ok");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_report_and_the_panel_take_what_is_left_of_a_credit_off_the_capacity(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let own_money = cash(&docs).await;
+    let (credit_id, sale, settlement) = credited(&docs).await;
+    let next = next_bill(&docs).await;
+    let expected = own_money + sale.amount();
+    assert_eq!(cash(&docs).await, own_money + 41_000);
+    assert_eq!(capacity(&docs).await, expected);
+
+    let used = use_credit(&docs, credit_id, &next, 30_000).await.unwrap();
+    assert_eq!(capacity(&docs).await, expected + 30_000);
+
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+    give_back(&docs, credit_id, 10_000, document_id)
+        .await
+        .unwrap();
+    assert_eq!(capacity(&docs).await, expected + 30_000);
+
+    undo(&docs, &used).await.unwrap();
+    assert_eq!(capacity(&docs).await, expected);
+    for (company_id, left) in [(docs.company_id(), 31_000), (Uuid::now_v7(), 0)] {
+        let credits = &docs.repositories.settlements;
+        assert_eq!(
+            credits.open_partner_credits(company_id).await.unwrap(),
+            left
+        );
+    }
 }
 
 #[sqlx::test(migrations = false)]
@@ -644,7 +696,6 @@ async fn another_company_finds_no_credit(pool: PgPool) {
     let stranger = owner(Uuid::now_v7());
 
     let result = ReturnCreditUseCase::new(docs.repositories.clone())
-        .allowing_credit()
         .handle(
             &stranger,
             ReturnCreditRequest {

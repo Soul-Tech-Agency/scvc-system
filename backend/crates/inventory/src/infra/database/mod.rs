@@ -7,6 +7,7 @@ pub mod export;
 pub mod grain_debt_repository;
 pub mod harvest_repository;
 pub mod movement_repository;
+pub mod owner_exit_repository;
 pub mod product_repository;
 pub mod queries;
 pub mod residue_setting_repository;
@@ -42,6 +43,8 @@ fn write_error(error: sqlx::Error) -> RepositoryError {
 mod company_negative_tests;
 #[cfg(test)]
 mod long_text_migration_tests;
+#[cfg(test)]
+mod owner_exit_tests;
 #[cfg(test)]
 mod residue_report_tests;
 #[cfg(test)]

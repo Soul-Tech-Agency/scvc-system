@@ -7,6 +7,7 @@ import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handler, type Handlers } from "./support/mock-api";
 
 const company = aCompany({ id: "c1", name: "Cerealista Exemplo" });
+const farm = aCompany({ id: "f1", name: "Fazenda Exemplo", kind: "farm" });
 const at = "2026-10-01T12:00:00Z";
 
 const ok = (body: unknown): Handler => () => ({ status: 200, body });
@@ -133,7 +134,20 @@ const allocation = {
 
 const costs = (data: unknown[], total: number): Handler => ok({ data, meta: { competence: "2026-10-01", total, estimated: false } });
 
+const exitThere = { day: "2026-10-10", product_name: "Soja", quantity: 30_000_000, by_ticket: true, ticket_code: "4521", undone: false };
+const exitsThere = [
+  {
+    name: company.name,
+    status: "ok",
+    recent_count: 1,
+    more: false,
+    lines: [exitThere, { ...exitThere, product_name: "Milho", quantity: 1_234_567_890, by_ticket: false, ticket_code: null, undone: true }],
+  },
+  { name: "Armazém Exemplo", status: "forbidden", recent_count: null, more: false, lines: [] },
+];
+
 type Screen = {
+  company?: typeof company;
   path: string;
   heading: string;
   data: Handlers;
@@ -159,6 +173,16 @@ const screens: Screen[] = [
     empty: { "GET /residue-settings": list([]) },
     emptyText: "Nenhum produto de grão",
     action: { role: "combobox", name: "Produto do resíduo de Milho (opcional)" },
+  },
+  {
+    company: farm,
+    path: "/estoque/saidas-na-cerealista",
+    heading: "Saídas na cerealista",
+    data: { "GET /movements/at-grain-merchants": list(exitsThere) },
+    loaded: "Para ver as saídas em Armazém Exemplo, peça acesso ao dono.",
+    empty: { "GET /movements/at-grain-merchants": list([]) },
+    emptyText: "Nenhuma cerealista vinculada.",
+    action: { role: "button", name: "Período: Últimos 30 dias" },
   },
   {
     path: "/financeiro/encontros-de-contas",
@@ -227,15 +251,16 @@ const screens: Screen[] = [
   },
 ];
 
-async function enter(page: Page, path: string, handlers: Handlers): Promise<string[]> {
+async function enter(page: Page, screen: Screen, handlers: Handlers): Promise<string[]> {
+  const active = screen.company ?? company;
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) errors.push(message.text());
   });
-  await storeActiveCompany(page, company.id);
-  await mockApi(page, { ...signedIn({ companies: [company] }), ...handlers });
-  await page.goto(path);
+  await storeActiveCompany(page, active.id);
+  await mockApi(page, { ...signedIn({ companies: [active] }), ...handlers });
+  await page.goto(screen.path);
   await waitForHydration(page);
   return errors;
 }
@@ -263,14 +288,14 @@ test.describe("Screens new in this release", () => {
     const heading = (page: Page) => page.getByRole("heading", { level: 1, name: screen.heading, exact: true });
 
     test(`opens ${screen.path} with data`, async ({ page }) => {
-      const errors = await enter(page, screen.path, screen.data);
+      const errors = await enter(page, screen, screen.data);
       await expect(heading(page)).toBeVisible();
       await expect(page.getByText(screen.loaded).first()).toBeVisible();
       await sound(page, errors);
     });
 
     test(`opens ${screen.path} empty`, async ({ page }) => {
-      const errors = await enter(page, screen.path, screen.empty);
+      const errors = await enter(page, screen, screen.empty);
       await expect(heading(page)).toBeVisible();
       await expect(page.getByText(screen.emptyText).first()).toBeVisible();
       await sound(page, errors);
@@ -278,7 +303,7 @@ test.describe("Screens new in this release", () => {
 
     test(`opens ${screen.path} with the API failing`, async ({ page }) => {
       const failing = Object.fromEntries(Object.keys(screen.data).map((route) => [route, broken]));
-      const errors = await enter(page, screen.path, failing);
+      const errors = await enter(page, screen, failing);
       await expect(page.getByRole("button", { name: "Tentar de novo" }).first()).toBeVisible({ timeout: 15_000 });
       await sound(page, errors);
     });
@@ -287,7 +312,7 @@ test.describe("Screens new in this release", () => {
     if (!action) continue;
 
     test(`closes the window of ${screen.path} with Escape and gives the focus back`, async ({ page }) => {
-      const errors = await enter(page, screen.path, screen.data);
+      const errors = await enter(page, screen, screen.data);
       const opener = page.getByRole(action.role, { name: action.name, exact: true });
       await opener.focus();
       await page.keyboard.press("Enter");

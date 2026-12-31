@@ -172,6 +172,16 @@ macro_rules! manual_entries_by_category {
     };
 }
 
+/// What is left of the customers' credits: money in the company's accounts that is theirs (FIN-22).
+macro_rules! open_credits {
+    () => {
+        "(COALESCE((SELECT SUM(c.amount) FROM finance.partner_credits c
+                    WHERE c.company_id = $1), 0)
+          - COALESCE((SELECT SUM(m.amount) FROM finance.partner_credit_moves m
+                      WHERE m.company_id = $1 AND m.reversed_at IS NULL), 0))"
+    };
+}
+
 /// What a contract by value still lacks, in cents: 0 when it is complete or by quantity.
 macro_rules! left_value {
     ($contract:literal) => {
@@ -205,6 +215,7 @@ macro_rules! left_value {
 pub(super) use {
     account_balance, counted_accounts, counted_purchases, counted_sales, encontro_shares,
     is_card_with_bills, is_charged, is_open, is_outside, is_own_category, is_past_due,
-    is_payroll_title, left_value, manual_entries_by_category, open_amount, open_titles_by_category,
-    reversed_shares, settled_amount, settlements_by_category, title_adjustments,
+    is_payroll_title, left_value, manual_entries_by_category, open_amount, open_credits,
+    open_titles_by_category, reversed_shares, settled_amount, settlements_by_category,
+    title_adjustments,
 };

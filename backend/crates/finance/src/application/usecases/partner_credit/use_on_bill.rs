@@ -126,9 +126,9 @@ impl UseCreditUseCase {
 
 #[cfg(test)]
 impl UseCreditUseCase {
-    /// Lets the tests use a credit while a release has it off.
-    pub fn allowing_credit(mut self) -> Self {
-        self.active = true;
+    /// As a release that has the customer's credit off.
+    pub fn without_credit(mut self) -> Self {
+        self.active = false;
         self
     }
 }

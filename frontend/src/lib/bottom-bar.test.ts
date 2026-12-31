@@ -47,7 +47,7 @@ describe("bottomBarItems", () => {
   it("skips a label that does not fit, in favor of the next one", () => {
     const { destinations } = bottomBarItems("farm", can("movement:read", "partner:read"));
 
-    expect(destinations.map((each) => each.label)).toEqual(["Minhas tarefas", "Parceiros"]);
+    expect(destinations.map((each) => each.label)).toEqual(["Minhas tarefas", "Saídas na cerealista", "Parceiros"]);
   });
 
   it("never fills with an item that waits for the permission catalog", () => {
