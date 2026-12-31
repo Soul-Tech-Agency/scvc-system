@@ -16,6 +16,7 @@ import { OperationInvoices, type OperationInvoicesSale } from "./operation-invoi
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 const SALE_ID = "01960000-0000-7000-8000-0000000000e9";
+const ATTACH = { name: "Anexar nota" };
 
 const pricedSale: OperationInvoicesSale = {
   priced: true,
@@ -86,21 +87,44 @@ describe("OperationInvoices on a sale", () => {
     expect(screen.getByRole("menuitem", { name: "Baixar DANFE (PDF)" })).toBeInTheDocument();
   });
 
-  it("invites to issue the first note of a priced sale", async () => {
+  it("invites to issue the first note of a priced sale, or to attach one, coming back here", async () => {
+    setLocation(`/comercial/vendas/${SALE_ID}`);
     listInvoices([[]]);
     renderSale();
 
     expect(await screen.findByText("Esta venda ainda não tem nota fiscal.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+    expect(screen.getByRole("link", ATTACH)).toHaveAttribute(
+      "href",
+      `/fiscal/notas/anexar?operacao=sale&operacao_id=${SALE_ID}&retorno=%2Fcomercial%2Fvendas%2F${SALE_ID}`,
+    );
   });
 
-  it("keeps the button disabled with its reason for a sale that is not priced", async () => {
+  it("still attaches a note to a sale that already has one issued here", async () => {
+    listInvoices([[anInvoice()]]);
+    renderSale();
+
+    expect(await screen.findByRole("link", ATTACH)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
+  });
+
+  it("only says that there is no note to a member who can't issue or attach", async () => {
+    listInvoices([[]]);
+    renderSale(pricedSale, { membership: restrictedTo("invoice:read") });
+
+    expect(await screen.findByText("Esta venda ainda não tem nota fiscal.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", ATTACH)).not.toBeInTheDocument();
+  });
+
+  it("keeps the button disabled with its reason for a sale that is not priced, which can receive a note already", async () => {
     listInvoices([[]]);
     renderSale({ ...pricedSale, priced: false });
 
     const button = await screen.findByRole("button", { name: "Emitir nota fiscal" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Só uma venda precificada recebe nota fiscal.");
+    expect(button).toHaveAccessibleDescription("A nota só é emitida para uma venda precificada.");
+    expect(screen.getByRole("link", ATTACH)).toBeInTheDocument();
   });
 
   it("points to the rejected note instead of offering a new one", async () => {
@@ -171,11 +195,12 @@ describe("OperationInvoices on a sale", () => {
     }
   });
 
-  it("shows only the button to a member who may issue but not read notes", async () => {
+  it("shows only the buttons to a member who may issue but not read notes", async () => {
     const seen = listInvoices([[anInvoice()]]);
     renderSale(pricedSale, { membership: restrictedTo("invoice:create") });
 
     expect(await screen.findByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+    expect(screen.getByRole("link", ATTACH)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(seen).toHaveLength(0);
   });

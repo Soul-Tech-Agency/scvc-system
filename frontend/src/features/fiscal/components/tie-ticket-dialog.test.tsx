@@ -348,8 +348,10 @@ describe("The entry ticket of a received note (#154 AC-21 to AC-24, AC-27; #176 
     );
     await tie(dialog, /48213/);
 
+    expect(await within(dialog).findByText("Registro não encontrado.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(REFUSED_TICKET)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(await screen.findByRole("heading", { name: "Registro não encontrado" })).toBeInTheDocument();
-    expect(screen.queryByText(REFUSED_TICKET)).not.toBeInTheDocument();
   });
 
   it("shows what somebody else tied meanwhile, after Atualizar", async () => {

@@ -12,6 +12,13 @@ pub struct DateRange {
     pub to: NaiveDate,
 }
 
+impl DateRange {
+    pub fn covers_whole_months(self, today: NaiveDate) -> bool {
+        DatePeriod::new(Some(self.from), Some(self.to))
+            .is_ok_and(|period| period.covers_whole_months(today))
+    }
+}
+
 /// The period of an expense report and its two comparisons, all computed by the server
 /// (ADR 0020 Decision 4, Q-5 (a), Q-9 (a)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,16 +73,6 @@ impl ExpensePeriods {
 
     pub fn compared_until(&self) -> Option<NaiveDate> {
         self.compared_until
-    }
-
-    /// Whether the period and both comparisons are whole months that ended.
-    pub fn covers_whole_months(&self, today: NaiveDate) -> bool {
-        [self.period, self.previous, self.year_before]
-            .into_iter()
-            .all(|range| {
-                DatePeriod::new(Some(range.from), Some(range.to))
-                    .is_ok_and(|period| period.covers_whole_months(today))
-            })
     }
 }
 
@@ -154,28 +151,24 @@ mod tests {
     }
 
     #[test]
-    fn covers_whole_months_only_when_both_comparisons_do_too() {
+    fn the_period_and_each_comparison_are_whole_months_or_not_by_themselves() {
         let today = date("2029-06-15");
         let whole = |from: &str, to: &str| {
-            ExpensePeriods::new(date(from), date(to), today)
-                .unwrap()
-                .covers_whole_months(today)
+            let periods = ExpensePeriods::new(date(from), date(to), today).unwrap();
+            [periods.period(), periods.previous(), periods.year_before()]
+                .map(|range| range.covers_whole_months(today))
         };
 
-        for (from, to) in [
-            ("2029-03-01", "2029-03-31"),
-            ("2029-01-01", "2029-03-31"),
-            ("2028-01-01", "2028-12-31"),
+        for (from, to, expected) in [
+            ("2029-03-01", "2029-03-31", [true, true, true]),
+            ("2029-01-01", "2029-03-31", [true, true, true]),
+            ("2028-01-01", "2028-12-31", [true, true, true]),
+            ("2029-04-01", "2029-05-31", [true, false, true]),
+            ("2029-02-01", "2029-02-28", [true, true, false]),
+            ("2029-03-05", "2029-03-05", [false, false, false]),
+            ("2029-06-01", "2029-06-30", [false, false, false]),
         ] {
-            assert!(whole(from, to), "{from} to {to}");
-        }
-        for (from, to) in [
-            ("2029-03-05", "2029-03-05"),
-            ("2029-04-01", "2029-05-31"),
-            ("2029-02-01", "2029-02-28"),
-            ("2029-06-01", "2029-06-30"),
-        ] {
-            assert!(!whole(from, to), "{from} to {to}");
+            assert_eq!(whole(from, to), expected, "{from} to {to}");
         }
     }
 

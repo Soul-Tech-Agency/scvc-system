@@ -81,6 +81,7 @@ async function reverseReceipt(page: Page, titleId: string, choice: string): Prom
   const dialog = page.getByRole("alertdialog", { name: /^Estornar a baixa de / });
   await expect(dialog.getByRole("radio", { name: "Devolver o dinheiro" })).toBeChecked();
   await dialog.getByRole("radio", { name: choice }).check();
+  await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Cliente desistiu da compra");
   await checkAccessible(page);
   await dialog.getByRole("button", { name: "Estornar baixa", exact: true }).click();
   await expect(dialog).toHaveCount(0);
