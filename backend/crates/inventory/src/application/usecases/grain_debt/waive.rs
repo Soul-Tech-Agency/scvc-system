@@ -337,7 +337,13 @@ fn own_stock_short(
     quantity: i64,
     shortfall: Shortfall,
 ) -> UseCaseError {
-    let message = if is_residue {
+    let message = if is_residue && shortfall.current > 0 {
+        let left = kilograms_text(shortfall.current);
+        format!(
+            "A companhia só tem {left} de {}. Registre a entrada que falta ou doe até {left}.",
+            product.name()
+        )
+    } else if is_residue {
         format!(
             "O estoque da companhia não tem {} de {} para esta doação. Registre a entrada que falta ou doe uma quantidade menor.",
             kilograms_text(quantity),

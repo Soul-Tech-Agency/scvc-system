@@ -47,6 +47,8 @@ const TITLE = "Cargas recusadas pelo estoque";
 const MAY_COME_BACK =
   "Uma carga recém-relançada só volta aqui se o estoque recusar de novo. As excluídas na balança não aparecem aqui.";
 const REFUSED_AGAIN = { stock_status: "rejected", stock_rejection: "insufficient_stock" } as const;
+const OLD_RULE = "o estoque da companhia não podia ficar negativo (regra antiga).";
+const LEFT_OUT = "Confira se nenhuma foi deixada de fora no fechamento da safra.";
 const soja = aTicketProduct({ product_id: "01960000-0000-7000-8000-0000000000d9", product_name: "Soja" });
 
 function aLoad({ ticket, ...load }: Partial<Omit<LoadData, "ticket">> & { ticket?: TicketFixture } = {}): LoadData {
@@ -138,9 +140,7 @@ describe("RefusedLoadsPage", () => {
     expect(row).toHaveTextContent("Milho");
     expect(row).toHaveTextContent("Estoque da companhia");
     expect(row).toHaveTextContent("17.460 kg");
-    expect(row).toHaveTextContent(
-      "Quando foi recusada: o estoque da companhia não tinha essa quantidade.",
-    );
+    expect(row).toHaveTextContent(`Quando foi recusada: ${OLD_RULE}`);
     expect(row).toHaveTextContent(/Saldo hoje: ?9\.000 kg/);
     expect(row).toHaveTextContent(/Depois, só esta: ?negativo −8\.460 kg/);
     expect(row).toHaveTextContent("Sem safra");
@@ -418,6 +418,7 @@ describe("posting one load again", () => {
       "Vai para o estoque: a saída de 17.460 kg de Milho (Estoque da companhia).",
     );
     expect(dialog).toHaveTextContent("Saldo hoje: 9.000 kg. Depois, só com esta: −8.460 kg.");
+    expect(dialog).toHaveTextContent("O estoque da companhia pode ficar negativo, e a carga vira venda.");
     expect(dialog).toHaveTextContent(
       "Já lançou esta carga à mão como saída no Estoque? Se sim, não relance: use «Não lançar» no ticket, senão ela conta duas vezes.",
     );
@@ -444,6 +445,7 @@ describe("posting one load again", () => {
 
     const dialog = await askToRepost("48213");
     expect(dialog).toHaveTextContent("Vai para o estoque: a entrada de 17.460 kg de Milho (João da Silva).");
+    expect(dialog).not.toHaveTextContent("vira venda");
     expect(dialog).toHaveTextContent(
       "Já lançou esta carga à mão como entrada no Estoque? Se sim, não relance, senão ela conta duas vezes.",
     );
@@ -499,9 +501,7 @@ describe("posting one load again", () => {
     const before = stock.queries.length;
     stock.change("t1", REFUSED_AGAIN);
     await waitFor(() =>
-      expect(error).toHaveBeenCalledWith(
-        "Ticket 48211 foi recusado de novo: o estoque da companhia não tinha essa quantidade.",
-      ),
+      expect(error).toHaveBeenCalledWith(`Ticket 48211 foi recusado de novo: ${OLD_RULE}`),
     );
     expect(stock.queries.length).toBeGreaterThan(before);
     expect(await screen.findByRole("button", { name: "Relançar o ticket 48212" })).toBeInTheDocument();
@@ -589,6 +589,10 @@ describe("posting several loads again", () => {
     await userEvent.click(screen.getByRole("button", { name: "Relançar 3 marcadas" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Relançar 3 cargas?" });
     expect(dialog).toHaveTextContent(
+      "O estoque da companhia pode ficar negativo, e cada saída de grão dele vira venda.",
+    );
+    expect(dialog).toHaveTextContent(LEFT_OUT);
+    expect(dialog).toHaveTextContent(
       "Alguma já foi lançada à mão no Estoque? Desmarque, senão ela conta duas vezes.",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar" }));
@@ -603,6 +607,21 @@ describe("posting several loads again", () => {
     expect(await screen.findByRole("button", { name: "Relançar o ticket 48213" })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Marcar todas" })).not.toBeInTheDocument();
+  });
+
+  it("speaks of the company's stock only when some of its grain is marked", async () => {
+    serveStock([
+      aLoad({ ticket: { id: "t3", scale_code: "48213", participants: [aTicketParticipant()] } }),
+      aLoad({ ticket: { id: "t2", scale_code: "48212", product: aTicketProduct({ product_category: "seed" }) } }),
+      anEntry(),
+    ]);
+    renderPage(<RefusedLoadsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar todas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Relançar 3 marcadas" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Relançar 3 cargas?" });
+    expect(dialog).not.toHaveTextContent("vira venda");
+    expect(dialog).not.toHaveTextContent(LEFT_OUT);
   });
 
   it("goes from the oldest to the newest, one at a time, and keeps marked what was refused", async () => {
@@ -622,7 +641,7 @@ describe("posting several loads again", () => {
     const bar = screen.getByRole("region", { name: "Cargas marcadas" });
     expect(within(bar).getAllByRole("listitem").map((line) => line.textContent)).toEqual([
       "Ticket 48211 foi lançado no estoque.",
-      "Ticket 48212 foi recusado de novo: o estoque da companhia não tinha essa quantidade.",
+      `Ticket 48212 foi recusado de novo: ${OLD_RULE}`,
       "Ticket 48213 foi lançado no estoque.",
     ]);
     expect(within(bar).getByText("1 carga marcada")).toBeInTheDocument();

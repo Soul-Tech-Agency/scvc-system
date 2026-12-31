@@ -285,7 +285,7 @@ async fn tickets(
             row.product_alias_id.map(CsvField::uuid).unwrap_or_default(),
             row.product_name.map(CsvField::text).unwrap_or_default(),
             CsvField::boolean(row.third_party),
-            CsvField::text(labels::stock_status(status)),
+            CsvField::text(labels::stock_status(status, row.stock_rejection.as_deref())),
             row.stock_movement_id
                 .map(CsvField::uuid)
                 .unwrap_or_default(),
@@ -1957,6 +1957,8 @@ mod tests {
             )
             .await;
         let cases = [
+            ("rejected", "awaiting_approval", "Esperando aprovação"),
+            ("rejected", "approval_refused", "Recusado na aprovação"),
             ("rejected", "insufficient_stock", "Saldo insuficiente"),
             ("rejected", "product_not_found", "Produto não encontrado"),
             ("rejected", "owner_not_found", "Dono não encontrado"),
@@ -2004,11 +2006,11 @@ mod tests {
             .collect();
         let expected: Vec<(String, String)> = cases
             .iter()
-            .map(|(status, _, word)| {
-                let situation = if *status == "posted" {
-                    "No estoque"
-                } else {
-                    "Recusado pelo estoque"
+            .map(|(status, code, word)| {
+                let situation = match (*status, *code) {
+                    ("posted", _) => "No estoque",
+                    (_, "awaiting_approval" | "approval_refused") => *word,
+                    _ => "Recusado pelo estoque",
                 };
                 (situation.to_string(), word.to_string())
             })

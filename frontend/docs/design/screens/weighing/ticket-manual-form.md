@@ -54,8 +54,8 @@ Desktop, step 1:
 | Tickets / Novo ticket manual                                                     |
 |                                                                                  |
 | Novo ticket manual                                                               |
-| Para a carga que a balança não registrou. O ticket entra no estoque como o da    |
-| balança.                                                                         |
+| Para a carga que a balança não registrou. O ticket só entra no estoque depois    |
+| que um responsável aprovar.                                                      |
 |                                                                                  |
 |  (1) O ticket --- ( 2 ) As pesagens --- ( 3 ) Conferir                           |
 |                                                                                  |
@@ -152,8 +152,9 @@ Step 3, `Conferir`, with a possible duplicate (the review of 6.20 plus the two s
 |   Placas da carreta —   Cliente —   Transportadora —   Motorista —               |
 |   Cerealista —                                                                   |
 |                                                                                  |
-| (i) Ao registrar, o estoque lança a entrada de 18.000 kg de Soja. O ticket       |
-|     recebe o número M-{n} na hora.                                               |
+| (i) Ao registrar, o ticket espera a aprovação de um responsável. Depois dela,    |
+|     o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número     |
+|     na hora.                                                                     |
 |                                                                                  |
 |        [ Voltar ]  [ Registrar e adicionar outro ]  [ Registrar ticket ]         |
 ```
@@ -231,7 +232,7 @@ Built as 6.20 says: the `h2` "Conferir", the line "Confira os dados. Ainda não 
 | Block | When | Text | Details |
 |---|---|---|---|
 | Possible duplicate | a ticket not removed, scale or manual, has the same tractor plate, the same direction, and the second weighing on the same day (Brasília) | Title "Atenção: pode ser o mesmo caminhão". **With the codes** (the member has `ticket:read`): one match "Já existe o ticket {código} com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar."; two or more "Já existem {n} tickets com a placa {placa} neste dia: {código}, {código}. Confira se não é o mesmo caminhão. Você ainda pode registrar." **Without the codes** (no `ticket:read`: the API answers only the count): "Já existe um ticket com a placa {placa} neste dia. Confira se não é o mesmo caminhão. Você ainda pode registrar." / "Já existem {n} tickets com a placa {placa} neste dia. …", and no links | `Alert` `warning` with `TriangleAlert`, **without `role="status"`**: the sentence holds the plate and a plate is never in a live message. A hidden polite status says only "Atenção: pode ser um ticket repetido." With the codes, each is a link that opens the ticket in a new tab ("Ver o ticket 48213", `target="_blank"`, with the hidden text "abre em outra aba") so the typed data is never lost; without them there is no link. It does not block anything and asks nothing: the saving button stays the one confirmation (6.20) |
-| Consequence | always | By the case: "Ao registrar, o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número M-{n} na hora." · exit: "…a saída de 18.000 kg de Soja…" · **the sentence never names the producer or any partner** (it is a live region; the name is in the "O ticket" group of the same review, which is not live) · net weight 0: "O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque." The weight is the final weight | `Alert` `info`, `role="status"` as 6.20 (no plate or personal text in it) |
+| Consequence | always | By the case: "Ao registrar, o ticket espera a aprovação de um responsável. Depois dela, o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número na hora." (an owner's ticket waits too; written, as the page's description, for `MANUAL_APPROVAL_OFFERED` on) · exit: "…a saída de 18.000 kg de Soja…" · **the sentence never names the producer or any partner** (it is a live region; the name is in the "O ticket" group of the same review, which is not live) · net weight 0: "O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque." (it waits for nobody) The weight is the final weight | `Alert` `info`, `role="status"` as 6.20 (no plate or personal text in it) |
 | Closed safra | the API refused with the closed-harvest answer (below) | "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela." | `Alert` `destructive` above the groups, `role="alert"`, with the button "Mudar a data" (opens step 2 at the 2ª pesagem) |
 
 **How the duplicate is found.** When the person enters `Conferir`, the page calls `POST /manual-tickets/duplicate-check` with `{ tractor_plate, direction, second_weighing_at }` (a POST, so the plate never travels in a URL; ADR 0049 D11). The API matches tickets not removed, scale or manual, with the same direction, the same plate, and the 2ª pesagem on the same day (Brasília). It answers the matches (`id`, `code`, `origin`, time; at most 5) to a caller with `ticket:read`, and only `{ count }` to one without it; the screen builds the text above from whichever it gets. Only a restored draft opened on `Conferir` has no plate yet: the call waits for it. The same call runs again if the person goes back and comes to `Conferir` with another plate, direction, or day. **While it runs** the review is already usable and the `Alert` appears when the answer comes (the page does not wait for it, and the button is not held); **if it fails** nothing is shown and nothing is lost: the warning is a help, not a rule. A correction never warns.

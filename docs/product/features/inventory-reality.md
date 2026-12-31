@@ -30,7 +30,7 @@ Who has it: the owner (a stock that can't be trusted, debts never charged), the 
 |---|---|---|
 | Owner of a ticket | always the partner linked to the `Producer` participant, both directions; `own_stock` alias → the company's own stock | [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#stock) |
 | Destination of an outbound ticket | `counterparty_id` = the partner of the `Customer` participant; the carrier is a participant of the ticket, never sent to the stock | same |
-| Negative balance | a partner's balance may go negative (ADR 0013, ADR 0031); the company's own stock never | [inventory index](../../../backend/crates/inventory/CLAUDE.md) |
+| Negative balance | a partner's balance may go negative (ADR 0013, ADR 0031), and the company's own grain (EST-10, user, 2026-12-30); its other products never | [inventory index](../../../backend/crates/inventory/CLAUDE.md) |
 | Covering a negative | a `Sale` transfer from the company's own stock (priced automatically at the lousa plus `withdrawal_markup_per_sack`, or a typed price) or a `Correction` from another partner | [stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md#applying-a-movement), step 3 and Pricing |
 | Discounts | stored as the scale sent them; the stock takes the final weight (net minus discounts); only a `moisture` mark exists on a discount code | [weighing, tickets](../../../backend/crates/weighing/docs/tickets.md), [linking](../../../backend/crates/weighing/docs/linking.md) |
 | Cleaning residue | never enters the stock | — |
@@ -258,7 +258,7 @@ The user's answers of 2026-12-14 (evening; `docs/delivery/decisions.md`, group G
 | # | Where | Today | This request |
 |---|---|---|---|
 | C-1 | [stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md#applying-a-movement), step 3; [negative-producer-balance](negative-producer-balance.md) AC-8 | covering a negative is priced automatically at the lousa plus `withdrawal_markup_per_sack` | settled: a "Cobrar" carries the typed price, no markup (step 3 updated); the automatic markup sale stays for the other `Sale` transfers |
-| C-2 | [inventory index](../../../backend/crates/inventory/CLAUDE.md), Stock and owners | the company's own stock never goes negative | settled: charges and waivers refused when short (Q-6 (a)); the residue reversal is the one exception (Q-13 (a), index updated) |
+| C-2 | [inventory index](../../../backend/crates/inventory/CLAUDE.md), Stock and owners | the company's own stock never goes negative | settled: charges and waivers refused when short (Q-6 (a)); the residue reversal is the one exception (Q-13 (a), index updated). Replaced for grain on 2026-12-30 (EST-10, SOC-07) |
 | C-3 | [service-contracts](service-contracts.md) (#84, built) | a contract with a period; billing by statements the clerk chooses; no multi-title payment | settled: the per-ticket mode is a #84 contract (Q-17 (a)); "Receber do cliente" added (Q-20 (a)); the mode charges inbound tickets unless the contract says exit (Q-18 (a), Q-33 (estoque) (a), 2026-12-15) |
 | C-4 | [sale-allocations](sale-allocations.md) AC-11, AC-27a, Q-18 (on `agent/po-socio`) | above the contract allowed with confirmation; the editor suggests filling in order; a filled contract flagged, closed by the user | settled 2026-12-15: Q-29 (estoque) keeps #121's AC-27a/AC-27b and Q-18; no change to #121 |
 | C-5 | #124 spec AC-28, AC-33 | the debtor is the partner | settled: Q-16 (a) |

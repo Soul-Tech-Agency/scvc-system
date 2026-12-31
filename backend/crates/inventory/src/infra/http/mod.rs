@@ -2836,7 +2836,7 @@ mod tests {
         assert_eq!(answer["error"]["code"], "insufficient_stock");
         assert_eq!(
             answer["error"]["message"],
-            "O estoque da companhia não tem 300 kg de Soja para esta doação. Registre a entrada que falta ou doe uma quantidade menor."
+            "A companhia só tem 60 kg de Soja. Registre a entrada que falta ou doe até 60 kg."
         );
         assert_eq!(balances(&pool, product_id).await, [60_000, -300_000]);
         let within = waiver(&api, product_id, harvest_id, 60_000, 300_000);
@@ -2844,9 +2844,17 @@ mod tests {
             .owner(Method::POST, "/grain-debts/waive", Some(within))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{answer}");
+        let rest = waiver(&api, product_id, harvest_id, 240_000, 240_000);
+        let (status, answer) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(rest.clone()))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            answer["error"]["message"],
+            "O estoque da companhia não tem 240 kg de Soja para esta doação. Registre a entrada que falta ou doe uma quantidade menor."
+        );
 
         residue(false).await.unwrap();
-        let rest = waiver(&api, product_id, harvest_id, 240_000, 240_000);
         let (status, answer) = api
             .owner(Method::POST, "/grain-debts/waive", Some(rest))
             .await;

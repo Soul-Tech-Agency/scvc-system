@@ -27,11 +27,11 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { harvestKeys, harvestListQueryOptions } from "@/lib/records/harvests";
-import { stockBalanceListQueryOptions } from "@/lib/records/stock-balances";
 import { formatQuantity } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { ticketKeys } from "../api/keys";
+import { useOwnerBalances } from "../api/owner-balances";
 import { useRepostTicket, type RepostTicketBody, type Ticket } from "../api/tickets";
 import { duplicateLines } from "../lib/do-not-post";
 import { POSSIBLE_DUPLICATE, REFRESH_LABEL, situationOf, type SituationTicket } from "../lib/labels";
@@ -39,7 +39,7 @@ import { MANUAL_APPROVAL_OFFERED, isManualTicket, manualOf } from "../lib/manual
 import { isNotFound } from "../lib/page-errors";
 import { settledText } from "../lib/use-waited-ticket";
 import { kilos, movementWord } from "./stock-dialogs";
-import { isGrainTicket, participantOf, refusedBeforeText } from "../lib/ticket-view";
+import { OWN_GRAIN_LEAVES, isGrainTicket, refusedBeforeText, takesOwnGrain } from "../lib/ticket-view";
 
 export const LET_STOCK_CHOOSE = "estoque-escolhe";
 const KEEP_WITHOUT_HARVEST = "sem-safra";
@@ -77,30 +77,6 @@ function harvestAsksApproval(ticket: Ticket, harvest: string): boolean {
   if (!isManualTicket(ticket) || status === "waiting") return false;
   if (!MANUAL_APPROVAL_OFFERED && status !== "approved") return false;
   return harvest !== (ticket.without_harvest ? KEEP_WITHOUT_HARVEST : (ticket.harvest_id ?? LET_STOCK_CHOOSE));
-}
-
-function useBalances(ticket: Ticket, enabled: boolean): Map<string, number> {
-  const producer = participantOf(ticket, "producer");
-  const productId = ticket.product?.product_id ?? null;
-  const owner = producer?.own_stock
-    ? { company_stock: true }
-    : producer?.partner_id
-      ? { owner_id: producer.partner_id }
-      : null;
-  const query = useQuery({
-    ...stockBalanceListQueryOptions({
-      product_id: productId ?? "",
-      ...owner,
-      include_zero: true,
-      per_page: 100,
-    }),
-    enabled: enabled && productId !== null && owner !== null,
-  });
-  const balances = new Map<string, number>();
-  for (const balance of query.data?.data ?? []) {
-    if (balance.harvest_id) balances.set(balance.harvest_id, balance.quantity);
-  }
-  return balances;
 }
 
 const BLOCKING_CODES: readonly string[] = ["ticket_not_repostable", "old_ticket_in_review", "conflict"];
@@ -143,7 +119,10 @@ export function RepostTicketDialog({
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE, ...(crop ? { crop } : {}) }),
     enabled: open && showsHarvest,
   });
-  const balances = useBalances(ticket, open && showsHarvest && canReadBalances && ticket.direction === "outbound");
+  const balances = useOwnerBalances(
+    ticket,
+    open && showsHarvest && canReadBalances && ticket.direction === "outbound",
+  );
   const newestId = harvests.data?.data[0]?.id ?? null;
   const pending = repost.isPending;
 
@@ -219,7 +198,7 @@ export function RepostTicketDialog({
     if (value === LET_STOCK_CHOOSE || value === KEEP_WITHOUT_HARVEST) return null;
     const lines: string[] = [];
     if (value === newestId) lines.push(NEWEST_HARVEST);
-    const balance = balances.get(value);
+    const balance = balances.data?.data.find(({ harvest_id }) => harvest_id === value)?.quantity;
     if (canReadBalances && ticket.direction === "outbound" && showsHarvest) {
       lines.push(`Disponível: ${formatQuantity(balance ?? 0, "kg")}`);
     }
@@ -272,7 +251,10 @@ export function RepostTicketDialog({
               </AlertDescription>
             </Alert>
           ) : null}
-          <p className="text-sm">{`Vai para o estoque: ${movementWord(ticket)} de ${kilos(ticket.final_weight_kg)} (peso final).`}</p>
+          <p className="text-sm">
+            {`Vai para o estoque: ${movementWord(ticket)} de ${kilos(ticket.final_weight_kg)} (peso final).`}
+            {takesOwnGrain(ticket) ? ` ${OWN_GRAIN_LEAVES}` : null}
+          </p>
           {problem ? (
             <Alert variant="destructive" role="alert">
               <CircleAlert aria-hidden="true" />

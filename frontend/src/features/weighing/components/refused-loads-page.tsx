@@ -44,6 +44,7 @@ import {
   waitsForStockText,
   type LoadView,
 } from "../lib/refused-loads";
+import { OWN_GRAIN_LEAVES, takesOwnGrain } from "../lib/ticket-view";
 import { RepostManyBar } from "./repost-many";
 import { kilos, movementWord } from "./stock-dialogs";
 import { DirectionBadge, ManualBadge } from "./ticket-badges";
@@ -145,6 +146,7 @@ function RepostNotice({ load, older }: { load: RefusedLoad; older: boolean }) {
         <p>{`Saldo hoje: ${formatWeightKg(today)}. Depois, só com esta: ${formatWeightKg(after)}.`}</p>
       ) : null}
       {leaves && harvests.length > 1 ? <p>{`O grão sai nesta ordem: ${harvests.join(", ")}.`}</p> : null}
+      {takesOwnGrain(ticket) ? <p>{OWN_GRAIN_LEAVES}</p> : null}
       {older ? <p>Há uma carga mais antiga deste dono e produto. Relance a mais antiga primeiro.</p> : null}
       {month ? <p>{repostWarning(month)}</p> : null}
       {month && lacksBalance(load) ? <p>Se ainda faltar saldo nesse dia, o estoque recusa de novo.</p> : null}

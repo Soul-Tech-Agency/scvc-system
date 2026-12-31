@@ -11,6 +11,7 @@ import { formatCount } from "@/lib/formatters";
 import type { useRepostLoad } from "../api/refused-tickets";
 import type { Ticket } from "../api/tickets";
 import { answerOf } from "../lib/refused-loads";
+import { takesOwnGrain } from "../lib/ticket-view";
 import type { TicketSelection } from "./without-harvest";
 
 type Result = { id: string; text: string; entered: boolean };
@@ -113,6 +114,12 @@ export function RepostManyBar({
         description="Vão uma de cada vez, da mais antiga à mais nova. Uma recusa não impede as outras."
         notice={
           <div className="flex flex-col gap-2 text-sm">
+            {asked.some(takesOwnGrain) ? (
+              <>
+                <p>O estoque da companhia pode ficar negativo, e cada saída de grão dele vira venda.</p>
+                <p>Confira se nenhuma foi deixada de fora no fechamento da safra.</p>
+              </>
+            ) : null}
             {asked.some((ticket) => ticket.closed_month) ? (
               <p>As de mês fechado esperam e entram sozinhas quando o mês for reaberto.</p>
             ) : null}

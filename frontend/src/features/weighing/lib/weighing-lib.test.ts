@@ -21,6 +21,7 @@ import {
   reversalRejection,
   sentBeforeRule,
   stockWeightOf,
+  takesOwnGrain,
 } from "./ticket-view";
 
 describe("labels", () => {
@@ -89,10 +90,12 @@ describe("ticket view", () => {
 
     const ownStock = rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [own] }));
     expect(ownStock.text).toBe(
-      "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, escolha no fechamento da safra: sobra técnica ou a entrada que faltou lançar.",
+      "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.",
     );
     expect(ownStock.fix).toBeNull();
-    expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toMatch(/^O estoque da companhia/);
+    expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toBe(
+      "O estoque da companhia não tem essa quantidade. Depois de lançada a entrada que faltou, relance o ticket.",
+    );
 
     const staleText =
       "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.";
@@ -102,8 +105,22 @@ describe("ticket view", () => {
       expect(partnerCause.fix).toBeNull();
     }
     expect(refusedBeforeText("insufficient_stock", aTicket({ product: grain, participants: [own] }))).toBe(
+      "O estoque recusou este ticket antes: o estoque da companhia não podia ficar negativo (regra antiga).",
+    );
+    expect(refusedBeforeText("insufficient_stock", aTicket({ product: seed, participants: [own] }))).toBe(
       "O estoque recusou este ticket antes: o estoque da companhia não tinha essa quantidade.",
     );
+  });
+
+  it("tells the exit of the company's own grain, the only one that becomes a sale", () => {
+    const participants = [aTicketParticipant({ partner_id: null, own_stock: true })];
+    const direction = "outbound" as const;
+    expect(takesOwnGrain(aTicket({ direction, participants }))).toBe(true);
+    expect(takesOwnGrain(aTicket({ direction: "inbound", participants }))).toBe(false);
+    expect(takesOwnGrain(aTicket({ direction }))).toBe(false);
+    expect(
+      takesOwnGrain(aTicket({ direction, participants, product: aTicketProduct({ product_category: "seed" }) })),
+    ).toBe(false);
   });
 
   it("explains the refusals and keeps an unknown code", () => {

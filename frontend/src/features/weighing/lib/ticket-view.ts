@@ -64,8 +64,14 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   },
 };
 
+const OWN_GRAIN_REFUSAL: Omit<RejectionCause, "code"> = {
+  text: "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.",
+  short: "o estoque da companhia não podia ficar negativo (regra antiga).",
+  fix: null,
+};
+
 const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
-  text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, escolha no fechamento da safra: sobra técnica ou a entrada que faltou lançar.",
+  text: "O estoque da companhia não tem essa quantidade. Depois de lançada a entrada que faltou, relance o ticket.",
   short: "o estoque da companhia não tinha essa quantidade.",
   fix: null,
 };
@@ -115,7 +121,9 @@ export function rejectionCause(
   ticket?: Pick<Ticket, "product" | "participants" | "origin" | "manual">,
 ): RejectionCause {
   if (code === "insufficient_stock" && ticket) {
-    if (participantOf(ticket, "producer")?.own_stock) return { ...OWN_STOCK_REFUSAL, code: null };
+    if (participantOf(ticket, "producer")?.own_stock) {
+      return { ...(isGrainTicket(ticket) ? OWN_GRAIN_REFUSAL : OWN_STOCK_REFUSAL), code: null };
+    }
   }
   const manual = ticket && isManualTicket(ticket) && Object.hasOwn(MANUAL_REJECTIONS, code) ? MANUAL_REJECTIONS[code] : undefined;
   if (manual) return { ...manual, code: null };
@@ -178,6 +186,16 @@ export function linksComplete(ticket: Pick<Ticket, "product" | "participants">):
 
 export function isGrainTicket(ticket: Pick<Ticket, "product">): boolean {
   return ticket.product?.product_category === GRAIN_CATEGORY;
+}
+
+export const OWN_GRAIN_LEAVES = "O estoque da companhia pode ficar negativo, e a carga vira venda.";
+
+export function takesOwnGrain(ticket: Pick<Ticket, "direction" | "product" | "participants">): boolean {
+  return (
+    ticket.direction === "outbound" &&
+    isGrainTicket(ticket) &&
+    participantOf(ticket, "producer")?.own_stock === true
+  );
 }
 
 export function decimalWithComma(value: string | null): string | null {

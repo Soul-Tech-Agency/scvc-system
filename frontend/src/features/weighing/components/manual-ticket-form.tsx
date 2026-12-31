@@ -111,7 +111,7 @@ import {
 } from "./weight-confirm";
 
 export const MANUAL_FORM_DESCRIPTION =
-  "Para a carga que a balança não registrou. O ticket entra no estoque como o da balança.";
+  "Para a carga que a balança não registrou. O ticket só entra no estoque depois que um responsável aprovar.";
 export const MANUAL_FORBIDDEN_TEXT = "Você não tem permissão para criar ticket manual.";
 export const OUTBOUND_HARVEST_LINE = "Na saída, o estoque escolhe a safra.";
 export const HEAVY_WEIGHT_NOTE = "Peso alto: você vai confirmar de novo ao registrar.";
@@ -580,7 +580,7 @@ function consequenceText(values: ManualTicketInput, productName: string | null):
   if (net === 0) return "O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque.";
   if (final === 0) return "O peso final é 0 kg: o ticket é registrado, mas não vai para o estoque.";
   const movement = values.direction === "inbound" ? "a entrada" : "a saída";
-  return `Ao registrar, o estoque lança ${movement} de ${formatQuantity(final, "kg")} de ${productName ?? "produto"}. O ticket recebe o número na hora.`;
+  return `Ao registrar, o ticket espera a aprovação de um responsável. Depois dela, o estoque lança ${movement} de ${formatQuantity(final, "kg")} de ${productName ?? "produto"}. O ticket recebe o número na hora.`;
 }
 
 function ManualTicketForm() {

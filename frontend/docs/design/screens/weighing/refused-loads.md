@@ -42,7 +42,8 @@ Phone (360 px):
 | Milho · Estoque da companhia ·      |
 | 17.460 kg                           |
 | Quando foi recusada: o estoque da   |
-| companhia não tinha essa quantidade.|
+| companhia não podia ficar negativo  |
+| (regra antiga).                     |
 | Saldo hoje: 9.000 kg                |
 | Depois, só esta: (!) −8.460 kg      |
 | Sem safra                           |
@@ -95,6 +96,7 @@ The first line that applies shows under the reason. With one, there is no button
 **Relançar (one).** `ConfirmDialog` "Relançar o ticket {código} no estoque?", "Vai para o estoque: {a entrada|a saída} de {peso} de {produto} ({dono}).", and the lines that apply:
 
 - "Saldo hoje: {x}. Depois, só com esta: {y}.", and on an exit from several harvests "O grão sai nesta ordem: {safras}.";
+- an exit of the company's own grain (EST-10): "O estoque da companhia pode ficar negativo, e a carga vira venda.";
 - an older load of the same owner and product that can be sent is on the page: "Há uma carga mais antiga deste dono e produto. Relance a mais antiga primeiro.";
 - closed month: "O mês {mm/aaaa} está fechado. Se você relançar agora, o ticket espera e entra sozinho quando o mês for reaberto." and, when the balance is short, "Se ainda faltar saldo nesse dia, o estoque recusa de novo.";
 - always: "Já lançou esta carga à mão como {entrada|saída} no Estoque? Se sim, não relance, senão ela conta duas vezes." with the link "Abrir ticket {código}"; on an exit that can be marked "Não lançar", "…não relance: use «Não lançar» no ticket, senão…".
@@ -103,7 +105,7 @@ Buttons "Cancelar" / "Relançar". The ticket's harvest is kept (to change it, op
 
 **The answer.** Sending is not posting: toast "Ticket {código} enviado ao estoque.", focus on the heading, and the ticket is asked again every 5 s, up to 90 s (6.13). Then a toast says "Ticket {código} foi lançado no estoque.", "Ticket {código} foi recusado de novo: {motivo}", "Ticket {código} espera o mês reabrir e entra sozinho." or "Ticket {código} ainda sem resposta do estoque. Confira daqui a pouco.", and the list is read again. Until then the other loads of the same product wait, because each balance counts one load alone. Leaving the page ends the wait; the stock decides all the same.
 
-**Relançar várias.** `REPOST_MANY_ACTIVE` in `lib/refused-loads.ts`, on together with the server's `COMPANY_NEGATIVE_ACTIVE` (EST-10): without it an own load beyond the balance is refused again. The region isn't drawn while no load of the page can be sent. A checkbox on each load that has "Relançar"; above the list "Marque as cargas que quer relançar.", "Marcar todas" (this page only) and "Relançar {n} marcadas". Dialog "Relançar {n} cargas?": "Vão uma de cada vez, da mais antiga à mais nova. Uma recusa não impede as outras." and "Alguma já foi lançada à mão no Estoque? Desmarque, senão ela conta duas vezes." One request per ticket, oldest weighing first, each only after the stock answered the one before; the button counts "Enviando 3 de 5…" and the dialog closes only at the end. Then one line per ticket stays above the list, with the answer or the API's message, and what did not enter stays marked; a lost answer stops the rest ("Ticket {código} não foi enviado.").
+**Relançar várias.** `REPOST_MANY_ACTIVE` in `lib/refused-loads.ts`, on together with the server's `COMPANY_NEGATIVE_ACTIVE` (EST-10): without it an own load beyond the balance is refused again. The region isn't drawn while no load of the page can be sent. A checkbox on each load that has "Relançar"; above the list "Marque as cargas que quer relançar.", "Marcar todas" (this page only) and "Relançar {n} marcadas". Dialog "Relançar {n} cargas?": "Vão uma de cada vez, da mais antiga à mais nova. Uma recusa não impede as outras." and "Alguma já foi lançada à mão no Estoque? Desmarque, senão ela conta duas vezes."; with an exit of the company's own grain among them, also "O estoque da companhia pode ficar negativo, e cada saída de grão dele vira venda." and "Confira se nenhuma foi deixada de fora no fechamento da safra." (the list can't tell which ones the owner left out of a closing). One request per ticket, oldest weighing first, each only after the stock answered the one before; the button counts "Enviando 3 de 5…" and the dialog closes only at the end. Then one line per ticket stays above the list, with the answer or the API's message, and what did not enter stays marked; a lost answer stops the rest ("Ticket {código} não foi enviado.").
 
 ## States
 

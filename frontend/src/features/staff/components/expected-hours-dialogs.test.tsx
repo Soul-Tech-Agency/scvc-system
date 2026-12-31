@@ -395,8 +395,16 @@ describe("WorkScheduleDialog", () => {
     state.schedules = [BY_SOMEBODY_ELSE];
     await user.click(dialog.getByRole("button", { name: "Salvar" }));
     await dialog.findByText(CONFLICT);
-    server.use(http.get("/employees/{id}/work-schedules", ({ response }) => response.untyped(HttpResponse.error())));
+    const answer = Promise.withResolvers<void>();
+    server.use(
+      http.get("/employees/{id}/work-schedules", async ({ response }) => {
+        await answer.promise;
+        return response.untyped(HttpResponse.error());
+      }),
+    );
     await user.click(dialog.getByRole("button", { name: "Atualizar" }));
+    expect(await dialog.findByRole("button", { name: "Atualizando…" })).toBeDisabled();
+    answer.resolve();
     await waitFor(() => expect(notify.error).toHaveBeenCalled());
     expect(dialog.getByText(CONFLICT)).toBeInTheDocument();
     await waitFor(() => expect(formAlert()).toHaveFocus());

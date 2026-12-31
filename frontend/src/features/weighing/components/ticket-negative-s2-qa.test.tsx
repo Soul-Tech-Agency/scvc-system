@@ -63,7 +63,7 @@ describe("AC-24: stale insufficient_stock refusal of a partner ticket, any produ
     expect(within(block).queryByRole("button", { name: "Relançar no estoque" })).not.toBeInTheDocument();
   });
 
-  it("own stock keeps its own refusal text, for non-grain too", async () => {
+  it("own stock that isn't grain keeps its own refusal text", async () => {
     serveTicket(refused({ product: categories[1][1], participants: [own] }));
     renderPage(<TicketPage id={TICKET_ID} />);
 

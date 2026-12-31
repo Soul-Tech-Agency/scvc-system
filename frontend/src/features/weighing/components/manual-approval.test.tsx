@@ -2,15 +2,17 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { errorBody } from "@/test/factories";
+import { MANUAL_TICKET_APPROVE } from "@/lib/permissions";
+import { aStockBalance, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import type { ManualInfo } from "../lib/manual-ticket";
+import { aTicketParticipant, aTicketProduct } from "../test/factories";
 import { renderPage, serveTicket } from "../test/helpers";
-import { MANUAL_TICKET_ID, aManualTicket, pick, safra, serveRecords } from "../test/manual";
+import { MANUAL_TICKET_ID, aManualTicket, pick, safra, serveRecords, soja } from "../test/manual";
 import { APPROVE_LABEL, ASK_APPROVER, REFUSE_LABEL, RELAUNCH_TO_APPROVE, WAITING_TEXT } from "./manual-approval";
 import { HARVEST_ASKS_APPROVAL } from "./repost-ticket-dialog";
 import { TicketPage } from "./ticket-page";
@@ -208,6 +210,106 @@ describe("a manual ticket that waits for approval", () => {
     const dialog = await screen.findByRole("dialog", { name: "Relançar o ticket M-12 no estoque?" });
 
     expect(within(dialog).getByText(HARVEST_ASKS_APPROVAL)).toBeInTheDocument();
+  });
+
+  describe("the balance of an exit", () => {
+    const own = aTicketParticipant({ name: null, external_id: null, partner_id: null, partner_name: null, own_stock: true });
+    const anExit = (overrides: Parameters<typeof aManualTicket>[0] = {}) =>
+      ticketWith(
+        {
+          direction: "outbound",
+          stock_status: "rejected",
+          stock_rejection: "awaiting_approval",
+          participants: [own],
+          ...overrides,
+        },
+        { status: "waiting", version: 3, ...NOBODY },
+      );
+    const withoutHarvest = aStockBalance({ harvest_id: null, harvest_name: null, quantity: 2_000_000 });
+    const ofTheHarvest = aStockBalance({ harvest_id: safra.id, harvest_name: safra.name, quantity: 20_000_000 });
+
+    function serveBalances(rows: ReturnType<typeof aStockBalance>[]) {
+      const asked: Record<string, string>[] = [];
+      server.use(
+        http.get("/stock-balances", ({ request, response }) => {
+          asked.push(Object.fromEntries(new URL(request.url).searchParams));
+          return response(200).json(pageOf(rows));
+        }),
+      );
+      return asked;
+    }
+
+    async function openApproval() {
+      await userEvent.click(await screen.findByRole("button", { name: APPROVE_LABEL }));
+      return screen.findByRole("alertdialog", { name: "Aprovar o ticket manual M-12?" });
+    }
+
+    it("shows today's and the one after, below zero too, and doesn't hold the approval", async () => {
+      serveTicket(anExit());
+      const asked = serveBalances([withoutHarvest, aStockBalance({ quantity: 3_000_000 })]);
+      renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+      const dialog = await openApproval();
+
+      await waitFor(() => expect(dialog).toHaveTextContent("Saldo hoje, todas as safras5.000 kg"));
+      expect(dialog).toHaveTextContent("Depois desta saída−13.000 kg (negativo)");
+      expect(within(dialog).getByRole("button", { name: APPROVE_LABEL })).toBeEnabled();
+      expect(asked).toEqual([{ product_id: soja.id, company_stock: "true", include_zero: "true", per_page: "100" }]);
+    });
+
+    it.each([
+      ["the harvest chosen", { harvest_id: safra.id, harvest_name: safra.name }, "20.000 kg", "2.000 kg"],
+      ["sem safra", { without_harvest: true }, "2.000 kg", "−16.000 kg (negativo)"],
+      [
+        "a partner",
+        { participants: [aTicketParticipant()], harvest_id: safra.id, harvest_name: safra.name },
+        "20.000 kg",
+        "2.000 kg",
+      ],
+      [
+        "a product without harvests",
+        { product: aTicketProduct({ product_id: soja.id, product_category: "fertilizer" }) },
+        "22.000 kg",
+        "4.000 kg",
+      ],
+    ])("counts only what the exit takes from: %s", async (_case, overrides, today, after) => {
+      serveTicket(anExit(overrides));
+      const asked = serveBalances([withoutHarvest, ofTheHarvest]);
+      renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+      const dialog = await openApproval();
+
+      await waitFor(() => expect(dialog).toHaveTextContent(`Saldo hoje${today}Depois desta saída${after}`));
+      expect(asked[0].owner_id).toBe("participants" in overrides ? aTicketParticipant().partner_id : undefined);
+    });
+
+    it("asks nothing for an entry, nor for who can't see balances", async () => {
+      const asked = serveBalances([withoutHarvest]);
+      serveTicket(waiting);
+      const entry = renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+      expect(await openApproval()).not.toHaveTextContent("Saldo hoje");
+      entry.unmount();
+
+      serveTicket(anExit());
+      renderPage(<TicketPage id={MANUAL_TICKET_ID} />, { membership: restrictedTo("ticket:read", MANUAL_TICKET_APPROVE) });
+      const dialog = await openApproval();
+      expect(dialog).toHaveTextContent("Peso final18.000 kg");
+      expect(dialog).not.toHaveTextContent("Saldo hoje");
+      expect(asked).toEqual([]);
+    });
+
+    it("says that the balance couldn't be read and still lets the person decide", async () => {
+      serveTicket(anExit());
+      server.use(
+        http.get("/stock-balances", ({ response }) =>
+          response(500).json(errorBody("internal", "Algo deu errado. Tente novamente.")),
+        ),
+      );
+      renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+      const dialog = await openApproval();
+
+      await waitFor(() => expect(dialog).toHaveTextContent("Saldo hojeNão foi possível ler o saldo agora."));
+      expect(dialog).not.toHaveTextContent("Depois desta saída");
+      expect(within(dialog).getByRole("button", { name: APPROVE_LABEL })).toBeEnabled();
+    });
   });
 
   it("tells who cannot decide whom to ask", async () => {
