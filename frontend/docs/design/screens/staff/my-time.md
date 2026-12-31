@@ -54,7 +54,8 @@ Phone, 360 px:
 - **An open Entrada:** "13:00 → —" and one of the two marks: **Em andamento** (less than 24 hours old) or **Marcação incompleta** (older; it counts nothing). The day's hours add only the closed pairs ("3h32").
 - **A pair over 12 hours** (a long shift, or a Saída he forgot that the next morning's punch closed) is written in full, "13:00 → 07:00 (17/10)", counts in full (18h00), and carries the mark **Jornada com mais de 12 horas** (`warning`, `ClockAlert`). The mark is for the manager to check; for the employee the day's detail adds the line "A jornada passou de 12 horas. Se você esqueceu de bater a saída, avise seu gestor." No error is shown to him: it is a prompt to look.
 - **A diarista** sees the same page. The summary line reads "Dias com marcação" followed by "(dias trabalhados)" in `text-muted-foreground`, and a day with no punch reads "Sem marcação" like any other, never "falta" or "incompleta": the days he does not come are not a problem (AC-17a).
-- **Expected hours and absences** (`employee-time-sheet.md`, the same numbers and words): with a schedule, the totals block comes after "Dias com marcação", and each day has the three figures ("Previsto", "Trabalhado", "Diferença") in place of the hours at the right; a day with a word (Feriado, Folga, Férias, Falta justificada, Falta, Sem marcação) has its badge under the date in place of the text "Sem marcação". A coming vacation shows on each day when it comes, as any other day. **He only reads:** no schedule, no absence to register or remove. Without a schedule and without an absence, the page is the one above.
+- **Expected hours and absences** (`employee-time-sheet.md`, the same numbers and words): with a schedule, the totals block comes after "Dias com marcação", and each day has the three figures ("Previsto", "Trabalhado", "Diferença") in place of the hours at the right; a day with a word (Feriado, Folga, Férias, Falta justificada, Falta, Sem marcação) has its badge under the date in place of the text "Sem marcação". **He only reads:** no schedule, no absence to register or remove. Without a schedule and without an absence, the page is the one above.
+- **Daqui para a frente** (the current month of a Registrado): the list stops today, so the absences whose last day is after today have a `surface` block under the totals, with that `h2` and one line each, the one under way included: "Férias de 19/10 a 30/10", "Folga em 17/10". They are the `absences` of this month's sheet and of the next one's, so one that starts after the end of next month shows later. No absence, no block. When next month can't be read, the block says "Não foi possível ver as ausências do mês que vem.", with "Tentar de novo", and the page stays.
 - **A disregarded punch** is not in the pairs. The day shows the mark **Desconsiderado** and the punch is in the day's detail, struck through.
 - **Tapping a day with punches** opens the day's detail in a bottom `Sheet` (below). A day with no punch is not a button.
 - From 768 px: the same list, `max-w-lg`, centered; the month navigator stays above it.
@@ -104,7 +105,7 @@ Phone, 360 px:
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page; change the month | puts `mes` in the URL (default: the current month in Brasília), then reads the sheet | `GET /employees/me/time-sheets/{yyyy-mm}` (`staff_time_sheet_own`): the days with their pairs, disregarded punches, hours, marks, and the closing; `GET /employees/me` for the admission date |
+| Open the page; change the month | puts `mes` in the URL (default: the current month in Brasília), then reads the sheet | `GET /employees/me/time-sheets/{yyyy-mm}` (`staff_time_sheet_own`): the days with their pairs, disregarded punches, hours, marks, and the closing; in the current month of a Registrado, also next month's, for "Daqui para a frente"; `GET /employees/me` for the admission date and the kind |
 | Open a day | opens the sheet and reads that day's punches with their adjustments | `GET /employees/me/time-punches?from={yyyy-MM-dd}&to={yyyy-MM-dd}` (`staff_time_punch_list_own`) |
 | < Início | goes to `/inicio` | none |
 
@@ -154,6 +155,7 @@ Phone first, as above. Targets are 48 px (the navigator, the day items are at le
 
 ## Open points
 
+- "Daqui para a frente" and its line without an answer: texts to approve. The API has no list of the employee's coming absences, so the page reads the sheet of next month.
 - The employee cannot print the sheet or sign in the app; the manager prints it (`employee-time-sheet.md`). If employees should see a printable view of their own sheet, it is a later screen.
 - The adjustment's author appears as a name: the API needs to send it (a flat `adjusted_by_name`, as the other modules do). A user removed later would show "Gestor removido".
 - Slice 2 adds the check's status to each punch ("Conferido", "Sem foto"); not designed.

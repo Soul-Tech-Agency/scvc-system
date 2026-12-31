@@ -30,6 +30,10 @@ function incompleteNotice(days: Notices["incomplete"]): AppNotice[] {
   ];
 }
 
+function doneText(at: string): string {
+  return `Feito em ${formatDateTimeText(at)}.`;
+}
+
 function changeText({ kind, before, after }: OwnAdjustment): string {
   if (kind === "add") return `incluiu ${formatDateTimeText(after)}`;
   if (kind === "disregard") return `desconsiderou ${formatDateTimeText(before)}`;
@@ -50,32 +54,32 @@ function expectedChangeTexts({ subject, removed, starts_on, ends_on }: OwnExpect
 }
 
 function ownNotices({ own_adjustments, own_closings, own_expected_changes = [] }: Notices): AppNotice[] {
-  return [
+  const changes = [
     ...own_adjustments.map((change) => ({
-      id: `${OWN_ID}-${change.id}`,
-      category: "time_clock" as const,
+      id: change.id,
+      at: change.adjusted_at,
       title: "Ajuste no próprio ponto",
-      detail: `${change.user_name ?? "Um funcionário"} ${changeText(change)}. Motivo: ${change.reason}`,
-      href: HREF,
+      detail: `${change.user_name ?? "Um funcionário"} ${changeText(change)}. ${doneText(change.adjusted_at)} Motivo: ${change.reason}`,
     })),
     ...own_closings.map((closing) => ({
-      id: `${OWN_ID}-${closing.id}`,
-      category: "time_clock" as const,
+      id: closing.id,
+      at: closing.closed_at,
       title: "Fechou o próprio mês de ponto",
       detail: `${closing.user_name ?? "Um funcionário"} fechou ${formatYearMonth(closing.month)} em ${formatDateTimeText(closing.closed_at)}.`,
-      href: HREF,
     })),
     ...own_expected_changes.map((change) => {
       const { title, days } = expectedChangeTexts(change);
       return {
-        id: `${OWN_ID}-${change.subject}-${change.changed_at}`,
-        category: "time_clock" as const,
+        id: `${change.subject}-${change.changed_at}`,
+        at: change.changed_at,
         title,
-        detail: `${change.user_name ?? "Um funcionário"} ${title.toLowerCase()}, ${days}.`,
-        href: HREF,
+        detail: `${change.user_name ?? "Um funcionário"} ${title.toLowerCase()}, ${days}. ${doneText(change.changed_at)}`,
       };
     }),
   ];
+  return changes
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .map(({ id, title, detail }) => ({ id: `${OWN_ID}-${id}`, category: "time_clock", title, detail, href: HREF }));
 }
 
 export function useTimeClockNotices(membership: Membership): NoticeSource {
@@ -96,7 +100,14 @@ export function useTimeClockNotices(membership: Membership): NoticeSource {
           readAt,
           toastFor: data.incomplete.length > 0 ? INCOMPLETE_ID : undefined,
         },
-        { id: OWN_ID, count: own.length, tone: "notice", readAt, toastFor: own[0]?.id },
+        {
+          id: OWN_ID,
+          count: own.length,
+          items: own.map(({ id }) => id),
+          tone: "notice",
+          readAt,
+          toastFor: own[0]?.id,
+        },
       ];
     },
   );

@@ -39,14 +39,15 @@ Say how many hours are expected on each weekday from a date on, and register the
 - **Under the date**, in a polite region, the lines that apply: "Já existe um horário desde {data}. Salvar substitui esse." · "O horário desde {data} continua cadastrado. Para tirar, use Remover." (after "Corrigir", with another date) · "Começa a valer em {data}." (a future date) · "Meses antes dessa data não mostram previsto." (no schedule yet).
 - **Every day in 0h00:** "Com tudo em 0h00, o previsto deixa de aparecer a partir dessa data."
 - **Corrigir** puts that schedule in the fields, with the focus on Segunda.
-- **When the list is read again** (after a refusal or a lost answer), the fields nobody typed in show what is registered now, and what was typed stays.
+- **The schedules are read when the dialog opens, and again only with "Atualizar"**: not on coming back to the window, nor after an error or another removal. So the version that goes with a change is always the one the person had in front of them: "Salvar" sends the `updated_at` of the schedule of the **typed date** (`null` when that day had none), never the one of "Corrigir", and "Remover" sends the one of its line. The text goes back as it came.
+- **Changed by somebody else (409 `conflict`):** the API's message with "Atualizar". Until it is pressed nothing changes on the screen, and saving again is refused again. It reads the schedules, goes back to the first step, and puts in the fields what the other person saved for that date, as "Corrigir" does; without a schedule on that date, the fields are as on opening. What was typed is gone.
 - **Remover** is the second step of the same dialog (a dialog never opens another): "Remover o horário desde {data}?", with "Os dias voltam a usar o horário anterior." or, without an earlier one that expects hours, "Os dias ficam sem previsto."; "Voltar", with the focus, and "Remover". What was typed is there again after it, except when it was for the removed date.
 
 | Action | Call | After |
 |---|---|---|
 | Open | `GET /employees/{id}/work-schedules` (`staff_work_schedule_list`) | the fields |
-| Salvar | `PUT /employees/{id}/work-schedules/{starts_on}` `{ minutes }` (`staff_work_schedule_set`) | the toast "Horário salvo." and the dialog closes |
-| Remover | `DELETE /employees/{id}/work-schedules/{starts_on}` (`staff_work_schedule_remove`) | the toast "Horário removido." and the first step again; 404: the toast "Esse horário já tinha sido removido." |
+| Salvar | `PUT /employees/{id}/work-schedules/{starts_on}` `{ minutes, updated_at }` (`staff_work_schedule_set`) | the toast "Horário salvo." and the dialog closes |
+| Remover | `DELETE /employees/{id}/work-schedules/{starts_on}?updated_at=` (`staff_work_schedule_remove`) | the toast "Horário removido." and the first step again; 404: the toast "Esse horário já tinha sido removido." |
 
 ## Registrar ausência (`AbsenceDialog`)
 
@@ -68,6 +69,8 @@ Title "Registrar ausência de {nome}", description "O tipo e os dias aparecem na
 | Schedules not read | "Não foi possível ver os horários." with "Tentar de novo"; "Salvar" disabled |
 | Saving | "Salvando…", "Removendo…", "Registrando…"; the fields disabled; Esc and `X` do nothing |
 | 422 `month_closed`, `only_registered`, `absence_overlaps`; 409 `conflict`; network failure | `Alert` destructive inside the dialog with the message and the focus; what was typed stays |
+| 409 `conflict` of a schedule | the same `Alert`, with "Atualizar" |
+| "Atualizar" without an answer | the error's toast; the refusal and what was typed stay |
 | 422 `invalid` on `kind`, `starts_on`, `ends_on` (absence) | the message under the field, with the focus |
 | `absence_overlaps` right after an answer that was lost | the API's message and "Pode ser a que você acabou de registrar: confira no ponto do mês." |
 
@@ -80,4 +83,3 @@ Title "Registrar ausência de {nome}", description "O tipo e os dias aparecem na
 ## Open points
 
 - The texts that the drawing didn't have, to approve: the example under "Horas por dia", "Use horas e minutos, como 7h30.", "Informe o último dia.", the line after "Corrigir" with another date, the description of "Registrar ausência", and the sentence after a lost answer.
-- A schedule has no version in the API, so one saved by somebody else while the dialog was open is replaced without a warning; the audit keeps both. The answer needs an `updated_at` or a `version`, and `PUT` and `DELETE` must say which one they saw.

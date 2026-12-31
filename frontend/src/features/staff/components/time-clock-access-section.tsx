@@ -222,6 +222,7 @@ export function TimeClockAccessSection({
           title={`Liberar o ponto para ${name}?`}
           description={`A conta do celular ${phoneText(account.phone)} está no nome de ${account.name.replace(/\.$/, "")}. Confira se é a mesma pessoa. Ela vai ver só o que é dela.`}
           notice={registerNotice(access.data.differs_from_register, name)}
+          noticeDescribes
           cancelLabel="Voltar"
           confirmLabel="É esta pessoa, liberar"
           variant="default"

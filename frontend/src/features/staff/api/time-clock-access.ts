@@ -59,9 +59,11 @@ export function useInviteToTimeClock(id: string) {
 }
 
 export function useShowAccountName(id: string) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () =>
       dataOf(await api.POST("/employees/{id}/time-clock/account-name", { params: { path: { id } } })).data,
+    onSuccess: () => queryClient.refetchQueries({ queryKey: employeeKeys.timeClock(id) }, { throwOnError: true }),
     gcTime: 0,
   });
 }

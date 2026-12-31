@@ -26,16 +26,25 @@ import { daysOf, sheetName } from "./employee-time-sheet-page";
 import { Difference } from "./expected-hours";
 
 const PAPER_CLASS = "time-sheet-paper";
-const PRINT_CSS = `@page { size: A4 portrait; margin: 15mm; }
+const PRINT_CSS = `@page { size: A4 portrait; margin: 10mm 15mm; }
 @media print {
   body * { visibility: hidden; }
+  body, [data-slot="sidebar-wrapper"] { min-height: 0; }
   .${PAPER_CLASS}, .${PAPER_CLASS} * { visibility: visible; }
-  .${PAPER_CLASS} { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; padding: 0; font-size: 10pt; color-scheme: light; }
+  .${PAPER_CLASS} { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; padding: 0; font-size: 9pt; line-height: 1.2; color-scheme: light; }
+  .${PAPER_CLASS} :is(th, td) { padding-block: 0.4mm; }
   .${PAPER_CLASS} tr { break-inside: avoid; }
   .${PAPER_CLASS} thead { display: table-header-group; }
 }`;
 const COMPARED_WIDTHS = ["w-[16mm]", "w-[78mm]", "w-[17mm]", "w-[16mm]", "w-[18mm]", "w-[35mm]"];
 const DECLARATION = "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.";
+
+function onlyWhileShown(style: HTMLStyleElement | null) {
+  if (style) style.media = "";
+  return () => {
+    if (style) style.media = "not all";
+  };
+}
 
 export type Note = "adjusted" | "incomplete" | "long" | "disregarded";
 
@@ -102,7 +111,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
         {sheet.company_document ? (
           <p>{`${documentTypeLabel(sheet.company_document)} ${formatDocument(sheet.company_document)}`}</p>
         ) : null}
-        <div className="mt-3 flex justify-between gap-4">
+        <div className="mt-3 flex justify-between gap-4 print:mt-[1.5mm]">
           <p className="text-[14pt] font-semibold">Folha de ponto</p>
           <p className="text-[14pt]">{monthTitle(sheet.month)}</p>
         </div>
@@ -111,7 +120,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
             {`Folha parcial até ${formatDate(serverTime)} às ${formatTime(serverTime)}. O mês ainda não terminou.`}
           </p>
         ) : null}
-        <dl className="mt-3 grid grid-cols-[auto_1fr_auto_1fr] gap-x-3 gap-y-1">
+        <dl className="mt-3 grid grid-cols-[auto_1fr_auto_1fr] gap-x-3 gap-y-1 print:mt-[1.5mm]">
           <dt>Funcionário</dt>
           <dd>{dayLaborer ? `${name} (${KIND_LABELS.day_laborer})` : name}</dd>
           <dt>CPF</dt>
@@ -122,7 +131,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
           <dd className="tabular-nums">{formatCalendarDate(sheet.admitted_on)}</dd>
         </dl>
       </header>
-      <table className="mt-4 w-full border-collapse text-[9pt]">
+      <table className="mt-4 w-full border-collapse text-[9pt] print:mt-[2mm]">
         <caption className="sr-only">{`Marcações de ${name} em ${spokenMonth(sheet.month)}`}</caption>
         {compared ? (
           <colgroup>
@@ -195,7 +204,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
           </tr>
         </tfoot>
       </table>
-      <section className="mt-4 flex break-inside-avoid flex-col gap-3">
+      <section className="mt-4 flex break-inside-avoid flex-col gap-3 print:mt-[2mm] print:gap-[1mm]">
         {sheet.totals && hours ? (
           <div className="flex flex-col gap-1">
             <p className="font-semibold">
@@ -249,7 +258,7 @@ function PrintView({ id, month }: { id: string; month: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <style>{PRINT_CSS}</style>
+      <style ref={onlyWhileShown}>{PRINT_CSS}</style>
       <DocumentTitle title={title} />
       <PageHeader
         title={title}

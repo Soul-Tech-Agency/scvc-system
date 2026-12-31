@@ -47,6 +47,7 @@ export type ConfirmDialogProps = {
   codeHints?: Partial<Record<string, ReactNode | ((error: unknown) => ReactNode)>>;
   blockingCodes?: Partial<Record<string, ReactNode>>;
   notice?: ReactNode;
+  noticeDescribes?: boolean;
   confirmDisabled?: boolean;
   onError?: (error: unknown) => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -75,6 +76,7 @@ export function ConfirmDialog({
   codeHints,
   blockingCodes,
   notice,
+  noticeDescribes = false,
   confirmDisabled = false,
   onError,
   onCloseAutoFocus,
@@ -82,6 +84,7 @@ export function ConfirmDialog({
   const confirmButton = useRef<HTMLButtonElement>(null);
   const [failures, setFailures] = useState(0);
   const inputId = useId();
+  const noticeId = noticeDescribes && notice ? `${inputId}-notice` : undefined;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<ReactNode>(null);
@@ -173,6 +176,7 @@ export function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={changeOpen}>
       <AlertDialogContent
+        aria-describedby={noticeId}
         onEscapeKeyDown={(event) => {
           if (pending) event.preventDefault();
         }}
@@ -206,7 +210,7 @@ export function ConfirmDialog({
             />
           </Field>
         ) : null}
-        {notice}
+        {noticeId ? <div id={noticeId}>{notice}</div> : notice}
         {reason && !blocked ? (
           <Field data-invalid={reasonError !== null || undefined}>
             <FieldLabel htmlFor={`${inputId}-reason`}>{reason.label}</FieldLabel>

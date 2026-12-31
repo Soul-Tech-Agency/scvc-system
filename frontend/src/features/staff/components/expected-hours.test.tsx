@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/lib/api/schema";
@@ -328,6 +329,34 @@ describe("the removal of an absence", () => {
   });
 });
 
+describe("the coming months", () => {
+  beforeEach(() => {
+    vi.setSystemTime(new Date(TODAY));
+  });
+
+  it("open for a registered employee, where an absence registered ahead is removed", async () => {
+    const vacation = { id: "absence-4", kind: "vacation", starts_on: "2026-11-03", ends_on: "2026-11-12" } as const;
+    const first = aDay("2026-11-03", [], { situation: "vacation", absence_id: vacation.id });
+    serveSheet(
+      (month) => (month === "2026-11" ? aSheet({ month, days: [first], absences: [vacation] }) : aSheet()),
+      TODAY,
+    );
+    const { user } = await openSheet();
+    await user.click(screen.getByRole("button", { name: "Próximo mês" }));
+    const november = await screen.findByRole("table", { name: "Ponto de novembro de 2026" });
+    await waitFor(() => expect(within(november).getByRole("row", { name: /^03 ter/ })).toHaveTextContent("Férias"));
+    await user.click(within(november).getByRole("button", { name: "Ações do dia 03/11/2026" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remover ausência" }));
+    expect(await screen.findByRole("alertdialog")).toHaveAccessibleDescription(/^Férias de 03\/11 a 12\/11\./);
+  });
+
+  it("don't open for who has no absences", async () => {
+    serveSheet(aSheet({ employee_kind: "day_laborer" }), TODAY);
+    await openSheet();
+    expect(screen.getByRole("button", { name: "Próximo mês" })).toBeDisabled();
+  });
+});
+
 describe("Meu ponto", () => {
   beforeEach(() => {
     vi.setSystemTime(new Date(TODAY));
@@ -343,6 +372,10 @@ describe("Meu ponto", () => {
     expect(totals).toHaveTextContent("Previsto 88h00 · Trabalhado 77h00 · Diferença −11h00");
     expect(within(totals).getByText("1 feriado, 1 falta justificada, 1 dia sem marcação")).toBeInTheDocument();
     expect(within(totals).getByText(NOTE)).toBeInTheDocument();
+
+    expect(screen.getByRole("region", { name: "Daqui para a frente" })).toHaveTextContent(
+      /^Daqui para a frenteFolga em 17\/10Férias de 19\/10 a 30\/10$/,
+    );
 
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(16);
@@ -360,6 +393,67 @@ describe("Meu ponto", () => {
     );
     const day = await screen.findByRole("dialog", { name: "segunda-feira, 12/10/2026" });
     expect(day).toHaveTextContent("Previsto: 0h00 · Diferença: +5h00");
+  });
+
+  it("shows next month's absences too, and one that crosses the months only once", async () => {
+    const vacation = { id: "absence-4", kind: "vacation", starts_on: "2026-10-28", ends_on: "2026-11-06" } as const;
+    const dayOff = { id: "absence-5", kind: "day_off", starts_on: "2026-11-20", ends_on: "2026-11-20" } as const;
+    const months = serveSheet(
+      (month) =>
+        month === "2026-11"
+          ? aSheet({ month, days: [], absences: [vacation, dayOff] })
+          : aSheet({ absences: [OCTOBER_ABSENCES[0], vacation] }),
+      TODAY,
+    );
+    renderPage(<MyTimePage />);
+
+    const ahead = await screen.findByRole("region", { name: "Daqui para a frente" });
+    await waitFor(() =>
+      expect(ahead).toHaveTextContent(/^Daqui para a frenteFérias de 28\/10 a 06\/11Folga em 20\/11$/),
+    );
+    expect([...months.bodies].sort()).toEqual(["2026-10", "2026-11"]);
+  });
+
+  it.each([
+    ["in a month that is over", "registered", "?mes=2026-09", "2026-09"],
+    ["for a diarista", "day_laborer", "", "2026-10"],
+  ] as const)("doesn't look ahead %s", async (_case, kind, searchParams, month) => {
+    serveOwnEmployee(anEmployee({ kind }));
+    const vacation = { id: "absence-4", kind: "vacation", starts_on: "2026-09-28", ends_on: "2026-10-20" } as const;
+    const months = serveSheet(
+      aSheet({
+        month,
+        employee_kind: kind,
+        days: [aDay(`${month}-10`, OCT_16_PAIRS)],
+        absences: kind === "registered" ? [vacation] : [],
+      }),
+      TODAY,
+    );
+    renderPage(<MyTimePage />, { searchParams });
+    expect(await screen.findAllByRole("listitem")).not.toHaveLength(0);
+    expect(screen.queryByRole("region", { name: "Daqui para a frente" })).not.toBeInTheDocument();
+    expect(months.bodies).toEqual([month]);
+  });
+
+  it("says that it couldn't read next month, with the month still there", async () => {
+    let fails = true;
+    const dayOff = { id: "absence-5", kind: "day_off", starts_on: "2026-11-20", ends_on: "2026-11-20" } as const;
+    server.use(
+      http.get("/employees/me/time-sheets/{month}", ({ params, response }) => {
+        const coming = params.month === "2026-11";
+        if (coming && fails) return response.untyped(HttpResponse.error());
+        const data = coming ? aSheet({ month: "2026-11", days: [], absences: [dayOff] }) : aSheet();
+        return response(200).json({ data, meta: { server_time: TODAY, last_punch_id: null } });
+      }),
+    );
+    renderPage(<MyTimePage />);
+
+    const ahead = await screen.findByRole("region", { name: "Daqui para a frente" });
+    expect(within(ahead).getByText("Não foi possível ver as ausências do mês que vem.")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(16);
+    fails = false;
+    await userEvent.click(within(ahead).getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(() => expect(ahead).toHaveTextContent(/^Daqui para a frenteFolga em 20\/11$/));
   });
 
   it("isn't empty in a month with only an absence, and stays as it was without expected hours", async () => {

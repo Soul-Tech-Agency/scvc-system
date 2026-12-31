@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { formatCalendarDate, formatDuration } from "@/lib/formatters";
 import { currentMonthInBrasilia } from "@/lib/month";
 import { notify } from "@/lib/notify";
@@ -23,7 +24,6 @@ import { isCalendarDate } from "@/lib/validators";
 
 import { useRemoveWorkSchedule, useSetWorkSchedule, useWorkSchedules, type WorkSchedule } from "../api/time-clock";
 import { WEEKDAYS, parseHours } from "../lib/expected-hours";
-import { isNotFound } from "../lib/page-errors";
 import { todayIn } from "../lib/time";
 import { workScheduleSchema, type WorkScheduleInput, type WorkScheduleValues } from "../schemas/staff-schemas";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
@@ -89,14 +89,10 @@ function ScheduleForm({
 }) {
   const id = useId();
   const [correcting, setCorrecting] = useState(draft?.correcting ?? null);
-  const corrected = schedules.find((schedule) => schedule.starts_on === correcting);
-  const latest = corrected ? valuesOf(corrected) : nextSchedule(schedules);
   const form = useForm<WorkScheduleInput, unknown, WorkScheduleValues>({
     resolver: zodResolver(workScheduleSchema),
     mode: "onTouched",
-    defaultValues: draft?.values ?? latest,
-    values: draft || (correcting && !corrected) ? undefined : latest,
-    resetOptions: { keepDirtyValues: true },
+    defaultValues: draft?.values ?? nextSchedule(schedules),
   });
   const { isDirty } = form.formState;
   const [startsOn, hours] = useWatch({ control: form.control, name: ["starts_on", "hours"] });
@@ -112,7 +108,7 @@ function ScheduleForm({
     for (const day of [1, 2, 3, 4]) form.setValue(`hours.${day}`, monday, { shouldDirty: true, shouldValidate: true });
   };
   const correct = (schedule: WorkSchedule) => {
-    form.reset(valuesOf(schedule), { keepDirtyValues: false, keepFieldsRef: true });
+    form.reset(valuesOf(schedule), { keepFieldsRef: true });
     setCorrecting(schedule.starts_on);
     form.setFocus("hours.0");
   };
@@ -237,8 +233,9 @@ export function WorkScheduleDialog({
   const save = useSetWorkSchedule(employeeId);
   const remove = useRemoveWorkSchedule(employeeId);
   const body = useRef<HTMLDivElement>(null);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problem, setProblem] = useState<(Problem & { startsOn: string }) | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [refreshes, setRefreshes] = useState(0);
   const [removing, setRemoving] = useState<WorkSchedule | null>(null);
   const schedules = list.data;
   const pending = save.isPending || remove.isPending;
@@ -255,17 +252,26 @@ export function WorkScheduleDialog({
     setProblem(null);
     setRemoving(schedule);
   };
-  const refuse = (error: unknown) => {
+  const refuse = (error: unknown, startsOn: string) => {
     if (isApiError(error) && isHandledByTheShell(error)) return;
-    setProblem(problemOf(error));
+    setProblem({ ...problemOf(error), startsOn });
+  };
+  const refresh = async (startsOn: string) => {
+    const read = await list.refetch({ throwOnError: true }).catch(sayReadError);
+    if (!read?.data) return;
+    const saved = read.data.find((schedule) => schedule.starts_on === startsOn);
+    setDraft(saved ? { values: valuesOf(saved), correcting: startsOn } : null);
+    setRefreshes((count) => count + 1);
+    goTo(null);
   };
 
   const saveSchedule = async ({ starts_on, hours }: WorkScheduleValues) => {
     setProblem(null);
     try {
-      await save.mutateAsync({ startsOn: starts_on, minutes: hours });
+      const read = schedules?.find((schedule) => schedule.starts_on === starts_on);
+      await save.mutateAsync({ startsOn: starts_on, minutes: hours, updatedAt: read?.updated_at ?? null });
     } catch (error) {
-      refuse(error);
+      refuse(error, starts_on);
       return;
     }
     notify.success("Horário salvo.");
@@ -275,15 +281,11 @@ export function WorkScheduleDialog({
   const removeSchedule = async (schedule: WorkSchedule) => {
     setProblem(null);
     try {
-      await remove.mutateAsync(schedule.starts_on);
-      notify.success("Horário removido.");
+      if (await remove.mutateAsync(schedule)) notify.success("Horário removido.");
+      else notify.info("Esse horário já tinha sido removido.");
     } catch (error) {
-      if (!isNotFound(error)) {
-        refuse(error);
-        return;
-      }
-      await list.refetch();
-      notify.info("Esse horário já tinha sido removido.");
+      refuse(error, schedule.starts_on);
+      return;
     }
     if (draft?.values.starts_on === schedule.starts_on) setDraft(null);
     goTo(null);
@@ -341,9 +343,10 @@ export function WorkScheduleDialog({
       }
     >
       <div ref={body} className="flex flex-col gap-4 empty:hidden">
-        {problem ? <ProblemAlert problem={problem} /> : null}
+        {problem ? <ProblemAlert problem={problem} onRefresh={() => void refresh(problem.startsOn)} /> : null}
         {removing ? null : schedules ? (
           <ScheduleForm
+            key={refreshes}
             schedules={schedules}
             draft={draft}
             pending={save.isPending}

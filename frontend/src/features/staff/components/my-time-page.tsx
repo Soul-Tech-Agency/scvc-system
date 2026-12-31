@@ -22,12 +22,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDuration, formatTime } from "@/lib/formatters";
-import { currentMonthInBrasilia, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
+import { addMonths, currentMonthInBrasilia, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
 
 import { useOwnEmployee } from "../api/employees";
-import { useOwnDayPunches, useOwnTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
+import { useOwnDayPunches, useOwnTimeSheet, type Absence, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { disregardOf, employeeLines } from "../lib/adjustments";
-import { SITUATION_LABELS, spokenDifference, spokenTotals } from "../lib/expected-hours";
+import { SITUATION_LABELS, absenceText, comingAbsences, spokenDifference, spokenTotals } from "../lib/expected-hours";
 import { HOME_PATH } from "../lib/labels";
 import {
   dayLabel,
@@ -204,12 +204,30 @@ function MonthSummary({ sheet }: { sheet: TimeSheet }) {
   );
 }
 
+function ComingAbsences({ absences, unread, onRetry }: { absences: readonly Absence[]; unread: boolean; onRetry: () => void }) {
+  if (absences.length === 0 && !unread) return null;
+  return (
+    <section aria-labelledby="coming" className="surface mt-4 flex flex-col gap-1 p-4">
+      <h2 id="coming" className="font-medium">
+        Daqui para a frente
+      </h2>
+      {absences.map((absence) => (
+        <p key={absence.id}>{absenceText(absence)}</p>
+      ))}
+      {unread ? <ErrorAlert message="Não foi possível ver as ausências do mês que vem." onRetry={onRetry} /> : null}
+    </section>
+  );
+}
+
 function MyTime() {
   const employee = useOwnEmployee();
   const [param, setParam] = useQueryState("mes", parseAsString);
   const [current] = useState(() => currentMonthInBrasilia());
   const month = isYearMonth(param) && param <= current ? param : current;
   const sheet = useOwnTimeSheet(month, { enabled: employee.data !== undefined });
+  const ahead = useOwnTimeSheet(addMonths(current, 1), {
+    enabled: month === current && employee.data?.kind === "registered",
+  });
   const [selected, setSelected] = useState<SheetDay | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
 
@@ -276,6 +294,13 @@ function MyTime() {
         <div className={sheet.isFetching ? "opacity-60" : undefined} aria-busy={sheet.isFetching || undefined}>
           <MonthSummary sheet={data} />
           <MonthTotals sheet={data} className="mt-4" />
+          {month === current ? (
+            <ComingAbsences
+              absences={comingAbsences([data, ahead.data?.data], todayIn(serverTime))}
+              unread={ahead.isLoadingError}
+              onRetry={() => void ahead.refetch()}
+            />
+          ) : null}
           {data.closing && data.closing.reopened_at === null ? (
             <p className="mt-2 flex flex-wrap items-center gap-2">
               <ClosedMonthBadge />
