@@ -245,6 +245,9 @@ impl CompanyDataRepository for FakeFinance {
             .brokerages
             .retain(|item| item.company_id() != company_id);
         state
+            .broker_debit_events
+            .retain(|item| item.company_id != company_id);
+        state
             .broker_debit_proposals
             .retain(|item| item.company_id() != company_id);
         state

@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::enterprise::entities::broker_debit::BrokerDebit;
 use crate::enterprise::entities::commission::{Commission, CommissionLoad, CommissionMark};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -82,6 +83,19 @@ pub trait CommissionRepository: Send + Sync {
         company_id: Uuid,
         brokerage_id: Uuid,
     ) -> Result<Option<DateTime<Utc>>, RepositoryError>;
+
+    /// The debits proposed to the broker of the brokerage, the ones worth nothing any more included.
+    async fn broker_debits(
+        &self,
+        company_id: Uuid,
+        brokerage_id: Uuid,
+    ) -> Result<Vec<BrokerDebit>, RepositoryError>;
+
+    async fn brokerage_of_debit(
+        &self,
+        company_id: Uuid,
+        proposal_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError>;
 
     /// The marks of the live payments on these brokerages' commissions.
     async fn paid_marks(

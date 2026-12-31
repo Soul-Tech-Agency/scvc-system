@@ -26,6 +26,7 @@ use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commission_rate::CommissionRate::{
     self, Fixed, PerSack, Percentage,
@@ -477,6 +478,43 @@ async fn it_comes_back_the_same_whatever_was_corrected_and_however_many_times() 
             }
         }
     }
+}
+
+/// What he was paid for the load pays it again: nobody asks it back any more.
+#[tokio::test]
+async fn the_debit_of_a_load_leaves_when_it_is_launched_again() {
+    let scene = Scene::new(None, ContractKind::Sale, PerSack(10), 6_000).await;
+    scene.replace(PerSack(15), 6_000, Some(4_000)).await;
+    let load = scene.loads[0];
+    scene.undo(load).await;
+    let proposed: Vec<i64> = scene
+        .kit
+        .store
+        .state()
+        .broker_debit_proposals
+        .iter()
+        .map(|proposal| proposal.amount())
+        .collect();
+    assert_eq!(proposed, [5_000]);
+
+    scene.launch(load.ticket, DAYS[0], 500).await;
+
+    let changes: Vec<_> = scene
+        .kit
+        .store
+        .state()
+        .broker_debit_events
+        .iter()
+        .map(|event| (event.kind, event.cause, event.amount))
+        .collect();
+    assert_eq!(
+        changes,
+        [(
+            BrokerDebitEventKind::Canceled,
+            Some(BrokerDebitCause::LoadBack),
+            0
+        )]
+    );
 }
 
 #[tokio::test]

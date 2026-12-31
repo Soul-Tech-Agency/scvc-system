@@ -49,6 +49,7 @@ use crate::application::usecases::employee_payment::salary_settled::{
 use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
@@ -2887,6 +2888,29 @@ async fn insert_broker_debit_proposal(
     Ok(())
 }
 
+async fn insert_broker_debit_event(
+    conn: &mut PgConnection,
+    event: &BrokerDebitEvent,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.broker_debit_events
+           (id, company_id, proposal_id, seq, kind, cause, amount, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(event.id)
+    .bind(event.company_id)
+    .bind(event.proposal_id)
+    .bind(event.seq)
+    .bind(event.kind.as_str())
+    .bind(event.cause.map(|cause| cause.as_str()))
+    .bind(event.amount)
+    .bind(event.created_at)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
 async fn write_brokerages(
     conn: &mut PgConnection,
     changes: &Changes,
@@ -3293,6 +3317,9 @@ impl PgUnitOfWork {
         titles.sort_by_key(|change| (matches!(change, Stored::New(_)), change.entity().id()));
         for change in titles {
             write_title(&mut tx, change, changes.actions.first()).await?;
+        }
+        for event in &changes.broker_debit_events {
+            insert_broker_debit_event(&mut tx, event).await?;
         }
         shortfall_charges::write(&mut tx, &changes.service).await?;
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;

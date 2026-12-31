@@ -12,6 +12,7 @@ use crate::application::repositories::traits::shareholder_repository::Shareholde
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
@@ -453,6 +454,8 @@ pub struct Changes {
     pub commission_reversals: Vec<CommissionReversal>,
     /// Inserted after the reversals they name.
     pub broker_debit_proposals: Vec<BrokerDebitProposal>,
+    /// Inserted after the bills.
+    pub broker_debit_events: Vec<BrokerDebitEvent>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<Stored<HarvestClosing>>,

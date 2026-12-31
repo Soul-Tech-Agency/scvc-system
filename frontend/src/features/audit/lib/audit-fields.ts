@@ -202,6 +202,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   bought_on: "Data da compra",
   bought_unpriced: "Comprado sem preço",
   branch: "Agência",
+  broker_debit_changes: "Mudanças nos débitos do corretor",
   broker_debit_proposals: "Débitos propostos ao corretor",
   broker_id: "Corretor",
   brokerage: "Corretagem",
@@ -1195,6 +1196,11 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     skipped: "Deixado de fora",
   },
   "issue.status": ISSUE_WORDS,
+  "broker_debit_changes.kind": { reduced: "Reduzido", canceled: "Cancelado", to_check: "A conferir" },
+  "broker_debit_changes.cause": {
+    payment_undone: "Pagamento ao corretor estornado",
+    load_back: "A entrega voltou",
+  },
   result: ISSUE_WORDS,
   stock_status: {
     skipped: "Fora do estoque",

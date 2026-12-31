@@ -9,6 +9,7 @@ use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
+use crate::enterprise::entities::broker_debit::BrokerDebit;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{
     Commission, CommissionLoad, CommissionMark, paid_shares, settled_of_live,
@@ -343,6 +344,54 @@ impl CommissionRepository for FakeFinance {
             .map(CommissionReversal::created_at)
             .max();
         Ok(proposed.max(reversed))
+    }
+
+    async fn broker_debits(
+        &self,
+        company_id: Uuid,
+        brokerage_id: Uuid,
+    ) -> Result<Vec<BrokerDebit>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .broker_debit_proposals
+            .iter()
+            .filter(|proposal| {
+                proposal.company_id() == company_id && proposal.brokerage_id() == brokerage_id
+            })
+            .map(|proposal| {
+                let mut debit = BrokerDebit {
+                    proposal_id: proposal.id(),
+                    company_id,
+                    commission_id: proposal.commission_id(),
+                    created_at: proposal.created_at(),
+                    amount: proposal.amount(),
+                    seq: 0,
+                    declined: false,
+                    to_check: false,
+                };
+                for event in state
+                    .broker_debit_events
+                    .iter()
+                    .filter(|event| event.proposal_id == proposal.id())
+                {
+                    debit.follow(event);
+                }
+                debit
+            })
+            .collect())
+    }
+
+    async fn brokerage_of_debit(
+        &self,
+        company_id: Uuid,
+        proposal_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(self
+            .state()
+            .broker_debit_proposals
+            .iter()
+            .find(|proposal| proposal.company_id() == company_id && proposal.id() == proposal_id)
+            .map(BrokerDebitProposal::brokerage_id))
     }
 
     async fn paid_marks(
