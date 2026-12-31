@@ -25,6 +25,7 @@ pub struct UpdatePartnerDocumentResponse {
 pub struct UpdatePartnerDocumentUseCase {
     documents: Documents,
     fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+    several_open: bool,
 }
 
 impl UpdatePartnerDocumentUseCase {
@@ -32,6 +33,7 @@ impl UpdatePartnerDocumentUseCase {
         partner_repository: Arc<dyn PartnerRepository>,
         document_repository: Arc<dyn PartnerDocumentRepository>,
         fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+        several_open: bool,
     ) -> Self {
         Self {
             documents: Documents {
@@ -39,6 +41,7 @@ impl UpdatePartnerDocumentUseCase {
                 document_repository,
             },
             fiscal_notes,
+            several_open,
         }
     }
 
@@ -72,7 +75,9 @@ impl UpdatePartnerDocumentUseCase {
             self.documents
                 .check_holder(actor, &loaded.partner, updated.document())
                 .await?;
-            kept = loaded.set.has_several().then(|| stored.kept_as_removed());
+            if self.several_open || loaded.set.has_several() {
+                kept = stored.kept_as_removed();
+            }
         }
 
         self.documents
@@ -116,6 +121,7 @@ mod tests {
             setup.partners.clone(),
             setup.documents.clone(),
             no_notes(),
+            false,
         )
     }
 

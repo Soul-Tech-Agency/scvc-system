@@ -162,16 +162,19 @@ impl PartnerDocument {
         self.fields = fields;
     }
 
-    /// The document as it is, to stay among the removed ones when its number is corrected. The
-    /// creation date stays the same, which tells the document that goes on in its place.
-    pub(crate) fn kept_as_removed(&self) -> Self {
+    /// What stays among the removed ones when a CNPJ is corrected: the document as it is, with the
+    /// same creation date, which tells the one that goes on in its place. `None` for a CPF.
+    pub(crate) fn kept_as_removed(&self) -> Option<Self> {
+        if self.kind() == DocumentKind::Cpf {
+            return None;
+        }
         let mut kept = Self {
             id: Uuid::now_v7(),
             version: 0,
             ..self.clone()
         };
         kept.remove();
-        kept
+        Some(kept)
     }
 
     #[cfg(test)]

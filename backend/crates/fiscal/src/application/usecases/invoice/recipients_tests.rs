@@ -477,19 +477,14 @@ async fn a_note_sent_again_goes_to_the_corrected_number_of_its_branch() {
     );
 }
 
-#[tokio::test]
-async fn a_note_of_a_removed_branch_is_not_sent_again_while_the_buyer_has_several() {
+/// The note rejected in Filial Sul isn't sent again once the buyer has these documents.
+async fn refuses_to_send_again(documents: impl FnOnce(&Scene) -> Vec<PartnerDocument>) {
     let scene = scene(rejected_then_authorized());
     let world = &scene.world;
     let rejected = issue(world, Some(scene.south.id), None).await.unwrap();
-    world.partners.set_documents(
-        scene.buyer_id,
-        vec![
-            scene.north.clone(),
-            branch(scene.buyer_id, "Matriz", COMPANY_CNPJ, "PR"),
-            removed(&scene.south),
-        ],
-    );
+    world
+        .partners
+        .set_documents(scene.buyer_id, documents(&scene));
     let expected = ("recipient_document_removed", None, REMOVED.to_string());
 
     assert_eq!(refused(preview_retry(world, rejected.id()).await), expected);
@@ -498,6 +493,56 @@ async fn a_note_of_a_removed_branch_is_not_sent_again_while_the_buyer_has_severa
     assert_eq!(world.gateway.signed_documents().len(), 1);
     let stored = world.invoices.stored(rejected.id()).unwrap();
     assert_eq!(stored.status(), Some(IssueStatus::Rejected));
+}
+
+#[tokio::test]
+async fn a_note_of_a_removed_branch_is_not_sent_again_while_the_buyer_has_several() {
+    refuses_to_send_again(|scene| {
+        vec![
+            scene.north.clone(),
+            branch(scene.buyer_id, "Matriz", COMPANY_CNPJ, "PR"),
+            removed(&scene.south),
+        ]
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_note_is_not_sent_again_to_the_branch_that_took_the_number_of_a_corrected_one() {
+    refuses_to_send_again(|scene| {
+        vec![
+            PartnerDocument {
+                document: document(SOUTH),
+                ..scene.north.clone()
+            },
+            PartnerDocument {
+                document: document(COMPANY_CNPJ),
+                ..scene.south.clone()
+            },
+            removed(&scene.south),
+        ]
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_note_to_a_number_corrected_on_two_branches_is_not_sent_again() {
+    refuses_to_send_again(|scene| {
+        let mistyped = PartnerDocument {
+            document: document(SOUTH),
+            ..scene.north.clone()
+        };
+        vec![
+            scene.north.clone(),
+            PartnerDocument {
+                document: document(COMPANY_CNPJ),
+                ..scene.south.clone()
+            },
+            removed(&mistyped),
+            removed(&scene.south),
+        ]
+    })
+    .await;
 }
 
 /// Runs the processing check and answers the recipient of every note signed so far.
@@ -553,6 +598,32 @@ async fn a_note_whose_answer_was_lost_waits_for_the_only_document_and_goes_to_it
     assert_eq!(check(world).await, [COMPANY_CNPJ]);
 
     documents(vec![removed(&wrong), only(NORTH)]);
+    assert_eq!(check(world).await, [COMPANY_CNPJ, NORTH]);
+}
+
+#[tokio::test]
+async fn a_note_whose_answer_was_lost_follows_the_corrected_number_beside_a_new_branch() {
+    let scene = scene(FakeNfeGateway::authorizing().failing_signature());
+    let world = &scene.world;
+    let wrong = PartnerDocument {
+        unit_name: None,
+        document: document(COMPANY_CNPJ),
+        ..scene.north.clone()
+    };
+    let corrected = PartnerDocument {
+        document: document(NORTH),
+        ..wrong.clone()
+    };
+    world
+        .partners
+        .set_documents(scene.buyer_id, vec![wrong.clone()]);
+    assert!(issue(world, None, None).await.is_err());
+
+    world.partners.set_documents(
+        scene.buyer_id,
+        vec![corrected, scene.south.clone(), removed(&wrong)],
+    );
+
     assert_eq!(check(world).await, [COMPANY_CNPJ, NORTH]);
 }
 

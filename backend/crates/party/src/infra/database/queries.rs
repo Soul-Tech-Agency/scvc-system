@@ -350,7 +350,7 @@ struct FiscalDocumentRow {
 
 /// The partner keeps the address of a removed document, so a document without one of its own
 /// takes the partner's only when he never had another. A removed one whose number was corrected has
-/// the id of the document in use.
+/// the id of the document in use and isn't another: the two have the same creation date.
 pub async fn find_fiscal_documents(
     pool: &PgPool,
     company_id: Uuid,
@@ -375,7 +375,7 @@ pub async fn find_fiscal_documents(
           AND NOT EXISTS (
             SELECT 1 FROM party.partner_documents other
             WHERE other.company_id = d.company_id AND other.partner_id = d.partner_id
-              AND other.id <> d.id)
+              AND other.created_at <> d.created_at)
          LEFT JOIN party.partner_documents in_use
            ON d.removed_at IS NOT NULL AND in_use.company_id = d.company_id
           AND in_use.partner_id = d.partner_id AND in_use.removed_at IS NULL
@@ -471,7 +471,7 @@ pub async fn find_partners_for_print(
            AND NOT EXISTS (
              SELECT 1 FROM party.partner_documents d
              JOIN party.partner_documents other ON other.company_id = d.company_id
-               AND other.partner_id = d.partner_id AND other.id <> d.id
+               AND other.partner_id = d.partner_id AND other.created_at <> d.created_at
              WHERE d.company_id = p.company_id AND d.partner_id = p.id AND d.removed_at IS NULL
                AND NOT EXISTS (
                  SELECT 1 FROM party.partner_document_addresses own
