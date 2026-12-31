@@ -18,7 +18,7 @@ import { salaryKeys } from "../api/keys";
 import { anEmployee } from "../test/factories";
 import { launchNoteText } from "../lib/salary";
 import { jsonOf, renderPage, serveEmployee } from "../test/helpers";
-import { SALARY_CATEGORY, aLaunch, serveSalaryLaunches, serveSalaryPreview } from "../test/salary-helpers";
+import { SALARY_CATEGORY, aLaunch, serveEmployeePayments, serveSalaryLaunches, serveSalaryPreview } from "../test/salary-helpers";
 import { EmployeeCreatePage, EmployeeEditPage } from "./employee-form";
 import { EmployeePage } from "./employee-page";
 
@@ -73,17 +73,12 @@ function serveRegister(bodies: Record<string, unknown>[], partnerBodies: Record<
   );
 }
 
-function servePayment(payment = anEmployeePayment()) {
-  server.use(http.get("/employee-payments/{id}", ({ response }) => response(200).json({ data: payment })));
-}
-
 beforeEach(() => {
   resetNavigation();
   sessionStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
   serveCategories();
-  servePayment();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -642,6 +637,7 @@ describe("EmployeePage, Salário lançado", () => {
       aLaunch({ id: "open", due_month: "2026-11", reference_month: "2026-10", amount: 300000, open_amount: 300000 }),
       aLaunch({ id: "paid", due_month: "2026-09", reference_month: "2026-08", title_status: "settled", open_amount: 0 }),
     ]);
+    serveEmployeePayments([anEmployeePayment({ id: "payment-1" })]);
     const { queryClient } = renderPage(<EmployeePage id={anEmployee().id} />);
 
     const table = await screen.findByRole("table", { name: /^Salário lançado/ });
@@ -664,7 +660,7 @@ describe("EmployeePage, Salário lançado", () => {
   ])("says what was to be paid of a month paid in part after %s, so the amounts add up", async (_what, salary_lines, toPay) => {
     serveEmployee(anEmployee({ salary: 300000 }));
     serveSalaryLaunches([aLaunch({ amount: 300000, title_status: "partial", open_amount: 150000 })]);
-    servePayment(anEmployeePayment({ amount: 250_000, gross_amount: 300_000, salary_lines }));
+    serveEmployeePayments([anEmployeePayment({ id: "payment-1", amount: 250_000, gross_amount: 300_000, salary_lines })]);
     renderPage(<EmployeePage id={anEmployee().id} />);
 
     const table = await screen.findByRole("table", { name: /^Salário lançado/ });
@@ -672,6 +668,102 @@ describe("EmployeePage, Salário lançado", () => {
     expect(line).toHaveTextContent(toPay);
     expect(line.closest("td")).toHaveTextContent(/^R\$ 3\.000,00A pagar: .*Falta R\$ 1\.500,00$/);
     expect(within(screen.getByRole("list", { name: /^Salário lançado/ })).getByText(/^A pagar:/)).toHaveTextContent(toPay);
+  });
+
+  it("says what is left of a vale and what each month it came off pays", async () => {
+    serveEmployee(anEmployee({ salary: 300000 }));
+    serveSalaryLaunches([
+      aLaunch({ id: "october", due_month: "2026-11", reference_month: "2026-10", amount: 300000, open_amount: 1, employee_payment_id: "october" }),
+      aLaunch({ id: "september", amount: 300000, title_status: "settled", open_amount: 0, employee_payment_id: "september" }),
+      aLaunch({ id: "august", due_month: "2026-09", reference_month: "2026-08", amount: 300000, title_status: "settled", open_amount: 0, employee_payment_id: "august" }),
+    ]);
+    const advance_carry = {
+      deductions: [
+        { salary_id: "september", month: "2026-09", amount: 299_999, paid: true },
+        { salary_id: "october", month: "2026-10", amount: 299_999, paid: false },
+      ],
+      waiting_amount: 100_002,
+      stopped_by_month: null,
+    };
+    const advances_from_other_months = [{ advance_id: "vale", month: "2026-09", amount: 299_999 }];
+    const queries = serveEmployeePayments(
+      [
+        { ...anEmployeePayment({ id: "october", reference_month: "2026-10", amount: 1, gross_amount: 300_000 }), advances_from_other_months },
+        { ...anEmployeePayment({ id: "vale", kind: "advance", amount: 700_000 }), advance_carry },
+        anEmployeePayment({ id: "september", amount: 1, gross_amount: 300_000 }),
+        anEmployeePayment({ id: "august", reference_month: "2026-08", amount: 300_000 }),
+      ],
+      100_002,
+    );
+    const { container } = renderPage(<EmployeePage id={anEmployee().id} />);
+
+    expect((await screen.findByText("Falta descontar R$ 1.000,02 de vale")).closest('[role="status"]')).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: /^Salário lançado/ });
+    const cell = (month: string) => within(table).getByRole("cell", { name: month }).closest("tr")?.cells[2];
+    expect(cell("10/2026")).toHaveTextContent(/^R\$ 3\.000,00A pagar: R\$ 0,01, já sem o vale$/);
+    expect(cell("09/2026")).toHaveTextContent(/^R\$ 3\.000,00Pago: R\$ 0,01, já sem o vale$/);
+    expect(cell("08/2026")).toHaveTextContent(/^R\$ 3\.000,00$/);
+    expect(within(screen.getByRole("list", { name: /^Salário lançado/ })).getAllByText(/, já sem o vale$/)).toHaveLength(2);
+    expect(queries.map((query) => Object.fromEntries(query))).toEqual([{ employee_id: anEmployee().partner_id, per_page: "100" }]);
+    expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("says what a month pays also when the vale it takes is older than what the list answers", async () => {
+    serveEmployee(anEmployee({ salary: 300000 }));
+    serveSalaryLaunches([aLaunch({ amount: 300000, open_amount: 219999 })]);
+    const advances_from_other_months = [{ advance_id: "vale", month: "2025-01", amount: 80_001 }];
+    serveEmployeePayments([
+      { ...anEmployeePayment({ id: "payment-1", amount: 219_999, gross_amount: 300_000 }), advances_from_other_months },
+    ]);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+
+    const table = await screen.findByRole("table", { name: /^Salário lançado/ });
+    expect(await within(table).findByText(/^A pagar:/)).toHaveTextContent("A pagar: R$ 2.199,99, já sem o vale");
+  });
+
+  it("says what a paid month paid also after its vale was canceled", async () => {
+    serveEmployee(anEmployee({ salary: 300000 }));
+    serveSalaryLaunches([aLaunch({ amount: 300000, title_status: "settled", open_amount: 0 })]);
+    const advance_carry = {
+      deductions: [{ salary_id: "payment-1", month: "2026-09", amount: 50_000, paid: true }],
+      waiting_amount: 0,
+      stopped_by_month: null,
+    };
+    serveEmployeePayments([
+      anEmployeePayment({ id: "payment-1", amount: 250_000, gross_amount: 300_000 }),
+      { ...anEmployeePayment({ id: "vale", kind: "advance", amount: 50_000, status: "canceled" }), advance_carry },
+    ]);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+
+    const table = await screen.findByRole("table", { name: /^Salário lançado/ });
+    expect(await within(table).findByText(/^Pago:/)).toHaveTextContent("Pago: R$ 2.500,00, já sem o vale");
+  });
+
+  it("keeps today's texts with a vale that doesn't go on to other months", async () => {
+    serveEmployee(anEmployee({ salary: 300000 }));
+    serveSalaryLaunches([aLaunch({ amount: 300000, open_amount: 250000 })]);
+    serveEmployeePayments([
+      { ...anEmployeePayment({ id: "payment-1", amount: 250_000, gross_amount: 300_000 }), advances_from_other_months: [] },
+      { ...anEmployeePayment({ id: "vale", kind: "advance", amount: 50_000, deducted_amount: 50_000 }), advance_carry: null },
+    ]);
+    const { queryClient } = renderPage(<EmployeePage id={anEmployee().id} />);
+
+    const table = await screen.findByRole("table", { name: /^Salário lançado/ });
+    await waitFor(() => expect(queryClient.getQueryData(salaryKeys.payments(anEmployee().partner_id))).toBeDefined());
+    expect(within(table).getByText("R$ 3.000,00").closest("td")).toHaveTextContent(/^R\$ 3\.000,00$/);
+    expect(screen.queryByText(/já sem o vale|Falta descontar/)).not.toBeInTheDocument();
+  });
+
+  it("neither reads nor shows a vale without employee_payment:read", async () => {
+    serveEmployee(anEmployee({ salary: 300000 }));
+    serveSalaryLaunches([aLaunch()]);
+    const queries = serveEmployeePayments([], 80_001);
+    const { queryClient } = renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read") });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "José da Silva" })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queries).toEqual([]);
+    expect(screen.queryByText(/de vale/)).not.toBeInTheDocument();
   });
 
   it("reads what is left again when the page is opened again", async () => {

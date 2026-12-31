@@ -42,6 +42,7 @@ export const allocationKeys = {
 export const reconciliationKeys = {
   all: [...ROOT, "reconciliation"] as const,
   month: (competence: string) => [...reconciliationKeys.all, competence] as const,
+  salaries: (month: string) => [...reconciliationKeys.all, "salaries", month] as const,
 };
 
 export const guideKeys = {

@@ -40,11 +40,20 @@ function aRow(name: string, net: number, launched: number, paid = 0): Reconcilia
   };
 }
 
-function serve(rows: ReconciliationRow[], amount = 300_000) {
+type Taken = { advance_id: string; month: string; amount: number };
+
+const VALE: Taken = { advance_id: "vale", month: "2026-09", amount: 80_001 };
+
+function serve(rows: ReconciliationRow[], amount = 300_000, taken?: Taken[]) {
   const bodies: components["schemas"]["SetSalaryLinesBody"][] = [];
-  const salary = anEmployeePayment({ id: PAYMENT_ID, origin: "scheduled_salary", amount, version: 4 });
+  const payment = anEmployeePayment({ id: PAYMENT_ID, origin: "scheduled_salary", amount, version: 4 });
+  const salary = taken ? { ...payment, advances_from_other_months: taken } : payment;
+  const totals = { amount, waiting_advances: 0 };
   server.use(
     http.get("/payroll/reconciliation", ({ response }) => response(200).json({ data: rows })),
+    http.get("/employee-payments", ({ response }) =>
+      response(200).json({ data: [salary], meta: { page: 1, per_page: 100, total: 1, totals } }),
+    ),
     http.get("/employee-payments/{id}", ({ response }) => response(200).json({ data: salary })),
     http.put("/employee-payments/{id}/salary-lines", async ({ request, response }) => {
       bodies.push(await request.json());
@@ -127,6 +136,88 @@ describe("ReconciliationPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Usar o líquido do contador" }));
 
     expect(await within(dialog).findByText(`Este salário foi registrado à mão: ${way}`)).toBeInTheDocument();
+  });
+
+  it("says the vale of another month behind a difference, and that using the net gives it back", async () => {
+    const bodies = serve([aRow("João", 300_000, 219_999)], 219_999, [VALE]);
+    renderPayrollPage(<ReconciliationPage />);
+    const user = userEvent.setup();
+
+    const reason = await screen.findByText("Já descontado: R$ 800,01 do vale de 09/2026");
+    expect(reason.closest("td")).toHaveTextContent(/^\+R\$ 800,01Já descontado/);
+    expect(reason.closest("tr")).toHaveTextContent("Diferença");
+    await user.click(screen.getByRole("button", { name: "Usar o líquido do contador para João" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveAccessibleDescription(/O funcionário vai receber de volta os R\$\s800,01 do vale\./);
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Usar o líquido do contador" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].lines).toEqual([{ name: NET_LINE_NAME, kind: "add", amount: 80_001, notes: null }]);
+  });
+
+  it.each([
+    ["two months", 300_000, [VALE, { ...VALE, advance_id: "older", month: "2026-08", amount: 20_000 }], "R$ 1.000,01 do vale de 08/2026 e de 09/2026", "R$ 800,01 do vale."],
+    ["two vales of one month", 320_000, [VALE, { ...VALE, advance_id: "other", amount: 20_000 }], "R$ 1.000,01 do vale de 09/2026", "os R$ 1.000,01 do vale."],
+  ])("adds up %s and gives back at most the difference", async (_what, net, taken, reason, back) => {
+    serve([aRow("João", net, 219_999)], 219_999, taken);
+    renderPayrollPage(<ReconciliationPage />);
+
+    expect(await screen.findByText(`Já descontado: ${reason}`)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Usar o líquido do contador para João" }));
+    expect(await screen.findByText(`O funcionário vai receber de volta ${back}`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a difference that no vale of another month explains", 300_000, []],
+    ["a server that doesn't answer them yet", 300_000, undefined],
+    ["a net smaller than what was launched", 200_000, [VALE]],
+  ])("gives no reason for %s", async (_what, net, taken) => {
+    serve([aRow("João", net, 219_999)], 219_999, taken);
+    const { queryClient } = renderPayrollPage(<ReconciliationPage />);
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Usar o líquido do contador para João" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(dialog).not.toHaveTextContent("de volta");
+    expect(screen.queryByText(/^Já descontado/)).not.toBeInTheDocument();
+  });
+
+  it("saves nothing while the window hasn't said that a vale goes back", async () => {
+    const bodies = serve([aRow("João", 300_000, 219_999)], 219_999, [VALE]);
+    server.use(
+      http.get("/employee-payments", ({ response }) => response(500).json(errorBody("internal", "Algo deu errado.")), { once: true }),
+    );
+    renderPayrollPage(<ReconciliationPage />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Usar o líquido do contador para João" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).not.toHaveTextContent("de volta");
+    await user.click(within(dialog).getByRole("button", { name: "Usar o líquido do contador" }));
+    expect(await within(dialog).findByText("O salário mudou enquanto você conferia. Confira os valores de novo.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    expect(await within(dialog).findByText("O funcionário vai receber de volta os R$ 800,01 do vale.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Usar o líquido do contador" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+  });
+
+  it("neither reads nor shows the vale without employee_payment:read", async () => {
+    serve([aRow("João", 300_000, 219_999)], 219_999, [VALE]);
+    const asked = vi.fn();
+    server.use(
+      http.get("/employee-payments", ({ response }) => {
+        asked();
+        return response(403).json(errorBody("forbidden", "Sem permissão."));
+      }),
+    );
+    const { queryClient } = renderPayrollPage(<ReconciliationPage />, { membership: restrictedTo("payroll:read") });
+
+    expect(await screen.findByRole("row", { name: /João/ })).toHaveTextContent("+R$ 800,01");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(asked).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^Já descontado/)).not.toBeInTheDocument();
   });
 
   it("only shows the difference to who can't register employee payments", async () => {
