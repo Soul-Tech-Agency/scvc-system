@@ -72,7 +72,7 @@ Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plai
 | Categoria | "Uma categoria por mês" | the categories of the catalog; required: "Escolha a categoria."; one that is gone has to be chosen again | `ready.options.category_id` |
 | Conta | charts of one account | "Todas as contas" (default) and the accounts | `ready.options.account_id` |
 | Período | charts by month | Últimos 6 meses (default) · Últimos 12 meses | `ready.options.months` |
-| Período | charts of a period | Este mês (default) · Mês passado · Este ano | `ready.options.period` |
+| Período | charts of a period | Este mês (default) · Mês passado · Este ano · Ano passado (the whole year before; offered from the next release on, `LAST_YEAR_ACTIVE`, and now only in a card that already has it) | `ready.options.period` |
 
 - Only the options that the chart takes are sent. A stored choice whose name the member can't see is "nome oculto" and stays as it is; the category of someone who can't see payroll is gone only when the preview says so.
 - **Suggested title:** the chart's name, "{gráfico} · {conta}" with one account, "{categoria} por mês" with a category, "{gráfico} · {produto} · {safra}" in the grain charts. "Tamanho" and "Formato" are not shown for a new chart: it starts at 6 × 4, or 6 × 5 in bars (AC-97).

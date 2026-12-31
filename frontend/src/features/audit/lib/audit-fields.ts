@@ -1728,6 +1728,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     this_month: "Este mês",
     last_month: "Mês passado",
     this_year: "Este ano",
+    last_year: "Ano passado",
   },
   harvest: { current: "Safra atual" },
   owner: { company: "Da companhia", third_parties: "De terceiros" },

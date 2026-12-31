@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { CONTRACT_ID, SALE_ID, TICKET_ID, WITHDRAWAL_ID } from "@/features/finance/test/factories";
-import { anInvoice, anInvoicePreview, errorBody, pageOf } from "@/test/factories";
+import { anInvoice, anInvoicePreview, anIssue, errorBody, pageOf } from "@/test/factories";
 
 import {
   DATASETS,
@@ -457,6 +457,27 @@ for (const dataset of DATASETS) {
       await dialog.getByRole("button", { name: "Emitir nota", exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(sent).toEqual([{ sale_id: id(22), recipient_document_id: id(61), additional_info: null }]);
+    });
+
+    test("issues to another CNPJ after a rejection", { tag: "@visual" }, async ({ page }) => {
+      const documents = [
+        { id: id(61), unit_name: "Filial Norte", document: "11222333000262", missing: [] },
+        { id: id(62), unit_name: "Filial Sul", document: "11222333000343", missing: [] },
+      ];
+      const rejected = anInvoice({ id: id(50), operation_id: id(22), issue: anIssue({ status: "rejected" }) });
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "GET /invoices": () => ({ status: 200, body: pageOf([rejected]) }),
+        "GET /invoices/issue/recipients": () => ({ status: 200, body: { data: { documents } } }),
+      });
+      const opener = page.getByRole("button", { name: "Emitir para outro CNPJ" });
+      await expect(opener).toBeVisible();
+      await expectAccessible(page);
+      await opener.click();
+      const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
+      await expect(dialog.getByRole("radio", { name: "Filial Norte" })).not.toBeChecked();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
     });
 
     test("shows a note issued outside the system and asks before issuing another", { tag: "@visual" }, async ({ page }) => {

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aPartner, anInvoice, errorBody, pageOf } from "@/test/factories";
+import { aPartner, anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -264,8 +264,18 @@ describe("a split sale's page", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not promise a free change to a sale with a note, or when the notes can not be read", async () => {
+  it("still promises a free change to a sale that only has a test note", async () => {
     server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
+    serveSale(() => ({ ...split, status: "priced" }));
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText("A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Esta venda já tem nota fiscal/)).not.toBeInTheDocument();
+  });
+
+  it("does not promise a free change to a sale with a note, or when the notes can not be read", async () => {
+    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice({ issue: anIssue({ environment: "production" }) })]))));
     serveSale(() => ({ ...split, status: "priced" }));
     const first = renderPage(<SalePage id={SALE_ID} />);
     expect(await screen.findByText(/^Esta venda já tem nota fiscal: a divisão só muda como correção/)).toBeInTheDocument();

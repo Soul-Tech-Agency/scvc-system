@@ -698,7 +698,9 @@ describe("IssueInvoiceDialog with a buyer's CNPJs", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(CHOOSE);
 
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "Filial Norte" }));
+    const first = await within(dialog).findByRole("radio", { name: "Filial Norte" });
+    await waitFor(() => expect(first).toHaveFocus());
+    await userEvent.click(first);
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
     await waitFor(() => expect(sent).toHaveLength(2));
@@ -742,6 +744,7 @@ describe("IssueInvoiceDialog with a buyer's CNPJs", () => {
     expect(await within(dialog).findByText(GONE)).toBeInTheDocument();
     await waitFor(() => expect(within(dialog).queryByRole("radio", { name: "Filial Sul" })).not.toBeInTheDocument());
     expect(within(dialog).getByRole("radio", { name: "Filial Norte" })).not.toBeChecked();
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: "Filial Norte" })).toHaveFocus());
     expect(within(dialog).queryByRole("button", { name: "Conferir as notas" })).not.toBeInTheDocument();
   });
 
@@ -764,7 +767,25 @@ describe("IssueInvoiceDialog with a buyer's CNPJs", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
     expect(await within(dialog).findByText(GONE)).toBeInTheDocument();
     await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(1));
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: "Sem nome" })).toHaveFocus());
     expect(within(dialog).queryByRole("button", { name: "Conferir as notas" })).not.toBeInTheDocument();
+  });
+
+  it("says that the buyer has no CNPJ left, with the way to fix it", async () => {
+    environment("production");
+    previewByRecipient();
+    serveRecipients(() => []);
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Não é possível emitir NF-e: o destinatário Empresa B está sem CPF/CNPJ.");
+    expect(alert).not.toHaveTextContent("Não foi possível carregar");
+    expect(within(alert).getByRole("link", { name: "Completar o cadastro de Empresa B" })).toHaveAttribute(
+      "href",
+      "/parceiros/b1",
+    );
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeDisabled();
   });
 
   it("holds the issue while the CNPJs cannot be read, and reads them again", async () => {

@@ -16,6 +16,7 @@ import { fileNameFromDisposition } from "@/lib/files";
 import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 import {
   fetchInvoices,
+  fetchIssueRecipients,
   invoiceKeys,
   issueStatusOf,
   type DownloadedFile,
@@ -57,13 +58,18 @@ export async function retryInvoice(id: string, secondNote: boolean): Promise<Inv
   return dataOf(await api.POST("/invoices/{id}/retry", { params: { path: { id } }, body })).data;
 }
 
-export function useRetryRecipient(invoice: Pick<Invoice, "id" | "recipient_unit_name"> | undefined) {
+export function useRetryRecipient(
+  invoice: Pick<Invoice, "id" | "issue" | "operation_id" | "recipient_unit_name"> | undefined,
+) {
   const canCreate = useCan("invoice:create");
   const toBranch = invoice?.recipient_unit_name && issueStatusOf(invoice) === "rejected";
-  return useQuery({
+  const { data, isError } = useQuery({
     queryKey: [...invoiceKeys.detail(invoice?.id ?? ""), "retry-recipient"],
     queryFn: async ({ signal }) => {
-      const path = { id: invoice?.id ?? "" };
+      if (!invoice?.operation_id) return null;
+      const documents = await fetchIssueRecipients(invoice.operation_id, signal);
+      if (documents.length < 2) return null;
+      const path = { id: invoice.id };
       return dataOf(await api.POST("/invoices/{id}/retry/preview", { params: { path }, signal })).data
         .recipient_document;
     },
@@ -71,6 +77,7 @@ export function useRetryRecipient(invoice: Pick<Invoice, "id" | "recipient_unit_
     staleTime: 0,
     retry: false,
   });
+  return isError ? null : data;
 }
 
 export async function cancelInvoice(id: string, reason: string): Promise<Invoice> {

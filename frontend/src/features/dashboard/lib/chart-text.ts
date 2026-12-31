@@ -102,7 +102,8 @@ export function periodText({ ready }: ChartCard, { period }: BarsChart): string 
   const chosen = ready.options.period;
   if (!period || !chosen) return null;
   const month = period.from.slice(0, 7);
-  return CHART.period[chosen](chosen === "this_year" ? month.slice(0, 4) : spokenMonth(month));
+  const isYear = chosen === "this_year" || chosen === "last_year";
+  return CHART.period[chosen](isYear ? month.slice(0, 4) : spokenMonth(month));
 }
 
 export function barName(name: BarName, { ready }: ChartCard): string {

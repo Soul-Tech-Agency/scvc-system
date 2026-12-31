@@ -131,6 +131,10 @@ function recipientOption({ id, unit_name, document, missing }: IssueRecipient): 
   };
 }
 
+function withoutDocumentText(buyerName: string | null): string {
+  return `Não é possível emitir NF-e: o destinatário${buyerName ? ` ${buyerName}` : ""} está sem CPF/CNPJ.`;
+}
+
 function latestAnswer(invoice: Invoice): string | null {
   const answers = invoice.issue?.answers ?? [];
   const last = answers[answers.length - 1];
@@ -184,6 +188,7 @@ export type IssueInvoiceDialogProps = {
   onOpenChange: (open: boolean) => void;
   sale: IssueInvoiceSale;
   secondNoteConfirmed: boolean;
+  choosesRecipient?: boolean;
   onIssued: (invoice: Invoice) => void;
   onCheckNotes: () => void;
   onSaleOutdated: () => void;
@@ -195,6 +200,7 @@ export function IssueInvoiceDialog({
   onOpenChange,
   sale,
   secondNoteConfirmed,
+  choosesRecipient = false,
   onIssued,
   onCheckNotes,
   onSaleOutdated,
@@ -211,7 +217,8 @@ export function IssueInvoiceDialog({
   const [ufs, setUfs] = useState<Readonly<Record<string, string>>>({});
   const [showUfErrors, setShowUfErrors] = useState(false);
   const [secondNote, setSecondNote] = useState(secondNoteConfirmed);
-  const [asksRecipient, setAsksRecipient] = useState(false);
+  const [asksRecipient, setAsksRecipient] = useState(choosesRecipient);
+  const [focusesRecipient, setFocusesRecipient] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const form = useForm<IssueInvoiceValues>({
@@ -249,13 +256,14 @@ export function IssueInvoiceDialog({
     queryFn: ({ signal }) => fetchIssueRecipients(sale.id, signal),
     staleTime: 0,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     enabled: open && asksRecipient,
   });
   const documents = recipients.data ?? [];
 
   const chooseAgain = (message: string) => {
     form.setValue("recipient", "");
-    form.setError("recipient", { type: "gone", message }, { shouldFocus: true });
+    form.setError("recipient", { type: "gone", message });
     void queryClient.invalidateQueries({ queryKey: issueRecipientsKey(sale.id) });
   };
 
@@ -277,17 +285,25 @@ export function IssueInvoiceDialog({
       setUfs({});
       setShowUfErrors(false);
       setSecondNote(secondNoteConfirmed);
-      setAsksRecipient(false);
+      setAsksRecipient(choosesRecipient);
+      setFocusesRecipient(false);
       form.reset(EMPTY_VALUES);
     }
   }
   if (open && !asksRecipient && previewCode === RECIPIENT_REQUIRED_CODE) setAsksRecipient(true);
+  if (open && goneRecipient && !focusesRecipient) setFocusesRecipient(true);
 
   const sending = issue.isPending;
+  const recipientReady = focusesRecipient && !sending && !recipients.isFetching && documents.length > 0;
+  useEffect(() => {
+    if (recipientReady) form.setFocus("recipient");
+  }, [recipientReady, form]);
+
   const platesLoading = sale.fromTicket && preview.isFetching;
   const platesReady = !sale.fromTicket || (preview.isSuccess && !preview.isFetching);
   const rows = sale.fromTicket && platesReady ? vehicleRows(preview.data?.vehicles ?? [], ufs) : [];
   const missingUfs = rows.filter((row) => row.chosen === "").length;
+  const noRecipient = recipients.isSuccess && documents.length === 0 ? withoutDocumentText(sale.buyerName) : null;
   const needsChoice = asksRecipient && recipient === "";
   const canSubmit = needsChoice ? documents.length > 0 : platesReady;
 
@@ -382,6 +398,7 @@ export function IssueInvoiceDialog({
       document.getElementById(vehicleFieldId(fieldId, first))?.focus();
       return;
     }
+    setFocusesRecipient(false);
     try {
       const invoice = await issue.mutateAsync({
         sale_id: sale.id,
@@ -433,6 +450,7 @@ export function IssueInvoiceDialog({
       }
       if (error.status === 404 && error.field === RECIPIENT_FIELD) {
         chooseAgain(error.message);
+        setFocusesRecipient(true);
         return;
       }
       if (error.status === 404) {
@@ -463,7 +481,10 @@ export function IssueInvoiceDialog({
       }
       if (error.status === 422) {
         setRefusal(refusalFor(error.code, error.message));
-        if (error.code === RECIPIENT_REQUIRED_CODE) setAsksRecipient(true);
+        if (error.code === RECIPIENT_REQUIRED_CODE) {
+          setAsksRecipient(true);
+          setFocusesRecipient(true);
+        }
         if (error.code === "vehicle_uf_missing") {
           setShowUfErrors(true);
           void preview.refetch();
@@ -537,6 +558,7 @@ export function IssueInvoiceDialog({
                   options={documents.map(recipientOption)}
                   onValueChange={() => {
                     form.clearErrors("recipient");
+                    setFocusesRecipient(false);
                     setRefusal(null);
                   }}
                   className={documents.length > RECIPIENTS_BEFORE_SCROLL ? "max-h-96 overflow-y-auto p-1" : undefined}
@@ -550,7 +572,8 @@ export function IssueInvoiceDialog({
                 <Alert variant="destructive" role="alert">
                   <CircleAlert aria-hidden="true" />
                   <AlertDescription className="flex flex-col items-start gap-2">
-                    <p>{ISSUE_TEXTS.recipientsError}</p>
+                    <p>{noRecipient ?? ISSUE_TEXTS.recipientsError}</p>
+                    {noRecipient ? refusalFix("recipient_incomplete", noRecipient) : null}
                     <Button
                       type="button"
                       variant="outline"

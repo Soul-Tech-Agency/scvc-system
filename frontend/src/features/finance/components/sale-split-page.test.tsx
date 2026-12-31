@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
-import { anInvoice, errorBody, pageOf } from "@/test/factories";
+import { anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -598,7 +598,7 @@ describe("SaleSplitPage", () => {
   });
 
   it("requires the reason when the notes already say so, and shows why the note blocks the change", async () => {
-    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
+    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice({ issue: anIssue({ environment: "production" }) })]))));
     const value =
       "A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor.";
     const terms =
@@ -636,7 +636,7 @@ describe("SaleSplitPage", () => {
   });
 
   it("stops asking for the reason when the note is no longer valid", async () => {
-    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
+    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice({ issue: anIssue({ environment: "production" }) })]))));
     const message = "O motivo só acompanha uma correção.";
     const bodies = serveSplit(() => aTicketToSplit(), [refusal("invalid", message, { field: "correction" })]);
     renderPage(<SaleSplitPage id={SALE_ID} />);

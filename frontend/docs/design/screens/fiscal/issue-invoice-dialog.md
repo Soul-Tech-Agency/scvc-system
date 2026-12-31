@@ -52,7 +52,7 @@ When a note that was Processando settles, or the dialog's answer is Autorizada, 
 | Not Precificada | the text "A nota só é emitida para uma venda precificada." and the button "Emitir nota fiscal" disabled, with that reason as visible text |
 | Precificada, no note | "Esta venda ainda não tem nota fiscal." and the button "Emitir nota fiscal" (`default` when the sale has no other primary action; `outline` otherwise) |
 | A note Processando or Autorizada | the table; the button is not shown (the module refuses a second one: `sale_already_invoiced`) |
-| A note Rejeitada | the table and an `Alert` (warning): "A nota {n} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota." with the button "Abrir a nota". The button "Emitir nota fiscal" is not shown: a new note would take a new number and leave the rejected one as a hole in the numbering (Q50) |
+| A note Rejeitada | the table and an `Alert` (warning): "A nota {n} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota." with the button "Abrir a nota". The button "Emitir nota fiscal" is not shown: a new note would take a new number and leave the rejected one as a hole in the numbering (Q50). When the buyer has several CNPJs and the sale is Precificada, who has `invoice:create` also gets "Emitir para outro CNPJ" (#139, below). With another note Processando or Autorizada the `Alert` goes away: the module refuses to send the rejected one again |
 | Only Denegada or Cancelada notes | the table and the button "Emitir nota fiscal" ("Emitir nova nota" is not used: it is the same action) |
 | A note issued outside the system (imported, or attached, and linked to the sale), and none of the three rows above | the table and the button "Emitir nota fiscal", always `outline`, which asks first |
 
@@ -172,17 +172,20 @@ Texts, all approved by the user on 2026-12-16: F-1 "Placas do caminhão"; F-2 "C
 |     11.222.333/0001-81                                       |
 ```
 
-- `RadioField` over `GET /invoices/issue/recipients?sale_id=` (`invoice:create`; no `partner:read` needed: names, CNPJs and the missing address, nothing else of the customer). Nothing is marked, also when a reread leaves only one. More than 6 scroll inside the field. A polite status says "Escolha o CNPJ do comprador para esta nota." when the list shows up.
+- `RadioField` over `GET /invoices/issue/recipients?sale_id=` (`invoice:create`; no `partner:read` needed: names, CNPJs and the missing address, nothing else of the customer). Nothing is marked, also when a reread leaves only one, and then the focus goes to the first option. More than 6 scroll inside the field. A polite status says "Escolha o CNPJ do comprador para esta nota." when the list shows up.
 - The choice goes as `recipient_document_id` in the preview and in the issue. Changing it runs the preview again; the text and the UFs chosen stay.
 
 | Case | What the user sees |
 |---|---|
 | "Emitir nota" with none chosen | nothing is sent; "Escolha o CNPJ do comprador para esta nota." under the field, focus on the first option |
-| refused at the issue, on a sale without a preview | the same sentence, the API's, in the `Alert` at the top, and the field; the `Alert` goes away with the choice |
+| refused at the issue, on a sale without a preview | the same sentence, the API's, in the `Alert` at the top, and the field, with the focus on its first option; the `Alert` goes away with the choice |
 | branch without an address chosen | the refusal `recipient_incomplete` of the table below, naming the branch; another branch can be chosen |
-| the CNPJ left the registration (404 `not_found`, `field: recipient_document_id`) | the API's "Este CNPJ não está mais no cadastro. Escolha outro." under the field; the choice is cleared and the list read again. Any other 404 keeps "Conferir as notas" |
+| the CNPJ left the registration (404 `not_found`, `field: recipient_document_id`) | the API's "Este CNPJ não está mais no cadastro. Escolha outro." under the field; the choice is cleared, the list read again, and the focus goes to its first option. Any other 404 keeps "Conferir as notas" |
 | loading the list | a `Skeleton`; "Emitir nota" disabled |
 | list not read | `Alert`: "Não foi possível carregar os CNPJs do comprador." with "Tentar de novo"; "Emitir nota" disabled |
+| the buyer has no CNPJ left | `Alert`: "Não é possível emitir NF-e: o destinatário {nome} está sem CPF/CNPJ." with the fix of `recipient_incomplete` and "Tentar de novo"; "Emitir nota" disabled |
+
+**"Emitir para outro CNPJ" (AC-9).** The resend goes to the same branch, so changing it takes a new note, with a new number; the rejected number is voided later in "Inutilizar números". The button is in the rejected note's `Alert`, beside "Abrir a nota", only when `GET /invoices/issue/recipients` (read only for a sale with a rejected note) answers more than one CNPJ. It opens this dialog with the field already there, after the question about a note issued outside the system, when there is one. Closing it returns the focus to the button, or to the block's heading when the button is gone.
 
 A carrier refused for having several CNPJs (`carrier_incomplete`, "… tem mais de um CNPJ, e a nota leva um só.") gets only the message: completing his registration doesn't fix it. The resend asks nothing (`invoice.md`).
 
@@ -194,6 +197,7 @@ A carrier refused for having several CNPJs (`carrier_incomplete`, "… tem mais 
 | Emitir nota fiscal | opens the dialog, after the question when the sale has a note issued outside the system | none |
 | Emitir nota (submit; Enter in the text is a new line, the button submits) | the module builds the note, takes the next number, signs it, and sends it to SEFAZ in the same request, so it can take several seconds: the button shows "Enviando para a SEFAZ…" with `Spinner`, and the dialog cannot be closed (no `X`, no Esc, the buttons disabled) while it runs. On the answer: see below | `POST /invoices/issue` `{ sale_id, additional_info }` (`fiscal_invoice_issue`; `POST /invoices` is the attach of a received note). The answer is 201 with the note whatever SEFAZ said: its `issue.status` is `authorized`, `rejected`, `denied`, or `processing` |
 | Abrir a nota | goes to the rejected note | none |
+| Emitir para outro CNPJ | opens the dialog to choose another CNPJ of the buyer | `GET /invoices/issue/recipients?sale_id=` |
 | Anexar nota | goes to the attach form with the link set | none |
 
 **By the answer:**
@@ -272,4 +276,4 @@ Derived from the module: the sale must exist and be Priced; no issued note Proce
 - The route and body of the issue (`POST /invoices/issue` with `sale_id`, `additional_info`) and the filters `operation` and `operation_id` are the API's as built. A freight has no detail page of its own: its block is in the freight form (edit mode).
 - "The sale is not Precificada" is the code `sale_not_priced` (with the state in its message); the block already keeps the button disabled then, so the refusal only shows for a page that was out of date.
 - Plates (#104, delta above): Q3, whether a ticket has one plate or several, stays open (the design is written for several). Q-10 and Q-11 are closed: one UF per plate, and a sale without a ticket carries no plates. Decision 20: a sale without freight carries no plates until the accountant answers. The vehicle registry "later" is not designed. `suggested_uf` in the preview and the code `vehicle_uf_missing` are the backend's defaults, to be confirmed.
-- The block steers away from a second note while one is Rejeitada, though the API only refuses a second one while another is Processando or Autorizada (Q50).
+- The block steers away from a second note while one is Rejeitada, though the API only refuses a second one while another is Processando or Autorizada (Q50). The exception is a buyer with several CNPJs (#139).

@@ -45,7 +45,7 @@ function serveCreate(failures: Failure[] = []) {
   return bodies;
 }
 
-function serveCompany(permissions: readonly string[]) {
+function serveCompany(permissions: readonly string[], effective = permissions) {
   let reads = 0;
   server.use(
     http.get("/company", ({ response }) => {
@@ -55,7 +55,7 @@ function serveCompany(permissions: readonly string[]) {
           membership: {
             member_id: "01960000-0000-7000-8000-0000000000a2",
             role: "restricted",
-            permissions: [...permissions], effective_permissions: [...permissions],
+            permissions: [...permissions], effective_permissions: [...effective],
           },
         }),
       });
@@ -172,6 +172,18 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeDisabled();
     expect(screen.getAllByText(NOT_HELD).length).toBeGreaterThan(0);
     expect(screen.queryByText(SENDS_TICKETS)).not.toBeInTheDocument();
+  });
+
+  it("offers what the member can do now, not what is stored", async () => {
+    renderCreate({
+      membership: {
+        ...restrictedTo("integration_key:create", "ticket:update"),
+        effective_permissions: ["integration_key:create", "ticket:read"],
+      },
+    });
+
+    expect(await screen.findByRole("checkbox", { name: "Ver Tickets" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Editar Tickets" })).toBeDisabled();
   });
 
   it("blocks Criar in Tickets for who can't approve manual tickets, in the server's words", async () => {
@@ -378,6 +390,23 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
       { name: "Automação da balança", permissions: ["ticket:read", "ticket:create"] },
       { name: "Automação da balança", permissions: ["ticket:read"] },
     ]);
+  });
+
+  it("unticks after a 403 what is stored but no longer in force", async () => {
+    serveCompany(["integration_key:create", "ticket:read", "ticket:update"], ["integration_key:create", "ticket:read"]);
+    serveCreate([{ status: 403, code: "forbidden", message: "Você não tem permissão para esta ação." }]);
+    renderCreate({ membership: restrictedTo("integration_key:create", "ticket:read", "ticket:update") });
+
+    await userEvent.type(await screen.findByRole("textbox", { name: "Nome da chave" }), "Automação da balança");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Ver Tickets" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Editar Tickets" }));
+    await userEvent.click(submit());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Algumas permissões foram desmarcadas porque você não as tem mais.",
+    );
+    expect(screen.getByRole("checkbox", { name: "Editar Tickets" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeChecked();
   });
 
   it("unticks Criar in Tickets, saying so, when the member can no longer approve manual tickets", async () => {

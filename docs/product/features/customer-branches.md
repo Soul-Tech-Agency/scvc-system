@@ -110,7 +110,7 @@ Slices 1 to 9 have no migration and change no record. If an older version comes 
 | 1 | A contract takes only branches of the same company (AC-1, AC-2) | `finance`, frontend | no | nothing |
 | 2 | Any CNPJ finds the customer, and several aren't "incompleto" (AC-4): built, 2026-12-31 | `party`, `app` | no | nothing |
 | 3 | The note to the chosen branch, in the API (AC-6 to AC-10): built, 2026-12-31 | `fiscal`, `app`, `mcp` | no | 2 |
-| 4 | The choice in "Emitir nota fiscal" (AC-6 to AC-9): built, 2026-12-31; with one CNPJ the dialog shows nothing new | frontend | no | 3 |
+| 4 | The choice in "Emitir nota fiscal" (AC-6 to AC-9): built, 2026-12-31; with one CNPJ the dialog shows nothing new; after a rejection, "Emitir para outro CNPJ" on the sale | frontend | no | 3 |
 | 5 | "Documentos fiscais", and the switch opens (AC-3, AC-4; AC-13 to AC-15, which are tests): server built, off, 2026-12-31 | `party`, frontend | no | 2 to 4 |
 | 6 | "Adicionar como filial" in "Novo parceiro" and in the import (AC-5) | frontend | no | 5 |
 | 7 | The branch on the bill and on the sale (AC-11) | frontend | no | 5 |

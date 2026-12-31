@@ -72,6 +72,7 @@ pub enum DashboardChartPeriodData {
     ThisMonth,
     LastMonth,
     ThisYear,
+    LastYear,
 }
 
 /// Only what the chart takes. The catalog says which are required; without `account_id` the chart is

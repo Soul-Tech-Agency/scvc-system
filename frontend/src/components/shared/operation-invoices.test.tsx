@@ -40,6 +40,21 @@ function listInvoices(pages: Invoice[][], seen: URLSearchParams[] = []) {
   return seen;
 }
 
+function listRecipients(count: number) {
+  const documents = [
+    { id: "n", unit_name: "Filial Norte", document: "11222333000262", missing: [] },
+    { id: "m", unit_name: null, document: "11222333000181", missing: [] },
+  ].slice(0, count);
+  const asked: string[] = [];
+  server.use(
+    http.get("/invoices/issue/recipients", ({ request, response }) => {
+      asked.push(new URL(request.url).searchParams.get("sale_id") ?? "");
+      return response(200).json({ data: { documents } });
+    }),
+  );
+  return asked;
+}
+
 function renderSale(sale: OperationInvoicesSale = pricedSale, options = {}) {
   return renderInCompany(
     <>
@@ -56,7 +71,10 @@ function renderSale(sale: OperationInvoicesSale = pricedSale, options = {}) {
 }
 
 describe("OperationInvoices on a sale", () => {
-  beforeEach(() => resetNavigation());
+  beforeEach(() => {
+    resetNavigation();
+    listRecipients(1);
+  });
 
   it("asks for every note of the sale and lists them with their situation", async () => {
     const seen = listInvoices([[anInvoice()]]);
@@ -141,6 +159,57 @@ describe("OperationInvoices on a sale", () => {
       "/fiscal/notas/01960000-0000-7000-8000-0000000000d9",
     );
     expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
+  });
+
+  it("issues to another CNPJ of the buyer after a rejection, choosing first, and then drops the notice", async () => {
+    const rejected = anInvoice({ issue: anIssue({ status: "rejected" }) });
+    const issued = anInvoice({ id: "01960000-0000-7000-8000-0000000000db", number: "13" });
+    const sent: unknown[] = [];
+    let notes = [rejected];
+    const asked = listRecipients(2);
+    server.use(
+      http.get("/invoices", ({ response }) => response(200).json(pageOf(notes))),
+      http.post("/invoices/issue", async ({ request, response }) => {
+        sent.push(await request.json());
+        notes = [issued, rejected];
+        return response(201).json({ data: issued });
+      }),
+    );
+    renderSale();
+
+    const elsewhere = await screen.findByRole("button", { name: "Emitir para outro CNPJ" });
+    expect(asked[0]).toBe(SALE_ID);
+    expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
+    await userEvent.click(elsewhere);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(elsewhere).toHaveFocus());
+
+    await userEvent.click(elsewhere);
+    const dialog = await screen.findByRole("dialog", { name: "Emitir nota fiscal" });
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "Filial Norte" }));
+    expect(sent).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Notas fiscais" })).toHaveFocus());
+    expect(sent).toEqual([{ sale_id: SALE_ID, recipient_document_id: "n", additional_info: null }]);
+    expect(screen.getByText("Rejeitada")).toBeInTheDocument();
+    expect(screen.queryByText(/foi rejeitada pela SEFAZ/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Emitir para outro CNPJ" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a buyer with one CNPJ", 1, pricedSale, {}, 1],
+    ["a sale that is not priced", 2, { ...pricedSale, priced: false }, {}, 0],
+    ["who can't issue", 2, pricedSale, { membership: restrictedTo("invoice:read") }, 0],
+  ])("does not offer another CNPJ for %s", async (_case, count, sale, options, reads) => {
+    const asked = listRecipients(count);
+    listInvoices([[anInvoice({ issue: anIssue({ status: "rejected" }) })]]);
+    const { queryClient } = renderSale(sale, options);
+
+    expect(await screen.findByRole("link", { name: "Abrir a nota" })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(asked).toHaveLength(reads);
+    expect(screen.queryByRole("button", { name: "Emitir para outro CNPJ" })).not.toBeInTheDocument();
   });
 
   it("does not blame SEFAZ for a note that was not sent because its sale changed", async () => {
