@@ -155,12 +155,16 @@ test("lets the company's own grain go below zero, from the scale and from a conf
   await expect(page.getByText("Nenhum saldo negativo").first()).toBeVisible();
 
   await newPartner(world, "Compradora E2E", "customer");
+  const companyStock = async () =>
+    (await balances(world, soy.productId))
+      .filter((row) => row.owner_id === null)
+      .reduce((sum, row) => sum + row.quantity, 0);
   await open(page, `/estoque/movimentos/novo?tipo=transfer&produto=${soy.productId}`);
   const next = page.getByRole("button", { name: "Continuar", exact: true });
   await page.getByRole("radio", { name: "Venda", exact: true }).check();
   await next.click();
   await choose(page, /^Safra/, /Safra E2E/);
-  await page.getByRole("textbox", { name: "Quantidade" }).fill("100");
+  await page.getByRole("textbox", { name: "Quantidade" }).fill("6000");
   await next.click();
   await choose(page, "Dono", /^Compradora E2E/);
   const price = page.getByRole("textbox", { name: "Preço por saca" });
@@ -170,10 +174,10 @@ test("lets the company's own grain go below zero, from the scale and from a conf
   await submit.click();
   await checkAccessible(page);
   await question.getByRole("button", { name: "Voltar" }).click();
-  expect(await total(world, soy.productId)).toBe(5_000_000);
+  expect(await companyStock()).toBe(5_000_000);
   await submit.click();
   await question.getByRole("button", { name: "Lançar assim" }).click();
-  await expect.poll(() => total(world, soy.productId), { timeout: 30_000 }).toBe(-1_000_000);
+  await expect.poll(companyStock, { timeout: 30_000 }).toBe(-1_000_000);
 });
 
 test("posts two refused loads at once after the missing entry", async ({ page }) => {
