@@ -920,6 +920,25 @@ pub async fn find_payroll_record_ids(
         .await?)
 }
 
+/// The query of `find_payroll_among`, one column, before its ids are chosen.
+macro_rules! pay_records {
+    () => {
+        concat!(
+            payroll_records!(),
+            "
+         UNION ALL
+         SELECT x.id FROM finance.transactions x
+         JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = x.company_id
+         JOIN payroll_record_titles t ON t.title_id = s.title_id
+         WHERE x.company_id = $1 AND x.origin = 'settlement'
+         UNION ALL
+         SELECT id FROM finance.employee_payments WHERE company_id = $1
+         UNION ALL
+         SELECT id FROM finance.categories WHERE company_id = $1 AND is_payroll"
+        )
+    };
+}
+
 /// Of these ids of the company's records, the ones that show a person's pay (#158): those of
 /// `find_payroll_record_ids`, the entries of their settlements, the payments to employees and the
 /// payroll categories.
@@ -930,22 +949,67 @@ pub async fn find_payroll_among(
 ) -> Result<HashSet<Uuid>, RepositoryError> {
     Ok(sqlx::query_scalar::<_, Uuid>(concat!(
         "SELECT listed.id FROM (",
-        payroll_records!(),
-        "
-         UNION ALL
-         SELECT x.id FROM finance.transactions x
-         JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = x.company_id
-         JOIN payroll_record_titles t ON t.title_id = s.title_id
-         WHERE x.company_id = $1 AND x.origin = 'settlement'
-         UNION ALL
-         SELECT id FROM finance.employee_payments WHERE company_id = $1
-         UNION ALL
-         SELECT id FROM finance.categories WHERE company_id = $1 AND is_payroll
-         ) listed (id)
+        pay_records!(),
+        ") listed (id)
          WHERE listed.id = ANY($2)"
     ))
     .bind(company_id)
     .bind(ids)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
+}
+
+/// Of the ids in the company's history (#158), the ones of a person's pay: those of
+/// `find_payroll_among`, the documents of the bills with their links, and the fiscal notes of
+/// either. `bills` are the ids that the history gives to a bill, a settlement, an entry or a
+/// document: one that no company has anymore, and the entry of a settlement purged with its bill,
+/// come too, because nothing says any longer whether it was pay. So does the note of such a bill.
+pub async fn find_pay_in_history(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+    bills: &[Uuid],
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar::<_, Uuid>(concat!(
+        "SELECT listed.id FROM (",
+        pay_records!(),
+        "
+         UNION ALL
+         SELECT document_id FROM restricted_documents
+         UNION ALL
+         SELECT l.id FROM finance.document_links l
+         JOIN restricted_documents r ON r.document_id = l.document_id
+         WHERE l.company_id = $1
+         UNION ALL
+         SELECT i.fiscal_invoice_id FROM finance.document_invoices i
+         JOIN restricted_documents r ON r.document_id = i.document_id
+         UNION ALL
+         SELECT t.fiscal_invoice_id FROM finance.titles t
+         JOIN payroll_record_titles p ON p.title_id = t.id
+         WHERE t.company_id = $1
+         UNION ALL
+         SELECT n.invoice_id FROM finance.fiscal_notes n
+         WHERE n.company_id = $1 AND n.title_id IS NOT NULL
+           AND (n.title_id IN (SELECT title_id FROM payroll_record_titles)
+                OR NOT EXISTS (SELECT 1 FROM finance.titles t WHERE t.id = n.title_id))
+         ) listed (id)
+         WHERE listed.id = ANY($2)
+         UNION
+         SELECT bill.id FROM unnest($3::uuid[]) bill (id)
+         WHERE NOT EXISTS (SELECT 1 FROM finance.titles t WHERE t.id = bill.id)
+           AND NOT EXISTS (SELECT 1 FROM finance.settlements s WHERE s.id = bill.id)
+           AND NOT EXISTS (SELECT 1 FROM finance.documents d WHERE d.id = bill.id)
+           AND NOT EXISTS (SELECT 1 FROM finance.transactions x
+                           WHERE x.id = bill.id
+                             AND (x.origin <> 'settlement'
+                                  OR EXISTS (SELECT 1 FROM finance.settlements s
+                                             WHERE s.id = x.origin_id)))"
+    ))
+    .bind(company_id)
+    .bind(ids)
+    .bind(bills)
     .fetch_all(pool)
     .await?
     .into_iter()

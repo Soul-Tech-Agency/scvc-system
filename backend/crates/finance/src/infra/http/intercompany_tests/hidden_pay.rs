@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use super::*;
 use crate::application::usecases::fixtures::WITHOUT_PAY;
-use crate::infra::database::queries::find_payroll_among;
+use crate::infra::database::queries::{find_pay_in_history, find_payroll_among};
 use crate::infra::http::{NotChargedPreviewKey, intercompany_not_charged_router};
 
 const CARLA: Who<'static> = Who::Member(&[
@@ -448,6 +448,120 @@ async fn the_records_that_show_a_persons_pay_are_found_by_their_ids(pool: PgPool
             .unwrap()
             .is_empty()
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_history_of_pay_is_found_with_its_documents_its_notes_and_the_purged_bills(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let account = api.account(api.grain, "Caixa", "2026-01-01").await;
+    let mut histories = Vec::new();
+    for amount in [300_000, 80_000] {
+        let title = api.payable(amount).await;
+        let paid = json!({
+            "title_id": title, "installment_number": 1, "account_id": account,
+            "amount": 100, "settled_on": "2026-11-12",
+        });
+        let (status, body) = api
+            .finance(api.grain, Method::POST, "/settlements", Some(paid))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let settlement = id(&body["data"]["id"]);
+        let entry: Uuid =
+            sqlx::query_scalar("SELECT id FROM finance.transactions WHERE origin_id = $1")
+                .bind(settlement)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let [document, link, attached, tied, made] = std::array::from_fn(|_| Uuid::now_v7());
+        for (statement, ids) in [
+            (
+                "INSERT INTO finance.documents
+                   (id, company_id, doc_type, created_by, created_at, updated_at)
+                 VALUES ($1, $2, 'nota_fiscal', $3, now(), now())",
+                [document, api.grain, Uuid::now_v7()],
+            ),
+            (
+                "INSERT INTO finance.document_invoices
+                   (document_id, company_id, doc_type, source, fiscal_invoice_id)
+                 VALUES ($1, $2, 'nota_fiscal', 'manual', $3)",
+                [document, api.grain, attached],
+            ),
+            (
+                "INSERT INTO finance.fiscal_notes
+                   (invoice_id, company_id, direction, status, title_id, source_version,
+                    updated_at)
+                 VALUES ($1, $2, 'received', 'active', $3, 1, now())",
+                [tied, api.grain, title],
+            ),
+            (
+                "UPDATE finance.titles SET fiscal_invoice_id = $1
+                 WHERE company_id = $2 AND id = $3",
+                [made, api.grain, title],
+            ),
+        ] {
+            sqlx::query(statement)
+                .bind(ids[0])
+                .bind(ids[1])
+                .bind(ids[2])
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO finance.document_links
+               (id, company_id, document_id, doc_type, target, title_id, linked_by, linked_at,
+                unlinked_by, unlinked_at)
+             VALUES ($1, $2, $3, 'nota_fiscal', 'title', $4, $5, now(), $5, now())",
+        )
+        .bind(link)
+        .bind(api.grain)
+        .bind(document)
+        .bind(title)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        histories.push([
+            title, settlement, entry, document, link, attached, tied, made,
+        ]);
+    }
+    make_payroll(&api, histories[0][0]).await;
+    let note_of_the_purged = Uuid::now_v7();
+    let purged = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.fiscal_notes
+           (invoice_id, company_id, direction, status, title_id, source_version, updated_at)
+         VALUES ($1, $2, 'received', 'active', $3, 1, now())",
+    )
+    .bind(note_of_the_purged)
+    .bind(api.grain)
+    .bind(purged)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut asked = histories.concat();
+    asked.extend([note_of_the_purged, purged]);
+    let mut pay = histories[0].to_vec();
+    pay.push(note_of_the_purged);
+
+    let found = find_pay_in_history(&pool, api.grain, &asked, &[]).await;
+    assert_eq!(found.unwrap(), HashSet::from_iter(pay.clone()));
+    let ordinary = &histories[1];
+    let elsewhere = find_pay_in_history(&pool, api.farm, &asked, &ordinary[..4]).await;
+    assert!(elsewhere.unwrap().is_empty());
+
+    sqlx::query("UPDATE finance.transactions SET origin_id = $2 WHERE id = $1")
+        .bind(ordinary[2])
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let bills = [ordinary[0], ordinary[1], ordinary[2], ordinary[3], purged];
+    pay.extend([ordinary[2], purged]);
+    let found = find_pay_in_history(&pool, api.grain, &asked, &bills).await;
+    assert_eq!(found.unwrap(), HashSet::from_iter(pay));
 }
 
 #[sqlx::test(migrations = false)]
