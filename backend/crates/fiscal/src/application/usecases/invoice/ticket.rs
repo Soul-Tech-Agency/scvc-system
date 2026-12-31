@@ -6,7 +6,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::payroll::ensure_visible;
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::ticket_directory::{TicketDirectory, WeighedTicket};
 use crate::application::repositories::traits::invoice_repository::{InvoiceRepository, NoteTicket};
 use crate::application::usecases::invalid;
@@ -65,15 +67,18 @@ fn ticket_json(ticket: &NoteTicket) -> Value {
 /// The note, for who may tie and untie its ticket (AC-38).
 async fn note_to_change(
     invoices: &dyn InvoiceRepository,
+    finance: &dyn FinanceDirectory,
     actor: &Actor,
     id: Uuid,
 ) -> Result<Invoice, UseCaseError> {
     actor.require("invoice:update")?;
     actor.require("ticket:read")?;
-    invoices
+    let invoice = invoices
         .find_by_id(actor.company_id(), id)
         .await?
-        .ok_or(UseCaseError::NotFound("invoice"))
+        .ok_or(UseCaseError::NotFound("invoice"))?;
+    ensure_visible(finance, actor, &invoice).await?;
+    Ok(invoice)
 }
 
 pub struct TieTicketRequest {
@@ -87,6 +92,7 @@ pub struct TieTicketResponse {
 
 pub struct TieTicketUseCase {
     invoice_repository: Arc<dyn InvoiceRepository>,
+    finance: Arc<dyn FinanceDirectory>,
     companies: Arc<dyn CompanyDirectory>,
     tickets: Arc<dyn TicketDirectory>,
 }
@@ -94,11 +100,13 @@ pub struct TieTicketUseCase {
 impl TieTicketUseCase {
     pub fn new(
         invoice_repository: Arc<dyn InvoiceRepository>,
+        finance: Arc<dyn FinanceDirectory>,
         companies: Arc<dyn CompanyDirectory>,
         tickets: Arc<dyn TicketDirectory>,
     ) -> Self {
         Self {
             invoice_repository,
+            finance,
             companies,
             tickets,
         }
@@ -109,7 +117,8 @@ impl TieTicketUseCase {
         actor: &Actor,
         request: TieTicketRequest,
     ) -> Result<TieTicketResponse, UseCaseError> {
-        let invoice = note_to_change(self.invoice_repository.as_ref(), actor, request.id).await?;
+        let (invoices, finance) = (self.invoice_repository.as_ref(), self.finance.as_ref());
+        let invoice = note_to_change(invoices, finance, actor, request.id).await?;
         let company_id = actor.company_id();
 
         if !invoice.is_received()
@@ -165,11 +174,18 @@ pub struct UntieTicketRequest {
 
 pub struct UntieTicketUseCase {
     invoice_repository: Arc<dyn InvoiceRepository>,
+    finance: Arc<dyn FinanceDirectory>,
 }
 
 impl UntieTicketUseCase {
-    pub fn new(invoice_repository: Arc<dyn InvoiceRepository>) -> Self {
-        Self { invoice_repository }
+    pub fn new(
+        invoice_repository: Arc<dyn InvoiceRepository>,
+        finance: Arc<dyn FinanceDirectory>,
+    ) -> Self {
+        Self {
+            invoice_repository,
+            finance,
+        }
     }
 
     pub async fn handle(
@@ -177,7 +193,8 @@ impl UntieTicketUseCase {
         actor: &Actor,
         request: UntieTicketRequest,
     ) -> Result<(), UseCaseError> {
-        let invoice = note_to_change(self.invoice_repository.as_ref(), actor, request.id).await?;
+        let (invoices, finance) = (self.invoice_repository.as_ref(), self.finance.as_ref());
+        let invoice = note_to_change(invoices, finance, actor, request.id).await?;
         let Some(before) = self
             .invoice_repository
             .ticket(actor.company_id(), invoice.id())
@@ -201,17 +218,21 @@ impl UntieTicketUseCase {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
+    use shared_kernel::value_objects::PAYROLL_READ;
 
     use super::*;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::usecases::fixtures::{
         COMPANY_CNPJ, date, document, member, received, received_data,
     };
     use crate::application::usecases::invoice::issue::tests::{Options, ids, world};
+    use crate::enterprise::value_objects::invoice::InvoiceOperation;
 
     const BOTH: [&str; 2] = ["invoice:update", "ticket:read"];
+    const WITH_PAYROLL: [&str; 3] = ["invoice:update", "ticket:read", PAYROLL_READ];
 
     fn weighed(code: &str, inbound: bool) -> WeighedTicket {
         WeighedTicket {
@@ -236,6 +257,14 @@ mod tests {
         Invoice::received(company_id, data, None).unwrap()
     }
 
+    /// A note tied to a payroll bill, and what `finance` says of the bill.
+    fn payroll_note() -> (Invoice, Arc<FakeFinanceDirectory>) {
+        let (company_id, bill) = (Uuid::now_v7(), Uuid::now_v7());
+        let finance = FakeFinanceDirectory::default().with_payroll_title(company_id, bill);
+        let note = received(company_id, Some(InvoiceOperation::Title(bill)));
+        (note, Arc::new(finance))
+    }
+
     fn tie(
         company_id: Uuid,
         invoices: &Arc<FakeInvoiceRepository>,
@@ -248,6 +277,7 @@ mod tests {
             });
         TieTicketUseCase::new(
             invoices.clone(),
+            Arc::new(FakeFinanceDirectory::default()),
             Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
             Arc::new(directory),
         )
@@ -469,7 +499,8 @@ mod tests {
         let invoices = Arc::new(
             FakeInvoiceRepository::with(vec![note.clone()]).with_ticket(note.id(), tied(&ticket)),
         );
-        let usecase = UntieTicketUseCase::new(invoices.clone());
+        let usecase =
+            UntieTicketUseCase::new(invoices.clone(), Arc::new(FakeFinanceDirectory::default()));
 
         for _ in 0..2 {
             usecase
@@ -493,6 +524,56 @@ mod tests {
         assert_eq!(actions[0].action, "fiscal.invoice.untie_ticket");
         assert_eq!(actions[0].before, Some(ticket_json(&tied(&ticket))));
         assert_eq!(actions[0].after, None);
+    }
+
+    #[tokio::test]
+    async fn tying_a_note_of_a_payroll_bill_answers_not_found_to_who_cannot_read_payroll() {
+        let ticket = weighed("48213", true);
+        let (note, finance) = payroll_note();
+        let company_id = note.company_id();
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
+        let mut usecase = tie(company_id, &invoices, &[&ticket]);
+        usecase.finance = finance;
+        let request = || TieTicketRequest {
+            id: note.id(),
+            ticket_id: ticket.id,
+        };
+
+        let refused = usecase.handle(&member(company_id, &BOTH), request()).await;
+
+        assert!(matches!(refused, Err(UseCaseError::NotFound("invoice"))));
+        assert!(invoices.actions().is_empty());
+
+        let tied = usecase
+            .handle(&member(company_id, &WITH_PAYROLL), request())
+            .await;
+
+        assert_eq!(tied.unwrap().data.id, ticket.id);
+        assert_eq!(invoices.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn untying_a_note_of_a_payroll_bill_answers_not_found_to_who_cannot_read_payroll() {
+        let ticket = weighed("48213", true);
+        let (note, finance) = payroll_note();
+        let company_id = note.company_id();
+        let invoices = Arc::new(
+            FakeInvoiceRepository::with(vec![note.clone()]).with_ticket(note.id(), tied(&ticket)),
+        );
+        let usecase = UntieTicketUseCase::new(invoices.clone(), finance);
+        let request = || UntieTicketRequest { id: note.id() };
+
+        let refused = usecase.handle(&member(company_id, &BOTH), request()).await;
+
+        assert!(matches!(refused, Err(UseCaseError::NotFound("invoice"))));
+        assert!(invoices.actions().is_empty());
+
+        usecase
+            .handle(&member(company_id, &WITH_PAYROLL), request())
+            .await
+            .unwrap();
+
+        assert_eq!(invoices.actions().len(), 1);
     }
 
     #[tokio::test]
@@ -522,9 +603,12 @@ mod tests {
                 )
                 .await
                 .map(|_| ());
-            let untied = UntieTicketUseCase::new(invoices.clone())
-                .handle(&actor, UntieTicketRequest { id: note.id() })
-                .await;
+            let untied = UntieTicketUseCase::new(
+                invoices.clone(),
+                Arc::new(FakeFinanceDirectory::default()),
+            )
+            .handle(&actor, UntieTicketRequest { id: note.id() })
+            .await;
 
             for refused in [tied, untied] {
                 match missing {
