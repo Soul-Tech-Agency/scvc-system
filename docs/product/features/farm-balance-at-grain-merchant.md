@@ -1,6 +1,6 @@
 # The farm's balance at the cerealista
 
-**Status:** ready (slice 1; slice 2 after slice 1 and #58 slice 2) · **Modules:** `party` (the link between companies), `inventory` (the partner's grain balance read from the other company), `finance` (the farm's harvest position), frontend · **Company kinds:** the link joins a `Farm` and a `GrainMerchant` · **Backlog:** #61; the link also serves #50 · Rules: [party, company links](../../backend/crates/party/docs/company-links.md), [finance, the farm's harvest position](../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [inventory, transfer between companies](../../backend/crates/inventory/docs/transfers-and-reversals.md#transfer-between-companies), [farm-vs-grain-merchant](farm-vs-grain-merchant.md)
+**Status:** built (slices 1 and 2) · **Modules:** `party` (the link between companies), `inventory` (the partner's grain balance read from the other company), `finance` (the farm's harvest position), frontend · **Company kinds:** the link joins a `Farm` and a `GrainMerchant` · **Backlog:** #61; the link also serves #50 · Rules: [party, company links](../../backend/crates/party/docs/company-links.md), [finance, the farm's harvest position](../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [inventory, transfer between companies](../../backend/crates/inventory/docs/transfers-and-reversals.md#transfer-between-companies), [farm-vs-grain-merchant](farm-vs-grain-merchant.md)
 
 ## Problem
 
@@ -30,8 +30,8 @@ A farm stores its grain at a cerealista, where the farm is a partner (a producer
 
 | Slice | What | Status | Depends on |
 |---|---|---|---|
-| 1 | The link: create, list, remove, audit (AC-1 to AC-8) | ready | the designer's screen (where the owner manages links) |
-| 2 | The balance in the farm's harvest position (AC-9 to AC-15) | ready after slice 1 | slice 1; #58 slice 2 (the farm's harvest position) |
+| 1 | The link: create, list, remove, audit (AC-1 to AC-8) | built | the designer's screen (where the owner manages links) |
+| 2 | The balance in the farm's harvest position (AC-9 to AC-15) | built | slice 1; #58 slice 2 (the farm's harvest position) |
 
 ## Acceptance criteria
 
@@ -58,7 +58,7 @@ A farm stores its grain at a cerealista, where the farm is a partner (a producer
 
 ## Out of scope
 
-- #50 itself (the colheitas read from C's tickets): it reuses this link later.
+- #50 itself (the colheitas read from C's tickets): it reuses this link, and was built later ([harvest records](../../../backend/crates/farming/docs/harvest-records.md)).
 - The farm moving or selling grain at C from F's company.
 - A link between two farms, or two cerealistas.
 - Enforcing the farm's screens in the API (#59).

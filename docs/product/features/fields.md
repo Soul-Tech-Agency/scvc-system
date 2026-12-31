@@ -1,6 +1,6 @@
 # Fields (talhões): what each field cost, when each application was made, and what it yielded
 
-**Status:** ready · **Modules:** new `farming` (`Farm` only); `inventory` (the safra's type; an application's exits and their undo); `finance` (slice 3: a plantio on a manual payable or lançamento); `shared_kernel` (the application's events); `data_export` (the `lavoura/` folder); `app` (wiring, ports) · **Company kinds:** `Farm`
+**Status:** built (slices 1 to 4) · **Modules:** new `farming` (`Farm` only); `inventory` (the safra's type; an application's exits and their undo); `finance` (slice 3: a plantio on a manual payable or lançamento); `shared_kernel` (the application's events); `data_export` (the `lavoura/` folder); `app` (wiring, ports) · **Company kinds:** `Farm`
 
 Rules: [farming](../../../backend/crates/farming/CLAUDE.md) ([fields and plantings](../../../backend/crates/farming/docs/fields-and-plantings.md), [applications](../../../backend/crates/farming/docs/applications.md), [harvest records](../../../backend/crates/farming/docs/harvest-records.md), [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md), [integration](../../../backend/crates/farming/docs/integration.md)); [inventory, Harvest](../../../backend/crates/inventory/docs/products-and-harvests.md#harvest) (the type) and [Field applications](../../../backend/crates/inventory/docs/tickets-and-purchases.md#field-applications); [finance, the expenses of a talhão](../../../backend/crates/finance/docs/planting-expenses.md); [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog); [production data](../../../backend/docs/production-data.md).
 
@@ -123,7 +123,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 - The agronomist's prescription (receituário) and the pre-harvest interval (carência).
 - Land rent (arrendamento) per talhão.
 - One expense split among several talhões; a share of the farm's general expenses in the cost per saca (backlog ideas).
-- The colheita read from the cerealista's tickets (backlog idea).
+- The colheita read from the cerealista's tickets: built later (backlog #50; [harvest records](../../../backend/crates/farming/docs/harvest-records.md)).
 - The farm's grain at the cerealista, and the farm's sales (backlog #41).
 - A budget per talhão.
 

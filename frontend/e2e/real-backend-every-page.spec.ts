@@ -238,12 +238,11 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
   );
   await made("card", () =>
     create("/cards", {
-      kind: "credit",
+      kind: "debit",
       name: "Cartão Exemplo",
       brand: "Bandeira Exemplo",
       last_digits: "0000",
       bank_account_id: ids.account,
-      credit: { closing_day: 25, due_day: 5, controlled_from: dayInBrasilia(-30) },
     }),
   );
   const title = (of: "payable" | "receivable", partner_id: string, name: string) =>
@@ -339,7 +338,7 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
     await made("sector", () => create("/sectors", { area_id: area, name: "Setor E2E", frequency_days: 7 }));
     return create("/tasks", { title: "Tarefa E2E", area_id: area, responsible_ids: [world.userId] });
   });
-  await made("observation", () => create("/observations", { text: "Observação E2E", situation: "ok" }));
+  await made("observation", () => create("/observations", { sector_id: ids.sector, text: "Observação E2E", situation: "ok" }));
   await made("taxRule", async () => {
     const profile = await create("/tax-profiles", { name: "Atacadista E2E" });
     return create("/tax-rules", {
@@ -373,7 +372,10 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
         due_day: 20,
       }),
     );
-    await made("freight", () => create("/freights", { terms: "cif", company_pays: false }));
+    await made("freight", async () => {
+      const carrier = await newPartner(world, "Transportadora E2E", "carrier");
+      return create("/freights", { terms: "cif", company_pays: false, carrier_id: carrier.id });
+    });
     const posted = async (direction: "inbound" | "outbound", partners: Record<string, string>) => {
       const id = await create("/manual-tickets", {
         direction,

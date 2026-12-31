@@ -239,7 +239,7 @@ test("shows the owner, and nobody else, an old exit that would change harvest", 
   await member.page.context().close();
 });
 
-test("keeps what was ticked when the key's permissions are refused", async ({ page, browser }) => {
+test("unticks only the permission that a key was refused, and saving again works", async ({ page, browser }) => {
   test.setTimeout(150_000);
   const world = await newWorld(page, "chaverecusa");
   const held = ["integration_key:create", "ticket:create", "ticket:read", "partner:read"];
@@ -264,10 +264,14 @@ test("keeps what was ticked when the key's permissions are refused", async ({ pa
   const permissionBox = await partners.boundingBox();
   expect(refusalBox!.y).toBeLessThan(permissionBox!.y);
   await expect(partners).toBeChecked();
-  await expect(tickets).toBeChecked();
+  await expect(tickets).not.toBeChecked();
+  await expect(member.page.getByText(/Criar. em Tickets foi desmarcado\./)).toBeVisible();
   await expect(name).toHaveValue("Balança E2E");
-  expect(await api<unknown[]>(world, "get", "/integration-keys")).toEqual([]);
+  const keys = () => api<unknown[]>(world, "get", "/integration-keys");
+  expect(await keys()).toEqual([]);
   await checkAccessible(member.page);
   await picture(member.page, "g12-03-recusa-da-chave");
+  await member.page.getByRole("button", { name: "Criar chave" }).click();
+  await expect.poll(async () => (await keys()).length).toBe(1);
   await member.page.context().close();
 });

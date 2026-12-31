@@ -2,7 +2,7 @@
 
 **Surfaces:** the ticket page (`weighing/ticket.md`), the stock screen (`stock-balances.md`), the home "Resumo" (`contract-signed-copies.md`), the form of a movement typed by hand (`movement-form.md`) and the harvest position (`finance/harvest-position.md`) · **Users:** the scale operator and clerk (ticket), the office and the owner (cover the producer) · **Permissions:** `stock_balance:read` for any number, `movement:create` for "Registrar transferência"
 
-Rules: `docs/adr/0013-negative-producer-balance.md` (D1 to D9; texts there are proposals, this document fixes them), the spec of the PO (in progress). Patterns: `design-system.md` 6.4, 6.9, 7.2, 8, 9. A balance below zero is a **fact to resolve**, not an error: the grain left on a producer's name beyond what he had, and the clerk covers it with a transfer (from another producer, "Correção"; or from the company's stock, "Venda"). **Since 2026-11-15 (ADR 0013 Amendment 1; spec `docs/product/features/negative-producer-balance.md`, amendment 2026-11-15): a partner's balance of any product can be negative**, not only grain; the company's own can only for grain, since 2026-12-30 (EST-10). Sections 1, 2 and 4 are written for any product. Sections 3, 5 and 6 still carry the grain texts of 2026-11-04; their non-grain variants come with slice H2.
+Rules: `docs/adr/0013-negative-producer-balance.md` (D1 to D9; texts there are proposals, this document fixes them), the spec of the PO (in progress). Patterns: `design-system.md` 6.4, 6.9, 7.2, 8, 9. A balance below zero is a **fact to resolve**, not an error: the grain left on a producer's name beyond what he had, and the clerk covers it with a transfer (from another producer, "Correção"; or from the company's stock, "Venda"). **Since 2026-11-15 (ADR 0013 Amendment 1; spec `docs/product/features/negative-producer-balance.md`, amendment 2026-11-15): a partner's balance of any product can be negative**, not only grain; the company's own can only for grain, since 2026-12-30 (EST-10). Sections 1, 2 and 4 are written for any product. Sections 3 and 5 still carry the grain texts of 2026-11-04; their non-grain variants come with slice H2.
 
 ## 1. The ticket (`weighing/ticket.md`, "The status block")
 
@@ -14,7 +14,7 @@ A ticket **No estoque** whose API answer has `stock_negative_balance` (not `null
 | With `quantity_kg` (the member has `stock_balance:read`) | "Este ticket deixou o saldo de {produtor} em −{x} kg (−{y} sc) de {produto}, na safra {safra}." For the company, "… deixou o estoque da companhia em …". Grain without a harvest ends in ", sem safra", and a harvest removed since in ", em uma safra já removida"; a product that isn't grain has no sacas and no harvest |
 | Without it (`quantity_kg` is `null`) | "Este ticket deixou negativo o saldo de {produtor} em {produto}, na safra {safra}." **No number anywhere in the alert, in the title attribute or in the hidden text.** |
 | What covers it | "registre a entrada que faltou, a venda da empresa para ele ou uma transferência de outro parceiro."; for the company, "registre a entrada que faltou, uma compra de grão ou uma transferência de outro saldo." (a farm buys no grain: without the purchase). It starts with "Para cobrir," when today's balance was read and is still below zero, and with "Se ainda não foi coberto," when the page can't know. Without `movement:create` and `stock_entry_exit:create`, "peça a quem lança no estoque" takes the place of "registre" |
-| Button | "Ver saldo" (`outline`; needs `stock_balance:read`; link to `/estoque/saldos?produto={id}&dono={produtor}&safra={id}`, with `companhia`, `sem-safra` and, for what isn't grain, `todas`). "Registrar transferência" is not built: it needs the preset of section 6 |
+| Buttons | "Registrar transferência" (`outline`; needs `movement:create`; the link of section 6 with today's balance as the quantity, left out when the page can't read it) and "Ver saldo" (`outline`; needs `stock_balance:read`; link to `/estoque/saldos?produto={id}&dono={produtor}&safra={id}`, with `companhia`, `sem-safra` and, for what isn't grain, `todas`). On a phone they are one above the other, each as wide as the alert |
 
 - **Whose balance.** The one the ticket moved: `stock_negative_balance.of` keeps the owner and the product of the posting. When the ticket's code is linked to somebody else, or to another product, since then, the alert, today's balance and the button stay with the ones of the posting, and may differ from the sentence above it. A partner or a product removed since comes without a name: "um parceiro removido", "um produto removido", never the one the code is linked to today. Without `of` (its movement wasn't found), it is the ticket's producer and product, as in the sentence above.
 - **Already settled.** Whether it is still negative comes from `GET /stock-balances?negative=true&product_id&owner_id&harvest_id&per_page=1` (`company_stock` for the company, `without_harvest` for grain without a harvest; only with `stock_balance:read`). With no balance in the answer, the alert becomes `info` (icon `CircleCheck`) with the title unchanged and the text "Hoje o saldo de {produtor} não está negativo em {produto}, na safra {safra}." ("Hoje o estoque da companhia…") and no button: it never says that somebody settled it, because without `of` the code's link may have changed after the ticket was posted. Without `stock_balance:read`, or when the read fails, the screen cannot know, so it keeps the alert. It does not poll.
@@ -23,10 +23,11 @@ A ticket **No estoque** whose API answer has `stock_negative_balance` (not `null
   - producer is the company (`own_stock`), grain (refused before the rule of 2026-12-30, EST-10, and not yet relaunched): "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Se o grão saiu mesmo, relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque." Any other product of the company, which can't go below zero: "O estoque da companhia não tem essa quantidade. Depois de lançada a entrada que faltou, relance o ticket." Button "Relançar no estoque" stays; "Registrar a venda" is **not** offered (a sale of the company's own grain to itself makes no sense);
   - a partner, any product (a ticket refused before the 2026-11-15 rule and not yet relaunched): the spec's AC-24 text, "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque." Button "Relançar no estoque" stays. The old row ("O produtor não tem essa quantidade no estoque. …") and the "só grão" text are gone.
 - **The re-sent tickets** (D6) simply appear as No estoque, with the alert; the audit line says "Relançado pelo sistema". Nothing to draw.
+- **In the tickets list** the ticket has the mark "Saldo negativo", and the filter "Saldo negativo" finds it (`weighing/tickets.md`, Filters and Columns; built on 2026-12-31).
 
 ## 2. The stock screen (`stock-balances.md`)
 
-Any balance of a **partner** (producer or sócio) can be below zero, whatever the product, and so can the company's own grain (EST-10; user, 2026-12-30); its other products never are. Built in S3 (`build/fe-negative-any-product-s3`), except the row action.
+Any balance of a **partner** (producer or sócio) can be below zero, whatever the product, and so can the company's own grain (EST-10; user, 2026-12-30); its other products never are. Built in S3 (`build/fe-negative-any-product-s3`); the row action, on 2026-12-31.
 
 - **The list shows negatives** by default (the API hides only zero; "Mostrar saldos zerados" never hides a negative).
 - **The row** (AC-18):
@@ -54,7 +55,7 @@ Any balance of a **partner** (producer or sócio) can be below zero, whatever th
   - "Mostrar saldos zerados" (under "Mais filtros") has no effect: it is disabled, shown off, with the line "Não vale com saldos negativos." linked by `aria-describedby`. `include_zero` is never sent with `negative`.
   - "Limpar filtros" turns it off. It combines with product, owner, harvest, category and type.
 - **Empty with only this filter:** `EmptyState` (`CircleCheck`), title "Nenhum saldo negativo", text "Nenhum saldo está negativo agora." (and the closed harvests' sentence above), button "Limpar filtros" (`outline`). Combined with other filters, the usual "Nada encontrado" applies.
-- **Row action (not built; after the hotfix):** "Registrar transferência" (needs `movement:create`; shown only on a negative row), above "Registrar movimento". Link: `/estoque/movimentos/novo?tipo=transfer&produto={id}&destino={dono}&safra={id}&quantidade={|saldo| in the product's base unit}` (no `safra` for a product that is not grain). It needs the preset of section 6.
+- **Row action:** "Registrar transferência" (needs `movement:create`; shown only on a negative row), above "Registrar movimento". It is the link of section 6, with the whole balance as the quantity.
 - The sentence "A balance is never negative" in the criteria of that page is replaced by "Only a partner's balance, of any product, and the company's own grain can be negative (#72; EST-10)".
 
 ## 3. The home card (`/`, "Resumo")
@@ -108,7 +109,16 @@ The API now sends negative owners and `owing_total`; `house_total` and `third_pa
 
 ## 6. Preset of the transfer form (new parameters)
 
-`/estoque/movimentos/novo?tipo=transfer&produto=&destino=&safra=&quantidade=` opens the transfer with the product, the **destination ("Para") owner** and the harvest already filled and the quantity set to `quantidade` (an integer in the product's base unit, here grams, so no locale is read); "Quantidade" stays editable. The origin ("De") is empty: the clerk chooses another producer (purpose "Correção") or "Estoque da companhia" (purpose "Venda") (ADR 0013). A `destino`, `produto` or `safra` that is not found clears the field (as `dono` does today). No new transfer purpose is created.
+`/estoque/movimentos/novo?tipo=transfer&produto=&destino=&safra=&quantidade=` opens the transfer that covers a balance (built on 2026-12-31; the ticket's alert and the row action take it from `coveringTransferHref`, in `lib/records/stock-balances.ts`).
+
+- **The parameters.** `destino` is whose balance it is: the partner's id, or `companhia` for the company's own stock. `safra` is the harvest's id or `sem-safra`, and is left out for a product that isn't grain. `quantidade` is an integer in the product's base unit (grams, milliliters or units), so no locale is read; "Quantidade" stays editable, and what somebody writes in the address follows the rules of the field: a text that isn't a whole number leaves it empty, and zero is refused as a typed zero is.
+- **What comes filled.** The form opens on "Tipo", as every transfer does, and the balance goes to the side the type gives it:
+  - "Correção de dono ou safra": the owner and the harvest of "Para". "De" is empty: the clerk chooses another producer or "Estoque da companhia" (ADR 0013).
+  - "Venda" and "Transferência sem cobrança": the partner of "Para" and the one "Safra" of both sides. The company is never the buyer, so its own balance fills nothing.
+  - "Para outra companhia": nothing.
+- Another product, or "Registrar e adicionar outro", forgets the balance.
+- A `destino`, `produto` or `safra` that is not found clears the field (as `dono` does today). No new transfer purpose is created.
+- Whoever isn't the owner of the company covers a partner's balance only with "Venda": for the other types the form shows "Só o dono pode lançar entrada em saldo negativo de parceiro. …" (AC-14a of `inventory-reality.md`).
 
 ## Accessibility
 
@@ -119,7 +129,6 @@ The API now sends negative owners and `owing_total`; `house_total` and `third_pa
 ## Open points
 
 - The texts of the ADR's table D9 are adopted as they are; "Devendo" and "Total no silo" (net) are the PO's labels (ADR open question 3): confirm.
-- The tickets list could filter `?negative_balance=true` (the API has it), and AC-5 asks for the mark "Saldo negativo" there; not designed in this slice.
 - Whether a member without `stock_balance:read` should see the card count is decided here as no (the count is a stock read).
 
 **Implementation:** Vitral (frontend against ADR D9 on MSW), QA Frontend; PO confirms the texts.

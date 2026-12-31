@@ -351,7 +351,7 @@ From `docs/product/features/manual-ticket.md`:
 | AC-11 (no pesagem avulsa) | the form has no such option |
 | AC-26 (duplicate warning, S1) | the warning block of `Conferir` |
 
-Not designed here (later slices): AC-25 attachment (S3), AC-27 "Possível duplicado" mark (S4). Not a screen: AC-13 (the stock's answers, seen on `ticket.md`), AC-18 to AC-21, AC-22, AC-23.
+Not designed here: AC-25 attachment (S3, a later slice). Replaced by the user on 2026-12-29: AC-27 "Possível duplicado" mark (S4). Not a screen: AC-13 (the stock's answers, seen on `ticket.md`), AC-18 to AC-21, AC-22, AC-23.
 
 ## Open points
 

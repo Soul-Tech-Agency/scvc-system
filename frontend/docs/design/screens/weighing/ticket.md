@@ -169,7 +169,7 @@ One block, always first. Its title is the situation's word (as in 6.9), with the
 | Desfazendo no estoque | "O estoque está desfazendo o lançamento. Costuma levar poucos segundos." plus 6.13 | none |
 | Lançamento desfeito | "O ticket não conta mais no estoque. Corrija o que for preciso e relance o ticket." | "Relançar no estoque" (`default`) |
 
-A ticket that is **No estoque** with `stock_negative_balance` also shows the alert "O saldo do produtor ficou negativo" or "O estoque da companhia ficou negativo" (with or without the quantity, by `stock_balance:read`), what covers it and "Ver saldo": `inventory/negative-balance.md`, section 1.
+A ticket that is **No estoque** with `stock_negative_balance` also shows the alert "O saldo do produtor ficou negativo" or "O estoque da companhia ficou negativo" (with or without the quantity, by `stock_balance:read`), what covers it, "Registrar transferência" and "Ver saldo": `inventory/negative-balance.md`, section 1.
 
 A ticket that is **No estoque** and has a `stock_rejection` is one whose last reversal the stock refused (it went back to `posted`). The block then adds an `Alert` (destructive) inside it: "Não foi possível desfazer o lançamento." + the cause for a reversal (table below). With `stock_rejection_title_id` and `title:read`, one more line: "Conta: {nome da conta}", a link to the bill (contas a pagar or a receber); while it loads, or when it can't be read, the line is left out. An **entry** refused with `insufficient_stock` has one more button in the `Alert`, "Ver o que acontece se desfizer" (owner or `ticket:update`), which opens `undo-used-entry.md`; not while the ticket waits for a decision about the scale.
 

@@ -134,12 +134,13 @@ const ticketFilters = {
   removidos: parseAsStringLiteral(REMOVED_VALUES),
   desconto: parseAsStringLiteral(CHECK_VALUES),
   peso: parseAsStringLiteral(CHECK_VALUES),
+  negativo: parseAsStringLiteral(BOOLEAN_VALUES),
   balanca_status: parseAsStringLiteral(SCALE_STATUSES),
   produto_balanca: parseAsString,
   participante: parseAsString,
 };
 
-const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "removidos"] as const;
+const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "negativo", "removidos"] as const;
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
@@ -161,6 +162,10 @@ const CORRECTED_OPTIONS = [
 const REMOVED_OPTIONS = [{ value: "true", label: "Só removidos" }];
 const WEIGHT_OPTIONS = [{ value: "conferir", label: "Para conferir" }];
 const DISCOUNT_OPTIONS = [{ value: "conferir", label: "Um só ou nenhum, para conferir" }];
+const NEGATIVE_OPTIONS = [
+  { value: "true", label: "Só com saldo negativo" },
+  { value: "false", label: "Sem saldo negativo" },
+];
 
 type Bool = (typeof BOOLEAN_VALUES)[number];
 
@@ -178,6 +183,7 @@ type FilterValues = {
   removidos: (typeof REMOVED_VALUES)[number] | null;
   desconto: (typeof CHECK_VALUES)[number] | null;
   peso: (typeof CHECK_VALUES)[number] | null;
+  negativo: Bool | null;
   balanca_status: ScaleStatusFilter | null;
 };
 
@@ -363,6 +369,7 @@ function TicketsList() {
     ...(filters.removidos ? { removed: true } : {}),
     ...(filters.desconto ? { single_discount_waiting: true } : {}),
     ...(filters.peso ? { weight_check_waiting: true } : {}),
+    ...(filters.negativo ? { negative_balance: filters.negativo === "true" } : {}),
     ...(filters.balanca_status && filters.origem !== "manual" ? SCALE_STATUS_PARAMS[filters.balanca_status] : {}),
     ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
@@ -602,10 +609,11 @@ function TicketsList() {
     removidos: filters.removidos,
     desconto: filters.desconto,
     peso: filters.peso,
+    negativo: filters.negativo,
     balanca_status: filters.balanca_status,
   };
-  const filterCount = 11 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "removidos"] as const;
+  const filterCount = 12 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "negativo", "removidos"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -681,6 +689,10 @@ function TicketsList() {
   }
   if (filters.peso) {
     filterChips.push(chipOf("peso", "Peso", "Para conferir", { peso: null }));
+  }
+  if (filters.negativo) {
+    const text = NEGATIVE_OPTIONS.find((option) => option.value === filters.negativo)?.label ?? "";
+    filterChips.push(chipOf("negativo", "Saldo negativo", text, { negativo: null }));
   }
   if (filters.removidos) {
     filterChips.push(chipOf("removidos", "Removidos", "Só removidos", { removidos: null }));
@@ -873,6 +885,15 @@ function TicketsList() {
                   options={WEIGHT_OPTIONS}
                   value={draft.peso}
                   onChange={(next) => change({ peso: pick(CHECK_VALUES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Saldo negativo"
+                  allLabel="Todos"
+                  options={NEGATIVE_OPTIONS}
+                  value={draft.negativo}
+                  onChange={(next) => change({ negativo: pick(BOOLEAN_VALUES, next) })}
                 />
               </FilterField>
               <FilterField kind="select">
