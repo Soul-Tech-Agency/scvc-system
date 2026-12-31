@@ -558,6 +558,7 @@ async fn a_month_created_from_a_stale_tax_read_takes_the_setting_committed_befor
         stale.id(),
     ));
     changes.monthly_withholdings.push(MonthlyWithholdingChange {
+        purchase_id: Uuid::now_v7(),
         month: stale,
         delta: FUNRURAL,
         payable: Some(MonthPayable {
@@ -997,6 +998,7 @@ async fn a_month_created_while_a_tax_update_is_open_waits_and_takes_the_committe
         stale.id(),
     ));
     changes.monthly_withholdings.push(MonthlyWithholdingChange {
+        purchase_id: Uuid::now_v7(),
         month: stale,
         delta: FUNRURAL,
         payable: Some(MonthPayable {

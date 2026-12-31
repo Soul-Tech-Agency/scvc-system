@@ -64,6 +64,8 @@ pub struct MonthPayable {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthlyWithholdingChange {
+    /// Whose amount enters or leaves the month.
+    pub purchase_id: Uuid,
     pub month: MonthlyWithholding,
     pub delta: i64,
     pub payable: Option<MonthPayable>,

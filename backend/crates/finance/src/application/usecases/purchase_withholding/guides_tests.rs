@@ -11,10 +11,12 @@ use super::list::{
 use super::waiting_tests::{draft, guide, priced, store};
 use crate::application::repositories::traits::purchase_withholding_repository::Guide;
 use crate::application::repositories::traits::title_repository::{TitleFilter, TitleStatusFilter};
+use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::fixtures::{Kit, date, owner};
 use crate::application::usecases::title::get::{
     GetTitleRequest, GetTitleUseCase, ReversedPurchase,
 };
+use crate::application::usecases::withholding::{cancel, changed};
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::settlement::Settlement;
@@ -501,4 +503,53 @@ async fn the_guides_of_a_period_need_both_permissions_and_a_valid_period() {
         .unwrap();
     assert!(foreign.data.is_empty());
     assert_eq!((foreign.in_force, foreign.reversed_count), (0, 0));
+}
+
+#[tokio::test]
+async fn an_amount_leaves_only_its_own_guide_and_a_reversal_there_is_no_payment() {
+    let november = november();
+    let repositories = &november.kit.repositories;
+    let funrural = november.funrural.id();
+    for (id, amount, paid) in [(november.a, 32_600, true), (november.d, 19_560, false)] {
+        let stored = repositories
+            .purchases
+            .find(november.kit.company_id, id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        let mut without_tax = stored.clone();
+        without_tax.withhold(&[]).unwrap();
+        let deltas = changed(repositories, &stored, &mut without_tax).await;
+        let mut undone = stored.clone();
+        let months = cancel(
+            repositories,
+            &november.kit.system(),
+            &mut undone,
+            &mut Changes::default(),
+        )
+        .await
+        .unwrap();
+
+        let status = undone.withholdings()[0].status();
+        if paid {
+            assert!(matches!(
+                deltas,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "withholding_month_settled",
+                    ..
+                }))
+            ));
+            assert_eq!((status, months.len()), (WithholdingStatus::Reverted, 0));
+        } else {
+            assert_eq!(deltas.unwrap(), [(funrural, -amount)]);
+            assert!(without_tax.withholdings().is_empty());
+            assert_eq!(status, WithholdingStatus::Canceled);
+            let left: Vec<_> = months
+                .iter()
+                .map(|change| (change.purchase_id, change.delta))
+                .collect();
+            assert_eq!(left, [(id, -amount)]);
+        }
+    }
 }

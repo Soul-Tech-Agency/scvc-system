@@ -35,7 +35,7 @@ use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
 use super::shortfall_charges;
-use super::title_repository::{TitleRow, assemble};
+use super::title_repository::month_guides;
 use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
@@ -62,7 +62,9 @@ use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
-use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, adjusted_due_date};
+use crate::enterprise::entities::monthly_withholding::{
+    MonthlyWithholding, adjusted_due_date, receiving_guide,
+};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
@@ -1898,16 +1900,24 @@ pub(super) async fn referenced_installments(
     .await?)
 }
 
-pub(super) async fn withheld_total(
+/// What the month withheld on this `guide`, `Reverted` amounts included, and the purchases whose
+/// amount is on another one. An amount that names no guide is on the month's `first`. Without a
+/// `guide`, all the month withheld.
+pub(super) async fn withheld_on(
     conn: &mut PgConnection,
     company_id: Uuid,
     tax_id: Uuid,
     month: NaiveDate,
-) -> Result<i64, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT COALESCE(SUM(w.amount), 0)::bigint
+    first: Option<Uuid>,
+    guide: Option<Uuid>,
+) -> Result<(i64, Vec<Uuid>), RepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT COALESCE(SUM(w.amount) FILTER (WHERE $5::uuid IS NULL OR own.guide = $5), 0)
+                  ::bigint,
+                COALESCE(array_agg(w.purchase_id) FILTER (WHERE own.guide <> $5), '{}')
          FROM finance.purchase_withholdings w
          JOIN finance.purchases p ON p.id = w.purchase_id
+         CROSS JOIN LATERAL (SELECT COALESCE(w.guide_title_id, $4::uuid) AS guide) own
          WHERE p.company_id = $1 AND w.tax_id = $2 AND w.amount IS NOT NULL
            AND w.status IN ('withheld', 'reverted')
            AND COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date) = $3",
@@ -1915,15 +1925,39 @@ pub(super) async fn withheld_total(
     .bind(company_id)
     .bind(tax_id)
     .bind(month)
+    .bind(first)
+    .bind(guide)
     .fetch_one(&mut *conn)
     .await?)
 }
 
-/// ADR 0028 Delta 4 §2, option (a) (user, F-7): under the month-row lock, each month's payable
-/// is set to `max(W, S)`, `W` read after this transaction's own purchase writes. A shrink the
-/// last installment can't take, or of a guide with anything paid (user, 2026-12-28), is a conflict,
-/// so the write is read again, unless `forced` (the owner's forced move), which
-/// takes it off the installments' open parts (`force_shrink`).
+/// Names the guide the amounts that enter a month are on. The month's first one is not named.
+async fn name_guide(
+    conn: &mut PgConnection,
+    purchase_ids: &[Uuid],
+    tax_id: Uuid,
+    guide: Option<Uuid>,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "UPDATE finance.purchase_withholdings SET guide_title_id = $3
+         WHERE purchase_id = ANY($1) AND tax_id = $2 AND guide_title_id IS DISTINCT FROM $3",
+    )
+    .bind(purchase_ids)
+    .bind(tax_id)
+    .bind(guide)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
+/// ADR 0028 Delta 4 §2, option (a) (user, F-7): under the month-row lock, each guide in force is
+/// set to `max(W, S)` plus what reversals took from it: `W` is what is on it, read after this
+/// transaction's own purchase writes, and `S` what was paid. A shrink the last installment can't
+/// take, or of a guide with anything paid (user, 2026-12-28), is a conflict, so the write is read
+/// again, unless `forced` (the owner's forced move), which takes it off the installments' open
+/// parts (`force_shrink`). What enters the month goes to its [`receiving_guide`]; with none in
+/// force, the next guide opens.
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
     changes: &[MonthlyWithholdingChange],
@@ -1998,6 +2032,17 @@ pub(super) async fn apply_months(
     .into_iter()
     .map(MonthRow::into_month)
     .collect();
+    let month_ids: Vec<Uuid> = locked.iter().map(MonthlyWithholding::id).collect();
+    sqlx::query(
+        "SELECT id FROM finance.titles
+         WHERE company_id = $1 AND origin = 'monthly_withholding' AND origin_id = ANY($2)
+           AND deleted_at IS NULL
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(company_id)
+    .bind(&month_ids)
+    .execute(&mut *conn)
+    .await?;
     for month in locked {
         let of_month: Vec<&MonthlyWithholdingChange> = changes
             .iter()
@@ -2005,82 +2050,97 @@ pub(super) async fn apply_months(
                 (change.month.tax_id(), change.month.month()) == (month.tax_id(), month.month())
             })
             .collect();
-        let withheld = withheld_total(conn, company_id, month.tax_id(), month.month()).await?;
-        let rows = sqlx::query_as::<_, TitleRow>(
-            "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
-                    t.fiscal_invoice_id, t.version, t.created_at, t.deleted_at,
-                    t.origin_seq, t.reversed_by_offset_id
-             FROM finance.titles t
-             WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
-               AND t.deleted_at IS NULL
-             FOR UPDATE",
-        )
-        .bind(company_id)
-        .bind(month.id())
-        .fetch_all(&mut *conn)
-        .await?;
-        let current = assemble(conn, rows).await?.into_iter().next();
-        let change = match current {
-            Some(mut title) => {
-                let delta = withheld.max(title.settled()) - title.amount();
-                if delta == 0 {
-                    continue;
-                }
-                let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
-                if leaving && !forced && title.settled() > 0 {
-                    return Err(conflict("titles"));
-                }
-                if title.can_adjust(delta) {
-                    title.adjust(delta).map_err(|_| conflict("titles"))?;
-                } else if forced {
-                    let referenced = referenced_installments(conn, title.id()).await?;
-                    title
-                        .force_shrink(-delta, &referenced)
-                        .map_err(|_| conflict("titles"))?;
-                } else {
-                    return Err(conflict("titles"));
-                }
-                Stored::Changed(title)
+        let entering: Vec<Uuid> = of_month
+            .iter()
+            .filter(|change| change.delta > 0)
+            .map(|change| change.purchase_id)
+            .collect();
+        let guides = month_guides(conn, company_id, month.id()).await?;
+        let first = guides.first().map(|guide| guide.title.id());
+        let Some(receiving) = receiving_guide(&guides).map(|guide| guide.title.id()) else {
+            let (withheld, _) =
+                withheld_on(conn, company_id, month.tax_id(), month.month(), first, None).await?;
+            if withheld <= 0 {
+                continue;
             }
-            None if withheld <= 0 => continue,
-            None => {
-                let delta = withheld;
-                let payable = of_month
-                    .iter()
-                    .find_map(|change| change.payable.as_ref())
-                    .ok_or_else(|| conflict("titles"))?;
-                let due_on = setting_due_on(&settings, month.tax_id(), month.month())?;
-                if month.due_on() != due_on {
-                    sqlx::query(
-                        "UPDATE finance.monthly_withholdings SET due_on = $3
-                         WHERE id = $1 AND company_id = $2",
-                    )
-                    .bind(month.id())
-                    .bind(company_id)
-                    .bind(due_on)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(write_error)?;
-                }
-                Stored::New(
-                    Title::new(TitleDraft {
-                        company_id,
-                        kind: TitleKind::Payable,
-                        partner_id: Some(month.payee_id()),
-                        description: &payable.description,
-                        category_id: payable.category_id,
-                        origin: TitleOrigin::MonthlyWithholding(month.id()),
-                        installments: vec![InstallmentDraft {
-                            due_on,
-                            amount: delta,
-                        }],
-                    })
-                    .map_err(|_| conflict("titles"))?,
+            let payable = of_month
+                .iter()
+                .find_map(|change| change.payable.as_ref())
+                .ok_or_else(|| conflict("titles"))?;
+            let due_on = setting_due_on(&settings, month.tax_id(), month.month())?;
+            if month.due_on() != due_on {
+                sqlx::query(
+                    "UPDATE finance.monthly_withholdings SET due_on = $3
+                     WHERE id = $1 AND company_id = $2",
                 )
+                .bind(month.id())
+                .bind(company_id)
+                .bind(due_on)
+                .execute(&mut *conn)
+                .await
+                .map_err(write_error)?;
             }
+            let mut description = payable.description.clone();
+            if !guides.is_empty() {
+                description.push_str(&format!(" (guia {})", guides.len() + 1));
+            }
+            let mut title = Title::new(TitleDraft {
+                company_id,
+                kind: TitleKind::Payable,
+                partner_id: Some(month.payee_id()),
+                description: &description,
+                category_id: payable.category_id,
+                origin: TitleOrigin::MonthlyWithholding(month.id()),
+                installments: vec![InstallmentDraft {
+                    due_on,
+                    amount: withheld,
+                }],
+            })
+            .map_err(|_| conflict("titles"))?;
+            title
+                .number_after(guides.last().map_or(0, |guide| guide.title.origin_seq()))
+                .map_err(|_| conflict("titles"))?;
+            let opened = first.map(|_| title.id());
+            write_title(conn, &Stored::New(title), None).await?;
+            name_guide(conn, &entering, month.tax_id(), opened).await?;
+            continue;
         };
-        write_title(conn, &change, None).await?;
+        let named = (first != Some(receiving)).then_some(receiving);
+        name_guide(conn, &entering, month.tax_id(), named).await?;
+        let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
+        for guide in guides {
+            if guide.title.is_reversed() {
+                continue;
+            }
+            let (withheld, _) = withheld_on(
+                conn,
+                company_id,
+                month.tax_id(),
+                month.month(),
+                first,
+                Some(guide.title.id()),
+            )
+            .await?;
+            let delta = guide.delta_to(withheld);
+            if delta == 0 {
+                continue;
+            }
+            if delta < 0 && leaving && !forced && guide.paid() > 0 {
+                return Err(conflict("titles"));
+            }
+            let mut title = guide.title;
+            if title.can_adjust(delta) {
+                title.adjust(delta).map_err(|_| conflict("titles"))?;
+            } else if forced {
+                let referenced = referenced_installments(conn, title.id()).await?;
+                title
+                    .force_shrink(-delta, &referenced)
+                    .map_err(|_| conflict("titles"))?;
+            } else {
+                return Err(conflict("titles"));
+            }
+            write_title(conn, &Stored::Changed(title), None).await?;
+        }
     }
     Ok(())
 }
@@ -2136,7 +2196,8 @@ async fn check_recalculated_months(
            JOIN finance.monthly_withholdings m
              ON m.id = t.origin_id AND m.company_id = t.company_id
            WHERE t.company_id = $1 AND m.tax_id = $2 AND t.origin = 'monthly_withholding'
-             AND t.deleted_at IS NULL AND NOT (t.id = ANY($3)))",
+             AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL
+             AND NOT (t.id = ANY($3)))",
     )
     .bind(recalculated.company_id)
     .bind(recalculated.tax_id)

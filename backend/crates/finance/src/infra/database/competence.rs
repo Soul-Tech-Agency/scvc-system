@@ -10,8 +10,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::monthly_withholding_repository::MonthRow;
-use super::title_repository::{TitleRow, assemble};
-use super::unit_of_work::{apply_months, enqueue, referenced_installments, withheld_total};
+use super::title_repository::month_guides;
+use super::unit_of_work::{apply_months, enqueue, referenced_installments, withheld_on};
 use super::withholding_notices::write_notices;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::competence_mover::{
@@ -27,7 +27,7 @@ use crate::application::usecases::withholding_competence::{
     CompetenceAudit, CompetenceTrigger, competence_action, plan_digest,
 };
 use crate::enterprise::entities::monthly_withholding::{
-    MonthlyWithholding, MonthlyWithholdingRecord, adjusted_due_date, describe,
+    MonthlyWithholding, MonthlyWithholdingRecord, adjusted_due_date, describe, receiving_guide,
 };
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::value_objects::calendar::first_of_month;
@@ -584,28 +584,20 @@ async fn month_inputs(
     company_id: Uuid,
     keys: &BTreeSet<(Uuid, NaiveDate)>,
 ) -> Result<Vec<PlanMonth>, RepositoryError> {
+    let rows = month_rows(conn, company_id, keys).await?;
     let mut inputs = Vec::with_capacity(keys.len());
     for (tax_id, month) in keys {
-        let withheld = withheld_total(conn, company_id, *tax_id, *month).await?;
-        let rows = sqlx::query_as::<_, TitleRow>(
-            "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
-                    t.fiscal_invoice_id, t.version, t.created_at, t.deleted_at,
-                    t.origin_seq, t.reversed_by_offset_id
-             FROM finance.titles t
-             JOIN finance.monthly_withholdings m
-               ON m.id = t.origin_id AND m.company_id = t.company_id
-             WHERE t.company_id = $1 AND t.origin = 'monthly_withholding'
-               AND t.deleted_at IS NULL AND m.tax_id = $2 AND m.month = $3",
-        )
-        .bind(company_id)
-        .bind(tax_id)
-        .bind(month)
-        .fetch_all(&mut *conn)
-        .await?;
-        let payable = assemble(conn, rows).await?.into_iter().next();
-        let referenced = match &payable {
-            Some(title) => referenced_installments(conn, title.id()).await?,
+        let guides = match rows.get(&(*tax_id, *month)) {
+            Some(row) => month_guides(conn, company_id, row.id()).await?,
+            None => Vec::new(),
+        };
+        let first = guides.first().map(|guide| guide.title.id());
+        let payable = receiving_guide(&guides).cloned();
+        let payable_id = payable.as_ref().map(|guide| guide.title.id());
+        let (withheld, elsewhere) =
+            withheld_on(conn, company_id, *tax_id, *month, first, payable_id).await?;
+        let referenced = match payable_id {
+            Some(id) => referenced_installments(conn, id).await?,
             None => Vec::new(),
         };
         inputs.push(PlanMonth {
@@ -614,6 +606,7 @@ async fn month_inputs(
             withheld,
             payable,
             referenced,
+            elsewhere,
         });
     }
     Ok(inputs)
@@ -855,6 +848,7 @@ async fn write(
                     .entry(item.purchase_id)
                     .or_default()
                     .push(MonthlyWithholdingChange {
+                        purchase_id: item.purchase_id,
                         month: row,
                         delta,
                         payable: category_id.filter(|_| delta > 0).map(|category_id| {

@@ -317,13 +317,7 @@ impl UpdatePurchaseUseCase {
         };
 
         if purchase != stored || title.is_some() {
-            let months = month_changes(
-                &self.repositories,
-                actor,
-                purchase.competence().month(),
-                &deltas,
-            )
-            .await?;
+            let months = month_changes(&self.repositories, actor, &purchase, &deltas).await?;
             let mut books = Vec::new();
             if let Some(contract) = &contract {
                 books.extend(
