@@ -105,6 +105,45 @@ describe("SaleSplitPage", () => {
     expect(router.push).toHaveBeenCalledWith(`/comercial/vendas/${SALE_ID}`);
   });
 
+  it("opens a priced sale without contract with no line, so that only its price changes", async () => {
+    const success = vi.spyOn(notify, "success");
+    const bodies = serveSplit(() =>
+      aTicketToSplit({
+        status: "priced",
+        price_per_sack: 12_000,
+        value: 15_300_000,
+        unpriced_quantity: 0,
+        title_id: TITLE_ID,
+        title_amount: 15_300_000,
+        title_installments_count: 1,
+      }),
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    const price = await screen.findByRole("textbox", { name: /^Preço por saca da parte sem contrato/ });
+    expect(screen.getByRole("button", { name: "Adicionar contrato" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Contrato da linha/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Esta divisão é uma sugestão/)).not.toBeInTheDocument();
+    await userEvent.click(await save());
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(bodies).toEqual([]);
+
+    await userEvent.clear(price);
+    await userEvent.type(price, "11000");
+    await userEvent.click(await save());
+    const dialog = await screen.findByRole("alertdialog", { name: "Mudar a divisão desta venda?" });
+    expect(
+      within(dialog).getByText(
+        /^A conta da parte sem contrato, de R\$\s153\.000,00, é estornada e feita de novo, de R\$\s140\.250,00\.$/,
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mudar a divisão" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { version: 3, allocations: [], remainder_price_per_sack: 11_000, confirm_end_allocations: true },
+      ]),
+    );
+  });
+
   it("blocks a sum over the ticket, and the last line takes the exact kilograms left", async () => {
     const bodies = serveSplit(() => aTicketToSplit());
     renderPage(<SaleSplitPage id={SALE_ID} />);
@@ -146,19 +185,17 @@ describe("SaleSplitPage", () => {
     let bill: Partial<Sale> = { title_id: TITLE_ID, title_amount: 15_300_000, title_next_due_on: "2026-03-31" };
     serveSplit(() => aTicketToSplit({ status: "priced", price_per_sack: 12_000, value: 15_300_000, ...bill }));
     const first = renderPage(<SaleSplitPage id={SALE_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: /^Remover a linha 2/ }));
     expect(
-      screen.getByText(/^Venda avulsa: R\$\s114\.560,40\. A conta a receber vence em 31\/03\/2026\.$/),
+      await screen.findByText(/^Venda avulsa: R\$\s153\.000,00\. A conta a receber vence em 31\/03\/2026\.$/),
     ).toBeInTheDocument();
     expect(asked.queries).toEqual([]);
     first.unmount();
 
     bill = {};
     renderPage(<SaleSplitPage id={SALE_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: /^Remover a linha 2/ }));
     expect(
       await screen.findByText(
-        /^Venda avulsa: R\$\s114\.560,40\. A conta a receber vence em 15\/01\/2030: 5 dias úteis depois de hoje, o prazo padrão da companhia\.$/,
+        /^Venda avulsa: R\$\s153\.000,00\. A conta a receber vence em 15\/01\/2030: 5 dias úteis depois de hoje, o prazo padrão da companhia\.$/,
       ),
     ).toBeInTheDocument();
     expect(lastQuery(asked).get("on")).toBe(todayInBrasilia());

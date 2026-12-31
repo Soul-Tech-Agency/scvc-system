@@ -165,7 +165,7 @@ export function restFor(lines: readonly SplitLine[], index: number, total: numbe
 export type SplitStart = { lines: SplitLine[]; focus: number | null; suggested: boolean };
 
 export function startingLines(
-  sale: Pick<Sale, "allocations" | "quantity">,
+  sale: Pick<Sale, "allocations" | "quantity" | "status" | "contract_id">,
   suggestion: AllocationSuggestion,
   contractId: string | null,
 ): SplitStart {
@@ -180,7 +180,8 @@ export function startingLines(
       suggested: false,
     };
   }
-  if (lines.length > 0) return { lines, focus: null, suggested: false };
+  const pricedAlone = contractId === null && sale.contract_id === null && sale.status === "priced";
+  if (lines.length > 0 || pricedAlone) return { lines, focus: null, suggested: false };
   if (suggestion.lines.length > 0) {
     return {
       lines: suggestion.lines.map((line) => ({ contract: line.contract_id, quantity: line.quantity })),

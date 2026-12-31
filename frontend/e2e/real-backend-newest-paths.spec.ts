@@ -606,8 +606,8 @@ test("warns that the instalments end before a split sale's price changes", async
   const lost = "Estava em 3 parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.";
 
   await open(page, `/comercial/vendas/${saleId}/dividir`);
-  await expect(page.getByText(/^Esta divisão é uma sugestão/)).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Quantidade da linha 1, em kg" })).toHaveValue(/^6\.?000/);
+  await expect(page.getByRole("button", { name: "Adicionar contrato" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /^Contrato da linha/ })).toHaveCount(0);
   await page.getByRole("textbox", { name: /^Preço por saca da parte sem contrato/ }).fill("121,00");
   await expect(page.getByRole("listitem").filter({ hasText: lost })).toContainText("é estornada e feita de novo");
   expect((await bill(first)).installments).toHaveLength(3);
@@ -622,8 +622,8 @@ test("warns that the instalments end before a split sale's price changes", async
 
   await expect.poll(async () => (await sale()).title_id, { timeout: 30_000 }).not.toBe(first);
   const made = await bill((await sale()).title_id!);
-  expect(made.amount).toBe(2_823_333);
+  expect(made.amount).toBe(4_033_333);
   expect(made.installments).toEqual([expect.objectContaining({ amount: made.amount, due_on: dayInBrasilia(30) })]);
-  const { allocations } = await api<{ allocations: { quantity: number }[] }>(world, "get", `/sales/${saleId}`);
-  expect(allocations.map((part) => part.quantity)).toEqual([sacks(100)]);
+  const { allocations } = await api<{ allocations: unknown[] }>(world, "get", `/sales/${saleId}`);
+  expect(allocations).toEqual([]);
 });
