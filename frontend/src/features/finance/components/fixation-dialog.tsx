@@ -41,7 +41,7 @@ import { isCalendarDate } from "@/lib/validators";
 import { smallerOf, valueOf } from "@/lib/grain-value";
 
 import type { Contract } from "../api/contracts";
-import { REGISTER_FIXATION_PATH, useRegisterFixation } from "../api/fixations";
+import { REGISTER_FIXATION_PATH, useRegisterFixation, type Fixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
 import { contractWithPartner, fixationDue, fixationDueText, termsOf } from "../lib/contracts";
 import { contractPath } from "../lib/paths";
@@ -179,7 +179,7 @@ function FixationForm({
 }: {
   register: ReturnType<typeof useRegisterFixation>;
   contract: FixationContract;
-  onDone: () => void;
+  onDone: (fixation: Fixation) => void;
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -215,13 +215,13 @@ function FixationForm({
 
   const onSubmit = async (valid: FixationFormValues) => {
     setBlocking(null);
-    let alreadySaved: boolean;
+    let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
-      ({ alreadySaved } = await register.mutateAsync({
+      saved = await register.mutateAsync({
         answerLost: answerLost.current,
         contract_id: contract.id,
         ...valid,
-      }));
+      });
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;
       if (isFirstAnswerLost(error)) answerLost.current = true;
@@ -238,8 +238,8 @@ function FixationForm({
       }
       throw error;
     }
-    outcome.saved(alreadySaved, FIXATION_TEXTS.done);
-    if (!outcome.hasLeft()) onDone();
+    outcome.saved(saved.alreadySaved, FIXATION_TEXTS.done);
+    if (!outcome.hasLeft()) onDone(saved.fixation);
   };
 
   const locked = blocking?.locks === true;
@@ -345,7 +345,7 @@ export type FixationDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   contract: FixationContract | null;
-  onRegistered?: () => void;
+  onRegistered?: (fixation: Fixation) => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
 
@@ -392,9 +392,9 @@ export function FixationDialog({ open, onOpenChange, contract, onRegistered, onC
               key={`${contract.id}-${opening}`}
               register={register}
               contract={contract}
-              onDone={() => {
+              onDone={(fixation) => {
                 onOpenChange(false);
-                onRegistered?.();
+                onRegistered?.(fixation);
               }}
               onCancel={() => onOpenChange(false)}
             />

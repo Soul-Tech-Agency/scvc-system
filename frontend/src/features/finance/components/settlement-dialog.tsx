@@ -929,7 +929,7 @@ export function buyerNotPaidText(cents: number): string {
   return `O comprador ainda não pagou: ${formatMoney(cents)} em aberto nas vendas do contrato. A comissão pode ser paga mesmo assim.`;
 }
 
-const LOAD_ORIGINS: readonly string[] = ["purchase", "sale", "sale_allocation"];
+const LOAD_ORIGINS: readonly string[] = ["purchase", "sale", "sale_allocation", "fixation"];
 
 export function settlementDialogTitle(title: Pick<Title, "description">): string {
   return `Dar baixa em ${title.description}`;

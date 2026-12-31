@@ -25,7 +25,7 @@ import {
   ADVANCE_TEXTS,
   advanceMovesLabel,
   advanceReversalText,
-  loadOfText,
+  billOriginText,
   otherDeductions,
   registeredByText,
   reverseAdvanceName,
@@ -102,7 +102,7 @@ function MoveLine({
           formatDate(move.moved_on),
           `${what} ${formatMoney(move.amount)}`,
           move.account_name,
-          move.load_on ? loadOfText(move.load_on) : null,
+          move.load_on ? billOriginText(move.load_on, move.fixation) : null,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -231,7 +231,6 @@ function AdvancesList({
   const hasReversed =
     live.length < advances.items.length || live.some((advance) => advance.moves.some((move) => move.reversal));
   const rows = showReversed ? advances.items : live;
-  const saleToBeFixed = kind === "sale" && contract.pricing === "to_be_fixed" && contract.agreed_value == null;
   return (
     <>
       {live.length > 0 ? (
@@ -239,9 +238,6 @@ function AdvancesList({
       ) : (
         <p className="surface p-4 font-medium">{ADVANCE_TEXTS.none}</p>
       )}
-      {saleToBeFixed && advances.balance > 0 ? (
-        <p className="text-sm text-muted-foreground">{ADVANCE_TEXTS.saleToBeFixed}</p>
-      ) : null}
       {hasReversed ? (
         <div className="flex min-h-11 items-center gap-2 md:min-h-9">
           <Checkbox
@@ -347,6 +343,7 @@ export function ContractAdvancesSection({
                       amount: move.amount,
                       installments: 1,
                       others: otherDeductions(advances, move),
+                      asksLoad: move.fixation,
                     })
                 : null
             }

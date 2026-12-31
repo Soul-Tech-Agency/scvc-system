@@ -276,17 +276,21 @@ export function SaleFixationsSection({
   canRead,
   canRegister,
   canRemove,
+  showBills,
   headingRef,
   onRegister,
   onRemove,
+  onDeduct,
 }: {
   state: ListState<Fixation>;
   canRead: boolean;
   canRegister: boolean;
   canRemove: boolean;
+  showBills: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onRegister: () => void;
   onRemove: (fixation: Fixation) => void;
+  onDeduct: ((titleId: string) => void) | null;
 }) {
   const registerButton = canRegister ? (
     <Button type="button" variant="outline" onClick={onRegister}>
@@ -321,6 +325,7 @@ export function SaleFixationsSection({
             rows={sorted(rows)}
             rowKey={(row) => row.id}
             columns={columns}
+            asBlocks={showBills}
             block={(row) => (
               <>
                 <h3 className="font-medium">
@@ -332,8 +337,20 @@ export function SaleFixationsSection({
                     { label: "Preço", value: <Money value={row.price_per_sack} per="sc" /> },
                     { label: "Usada", value: partOfText(row.used_quantity, row.quantity) },
                     { label: "Conta a receber", value: <ReceivableCell fixation={row} /> },
+                    ...(showBills ? billPairs(billOfFixation(row), "Recebido").slice(1) : []),
                   ]}
                 />
+                {showBills ? (
+                  <DeductFromLoadButton
+                    bill={billOfFixation(row)}
+                    name={deductFromLoadName(
+                      { id: row.id, on: row.fixed_on },
+                      sorted(rows).map((each) => ({ id: each.id, on: each.fixed_on })),
+                      "fixação",
+                    )}
+                    onDeduct={onDeduct}
+                  />
+                ) : null}
                 {canRemove ? <RemoveFixationButton fixation={row} wide onRemove={() => onRemove(row)} /> : null}
               </>
             )}
@@ -420,6 +437,17 @@ type LoadBill = Pick<
 function billOfSale(sale: Sale, contract: Pick<Contract, "id">): LoadBill {
   const part = isSplitSale(sale) ? sale.allocations.find((each) => each.contract_id === contract.id) : undefined;
   return part ?? sale;
+}
+
+function billOfFixation(fixation: Fixation): LoadBill {
+  return {
+    title_id: fixation.receivable_id,
+    title_amount: fixation.receivable_amount,
+    title_settled_amount: fixation.receivable_settled_amount,
+    title_open_amount: fixation.receivable_open_amount,
+    title_advance_amount: fixation.receivable_advance_amount,
+    title_advance_available: fixation.receivable_advance_available,
+  };
 }
 
 function billPairs(bill: LoadBill, paid: string): { label: string; value: ReactNode }[] {

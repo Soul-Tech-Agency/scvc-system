@@ -55,6 +55,7 @@ import {
 import { FormDialog } from "./card-entry-dialogs";
 import { EffectLine } from "./contract-advance-dialogs";
 import { BlocksSkeleton, RefreshAlert } from "./detail-parts";
+import { usePaymentLoad } from "./payment-load";
 
 const API_ERRORS: ApiErrorOptions<DeductAdvanceInput> = {
   codes: {
@@ -364,6 +365,7 @@ export type DeductionToUndo = {
   amount: number;
   installments: number;
   others: number;
+  asksLoad?: boolean;
 };
 
 export function UndoDeductionDialog({
@@ -383,10 +385,16 @@ export function UndoDeductionDialog({
 }) {
   const queryClient = useQueryClient();
   const undo = useReverseNotCharged(companyId);
+  const asksLoad = target?.asksLoad === true;
+  const bill = useQuery({ ...titleQueryOptions(target?.titleId ?? "", companyId), enabled: open && asksLoad });
+  const load = usePaymentLoad(asksLoad ? bill.data?.payment_loads : undefined);
   return (
     <ConfirmDialog
       open={open && target !== null}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        if (!next) load.reset();
+        onOpenChange(next);
+      }}
       title={target ? undoDeductionTitle(target.amount) : ""}
       description={
         <>
@@ -401,6 +409,8 @@ export function UndoDeductionDialog({
       }
       confirmLabel={ADVANCE_TEXTS.undoDeduction}
       pendingLabel={ADVANCE_TEXTS.undoingDeduction}
+      notice={load.field}
+      confirmDisabled={load.missing || (asksLoad && bill.isPending)}
       reason={UNLINK_REASON}
       codes={["conflict", "installment_marked_for_reimbursement", "invalid", PERIOD_CLOSED]}
       codeHints={{ [PERIOD_CLOSED]: ADVANCE_TEXTS.onlyOwnerReopens }}
@@ -411,7 +421,7 @@ export function UndoDeductionDialog({
             ...titleQueryOptions(target.titleId, companyId),
             staleTime: 0,
           });
-          await undo.mutateAsync({ offsetId: target.offsetId, title_id: target.titleId, reason, version });
+          await undo.mutateAsync({ offsetId: target.offsetId, title_id: target.titleId, reason, version, ...load.body });
           notify.success(ADVANCE_TEXTS.deductionUndone);
         } catch (error) {
           void refreshAfterNotCharged(queryClient);

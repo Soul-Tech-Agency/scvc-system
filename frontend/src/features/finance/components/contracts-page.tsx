@@ -39,6 +39,7 @@ import {
 } from "../api/contracts";
 import { ContractsHeader } from "./contracts-tabs";
 import type { ContractListParams, ContractsTotalsParams } from "../api/keys";
+import { fixationToDeduct } from "../lib/advance-offers";
 import {
   ADVANCE_TEXTS,
   CONTRACT_ADVANCES_OFFERED,
@@ -74,8 +75,10 @@ import {
   contractPurchasePath,
   historyPath,
 } from "../lib/paths";
+import { useCanDeductAdvance } from "../lib/use-can-deduct-advance";
 import { CloseContractDialog, RemoveContractDialog } from "./contract-dialogs";
 import { ContractsTotalsPanel } from "./contracts-totals-panel";
+import { DeductAdvanceDialog } from "./deduct-advance-dialog";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import {
   ContractPrice,
@@ -449,6 +452,8 @@ function ContractsList() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [finished, setFinished] = useState(false);
+  const canDeduct = useCanDeductAdvance();
+  const [deducting, setDeducting] = useState<string | null>(null);
 
   if (isForbidden(contractsError)) return <ForbiddenState />;
 
@@ -952,7 +957,11 @@ function ContractsList() {
         open={confirming && dialog?.kind === "fix"}
         onOpenChange={closeDialog}
         contract={dialog?.kind === "fix" ? dialog.contract : null}
+        onRegistered={(fixation) => {
+          if (canDeduct) setDeducting(fixationToDeduct(fixation));
+        }}
       />
+      <DeductAdvanceDialog titleId={deducting} byItself onClose={() => setDeducting(null)} />
       <ContractLinkDialog
         open={confirming && dialog?.kind === "link"}
         onOpenChange={closeDialog}
