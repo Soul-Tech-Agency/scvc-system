@@ -60,7 +60,7 @@ On a phone the mark goes with the badges at the bottom ("[No estoque] [Manual] [
 
 "Limpar filtros" clears Origem too. The list opens on "Últimos 7 dias": a retroactive manual ticket is found by the number in the search together with "Todo o período", and the form takes the person to the ticket itself after saving.
 
-Room for S4: the "Possível duplicado" mark goes in the same wrapping marks row, and its filter in "Mais filtros"; nothing is drawn now.
+No mark "Possível duplicado" on both tickets (S4, replaced by the user on 2026-12-29): the later of a typed and a weighed ticket of the same load waits for a person, "Conferir duplicado" (`ticket-do-not-post.md`).
 
 ### Row menu
 
@@ -209,4 +209,4 @@ Not a screen: AC-19 (other modules read it as a ticket), AC-20 (audit), AC-21 (e
 
 - Q-A1 (ADR 0049): whether the closed-safra refusal also holds on a correction and on a person's repost. Q-M6: whether the no-future-date rule holds on a correction.
 - The API names of this file are the ADR's (proposed) and wait for the built contract.
-- Slices S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in "Mais dados" of the form), and S4 (the mark "Possível duplicado") add to these places and are not designed.
+- Slice S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in "Mais dados" of the form) adds to these places and is not designed.

@@ -2,7 +2,7 @@
 
 **Route:** `/balanca/tickets` · **Layout:** App · **Users:** the scale operator (phone or tablet: checks the tickets and where each one stands in the stock), the office clerk (finds a ticket, sees what is missing, corrects, relaunches), the owner or manager (follows the weighing); read-only for anyone with only `ticket:read` · **Permission to open:** owner or `ticket:read` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7)
 
-Rules: `backend/crates/weighing/docs/scales-and-import.md` (Import), `backend/crates/weighing/docs/tickets.md` (Ticket, Ticket usecases: get / list), `backend/crates/weighing/docs/stock.md` (Stock, Alerts), `backend/crates/weighing/docs/linking.md` (Linking scale codes to the system). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes section. Features: `docs/product/features/ticket-correction.md` (the "Corrigido" mark and filter), `docs/product/features/third-party-weighing.md` (the avulsa mark and filter), `docs/product/features/stock-final-weight.md` (the "Final" weight). Patterns: `design-system.md` 6.1, 6.2 (period, with the optional preset "Todo o período"), 6.6, 6.9 (ticket situations and marks), 6.12, 7.2, 7.4, 7.10 (a name the scale left blank), 8.
+Rules: `backend/crates/weighing/docs/scales-and-import.md` (Import), `backend/crates/weighing/docs/tickets.md` (Ticket, Ticket usecases: get / list), `backend/crates/weighing/docs/stock.md` (Stock, Alerts), `backend/crates/weighing/docs/linking.md` (Linking scale codes to the system). Routes: the module's `utoipa` annotations (`backend/crates/weighing/src/infra/http/ticket.rs`) and its Routes section. Features: `docs/product/features/ticket-correction.md` (the "Corrigido" mark and filter), `docs/product/features/third-party-weighing.md` (the avulsa mark and filter), `docs/product/features/stock-final-weight.md` (the "Final" weight), `docs/product/features/negative-producer-balance.md` (the "Saldo negativo" mark and filter). Patterns: `design-system.md` 6.1, 6.2 (period, with the optional preset "Todo o período"), 6.6, 6.9 (ticket situations and marks), 6.12, 7.2, 7.4, 7.10 (a name the scale left blank), 8.
 
 ## Purpose
 
@@ -52,9 +52,9 @@ Desktop:
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The first column carries three lines: the ticket's code as the link, the direction badge, and the scale's name in `text-muted-foreground`. "Situação" carries the situation badge and, beside it (wrapping), the marks "Corrigido" and "Avulsa".
+The first column carries three lines: the ticket's code as the link, the direction badge, and the scale's name in `text-muted-foreground`. "Situação" carries the situation badge and, beside it (wrapping), the marks "Corrigido", "Avulsa", and "Saldo negativo".
 
-Phone (360 px): the search and the period inline; the other filters inside a "Filtros" sheet (7 of them). Each ticket is a list item:
+Phone (360 px): the search and the period inline; the other filters inside a "Filtros" sheet. Each ticket is a list item:
 
 ```
 +--------------------------------+
@@ -115,6 +115,7 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 | Correção | "Correção: Todos" | Todos; Só corrigidos (`true`); Sem correção (`false`) | `corrigido` | `corrected` |
 | Desconto | "Desconto: Todos" | Todos; Um só ou nenhum, para conferir (`conferir`) | `desconto` | `single_discount_waiting` |
 | Peso | "Peso: Todos" | Todos; Para conferir (`conferir`): the scale tickets of 60.000 kg gross or more nobody checked | `peso` | `weight_check_waiting` |
+| Saldo negativo | "Saldo negativo: Todos" | Todos; Só com saldo negativo (`true`); Sem saldo negativo (`false`): the tickets with and without the mark "Saldo negativo" (Columns) | `negativo` | `negative_balance` |
 | Removidos | "Removidos: Não mostrar" | Não mostrar; Só removidos (`true`). Under the situation, each row says "Removido por {nome} em {data}. Motivo: {motivo}" or, for the ones removed before the reason was asked, "Removido em {data}. Sem motivo registrado."; the code is not a link and the menu has only "Ver histórico" | `removidos` | `removed` |
 | (chip) Um código de produto | "Só este produto da balança: {nome}" with an `X` | none; appears only when opened from the product codes list | `produto_balanca` (the id) | `product_alias_id` |
 | (chip) Um participante | "Só este participante: {nome}" with an `X` | none; appears only when opened from the participants list | `participante` (the id) | `participant_alias_id` |
@@ -134,10 +135,12 @@ The search is the way to find "the truck with this plate", "ticket 48213", or "M
 | Placa | the tractor plate; "—" when none. Hidden below 1024 px | left, `tabular-nums` | `tractor_plate` |
 | Líquido | `Quantity` in kg, the gross weight minus the tare, before the discounts. Hidden below 1024 px (between 768 and 1023 px it shares the "Final" cell, under the final weight, in `text-muted-foreground`) | right, `tabular-nums` | `net_weight_kg` |
 | Final | `Quantity` in kg, `font-medium`: the weight the stock uses, the net weight minus the discounts (the header has the hidden text "peso que vai para o estoque", and a line under the table says it, below). For a ticket the stock took before the final-weight rule (`stock_weight_kg` is `null` and the situation is Aguardando o estoque, No estoque, or Desfazendo no estoque) and that has discounts, a second line in `text-xs text-muted-foreground` says "lançado pelo líquido" (its `title` is "Lançado pelo peso líquido (regra anterior).") | right, `tabular-nums` | `final_weight_kg`, `stock_weight_kg`, `stock_status` |
-| Situação | the situation badge (6.9); beside it the marks "Corrigido" and "Avulsa" when they apply, wrapping | left | `stock_status`, `corrected`, `third_party` |
+| Situação | the situation badge (6.9); beside it the marks "Corrigido", "Avulsa", and "Saldo negativo" when they apply, wrapping | left | `stock_status`, `corrected`, `third_party`, `stock_negative_balance` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 **"Final" is marked as the weight the stock uses** (since "Stock by the final weight", `docs/product/features/stock-final-weight.md`, AC-14): the column is `font-medium`, and a line in `text-sm text-muted-foreground` right under the table, above the pager, says it in words: "Final: o peso que vai para o estoque (o líquido menos os descontos)." The line is plain text, not a tooltip, and it is shown whenever the table has rows. It replaces the old reading of "Líquido" as the weight the stock uses.
+
+**"Saldo negativo"** (#72, AC-5; built on 2026-12-31) marks the ticket whose posting left a balance below zero, a partner's or the company's own: the `warning` badge with `TriangleAlert` of the balances page. It tells what the posting did, so it stays after somebody covers the balance, and goes when the posting is undone or the ticket is sent again. It has no number, so everyone who reads tickets sees it. The ticket's page doesn't repeat it: the notice there says how the balance is today (`inventory/negative-balance.md`, section 1).
 
 The gross, tare, and net weights are whole kilograms (7.2, `base="kg"`), but **the final weight is a decimal string of up to 3 places** (`final_weight_kg`, like `stock_weight_kg`, `discount_weight_kg`, and a discount's `weight_kg`), because the discounts are exact to the gram: the "Final" cell writes it from the string with a comma and no trailing zeros ("33.442,5 kg"), never through a float and never rounded to a whole kilogram; comparing "Final" with "Líquido" (to show or hide the second line) is done on grams. The weights are shown without sacas in the list: the ticket's detail has the sacas of a grain ticket. The list's items carry `product.product_category`, `product_subcategory`, and `product_unit` like the detail (Q69), and the list does not use them: it stays in kilograms, as built. The names are the ones the scale sent with this ticket; linking never rewrites them (`weighing` Linking, rule 5). The plate is the API's normalized one: uppercase letters and digits only ("ABC1D23").
 
@@ -220,6 +223,12 @@ From `docs/product/features/stock-final-weight.md`:
 |---|---|
 | AC-14 (the tickets list marks "Final" as the weight the stock uses; weights with a fraction show it; a ticket sent before shows "Lançado pelo peso líquido (regra anterior).") | the `font-medium` "Final" column written with its decimals, the line under the table, and "lançado pelo líquido" (its `title` is the full sentence) |
 | AC-1 (a ticket answers `final_weight_kg` and `stock_weight_kg` as decimal strings) | the list reads `final_weight_kg`, `stock_weight_kg`, and `stock_status` to write the weight and to know a ticket was sent before the rule |
+
+From `docs/product/features/negative-producer-balance.md`:
+
+| AC | Where |
+|---|---|
+| AC-5 (the tickets list marks the ticket "Saldo negativo") | the "Saldo negativo" mark and the "Saldo negativo" filter |
 
 No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by `second_weighing_at DESC, id DESC`; filters `scale_id`, a period by `second_weighing_at`, `scale_code`, `direction`, `third_party`, `corrected`, `stock_status`, `product_alias_id`, `participant_alias_id`, `product_id`, `partner_id` (optionally with a partner type), and `search`; removed tickets are not listed; a pesagem avulsa is `Skipped` and never alerted.
 

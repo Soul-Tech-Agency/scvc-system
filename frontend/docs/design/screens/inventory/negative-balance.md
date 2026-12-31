@@ -23,6 +23,7 @@ A ticket **No estoque** whose API answer has `stock_negative_balance` (not `null
   - producer is the company (`own_stock`), grain (refused before the rule of 2026-12-30, EST-10, and not yet relaunched): "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Se o grão saiu mesmo, relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque." Any other product of the company, which can't go below zero: "O estoque da companhia não tem essa quantidade. Depois de lançada a entrada que faltou, relance o ticket." Button "Relançar no estoque" stays; "Registrar a venda" is **not** offered (a sale of the company's own grain to itself makes no sense);
   - a partner, any product (a ticket refused before the 2026-11-15 rule and not yet relaunched): the spec's AC-24 text, "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque." Button "Relançar no estoque" stays. The old row ("O produtor não tem essa quantidade no estoque. …") and the "só grão" text are gone.
 - **The re-sent tickets** (D6) simply appear as No estoque, with the alert; the audit line says "Relançado pelo sistema". Nothing to draw.
+- **In the tickets list** the ticket has the mark "Saldo negativo", and the filter "Saldo negativo" finds it (`weighing/tickets.md`, Filters and Columns; built on 2026-12-31).
 
 ## 2. The stock screen (`stock-balances.md`)
 
@@ -128,7 +129,6 @@ The API now sends negative owners and `owing_total`; `house_total` and `third_pa
 ## Open points
 
 - The texts of the ADR's table D9 are adopted as they are; "Devendo" and "Total no silo" (net) are the PO's labels (ADR open question 3): confirm.
-- The tickets list could filter `?negative_balance=true` (the API has it), and AC-5 asks for the mark "Saldo negativo" there; not designed in this slice.
 - Whether a member without `stock_balance:read` should see the card count is decided here as no (the count is a stock read).
 
 **Implementation:** Vitral (frontend against ADR D9 on MSW), QA Frontend; PO confirms the texts.
