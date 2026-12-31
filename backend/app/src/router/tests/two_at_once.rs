@@ -80,7 +80,11 @@ async fn two_people_marking_the_received_tickets_at_once_write_once(pool: PgPool
         .parse()
         .unwrap();
     let path = format!("/discount-aliases/{alias}");
-    let body = json!({ "moisture": true, "received_tickets": 1 });
+    let body = json!({
+        "moisture": true,
+        "received_tickets": 1,
+        "received_with_two_moistures": 0,
+    });
     let mut gate = api.pool.begin().await.unwrap();
     sqlx::query("SELECT 1 FROM weighing.discount_aliases WHERE id = $1 FOR UPDATE")
         .bind(alias)
@@ -134,7 +138,11 @@ async fn a_ticket_arriving_during_the_mark_is_counted_before_anything_is_written
         world.call(
             "PATCH",
             &path,
-            Some(json!({ "moisture": true, "received_tickets": 1 }))
+            Some(json!({
+                "moisture": true,
+                "received_tickets": 1,
+                "received_with_two_moistures": 0,
+            }))
         ),
         async {
             waiting_on_locks(&api.pool, 1).await;

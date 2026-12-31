@@ -1382,7 +1382,11 @@ impl TicketRepository for FakeStore {
         };
         let in_stock_situation = |status: StockStatus| {
             arrived(&|ticket| {
+                let excluded = ticket
+                    .pending_scale_removal()
+                    .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Excluded);
                 ticket.stock().status() == status
+                    && !(status == StockStatus::Rejected && excluded)
                     && !ticket.waits_as_possible_duplicate()
                     && !ticket.awaits_open_month()
                     && !ticket.waits_for_approval()

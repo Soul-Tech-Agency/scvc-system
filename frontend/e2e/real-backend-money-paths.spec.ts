@@ -77,7 +77,11 @@ test("prices a sale and creates its receivable once", async ({ page }) => {
   const { saleId, read } = await pendingSale(world);
 
   await open(page, `/comercial/vendas/${saleId}`);
-  await page.getByRole("button", { name: "Definir comprador e preço", exact: true }).click();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "A venda ainda não gerou conta a receber." })
+    .getByRole("button", { name: "Definir comprador e preço", exact: true })
+    .click();
   const dialog = page.getByRole("dialog", { name: "Definir o comprador e o preço" });
   await dialog.getByRole("textbox", { name: "Preço por saca" }).fill("130,00");
   await checkAccessible(page);
@@ -250,6 +254,7 @@ test("closes a harvest, refuses a purchase of it, and accepts it after reopening
     producer_id: producer.id,
     product_id: soy.productId,
     harvest_id: soy.harvestId,
+    spot_price: {},
     price_per_sack: 10_000,
   };
   await bought(world, { ...purchase, quantity: sacks(100) });

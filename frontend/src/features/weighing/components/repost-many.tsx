@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { errorMessage, isHandledByTheShell, isNetworkError } from "@/lib/api/api-error";
+import { errorMessage, isHandledByTheShell } from "@/lib/api/api-error";
+import { isLostAnswer } from "@/lib/api/register-key";
 import { formatCount } from "@/lib/formatters";
 
 import type { useRepostLoad } from "../api/refused-tickets";
@@ -59,7 +60,7 @@ export function RepostManyBar({
         if (answer === undefined) return;
         told.push({ id, text: answerOf(code, answer).text, entered: answer?.stock_status === "posted" });
       } catch (error) {
-        connected = !isNetworkError(error) && !isHandledByTheShell(error);
+        connected = !isLostAnswer(error) && !isHandledByTheShell(error);
         told.push({ id, text: `Ticket ${code}: ${errorMessage(error)}`, entered: false });
       }
     }
@@ -114,9 +115,7 @@ export function RepostManyBar({
             {asked.some((ticket) => ticket.closed_month) ? (
               <p>As de mês fechado esperam e entram sozinhas quando o mês for reaberto.</p>
             ) : null}
-            {asked.some((ticket) => ticket.direction === "outbound") ? (
-              <p>Alguma já foi lançada à mão como saída no Estoque? Desmarque, senão ela conta duas vezes.</p>
-            ) : null}
+            <p>Alguma já foi lançada à mão no Estoque? Desmarque, senão ela conta duas vezes.</p>
             <p role="status" className="sr-only">
               {step > 0 ? progress : null}
             </p>

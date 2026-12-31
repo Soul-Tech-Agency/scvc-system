@@ -1,0 +1,287 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { aCompany, aProduct, errorBody, pageOf } from "@/test/factories";
+
+import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handler, type Handlers } from "./support/mock-api";
+
+const company = aCompany({ id: "c1", name: "Cerealista Exemplo" });
+const at = "2026-10-01T12:00:00Z";
+
+const ok = (body: unknown): Handler => () => ({ status: 200, body });
+const list = (data: unknown[]): Handler => ok({ data });
+const broken: Handler = () => ({ status: 500, body: errorBody("internal", "Algo deu errado.") });
+
+const residue = aProduct({ id: "residuo", name: "Resíduo de Milho", category: "animal_feed", subcategory: "cracked_corn" });
+const admin = { id: "c-admin", kind: "administrative", name: "Administrativo", field_id: null, system: true, version: 1, created_at: at, deleted_at: null };
+const silo = { ...admin, id: "c-silo", kind: "silo", name: "Silo 3", system: false };
+
+const encontro = {
+  offset_id: "o1",
+  settled_on: "2026-12-10",
+  amount: 1_000,
+  reason: "Acordo com o parceiro",
+  partner_id: null,
+  partner_name: "Empresa Exemplo",
+  payable: { title_id: "t1", description: "Compra de soja", installment_number: 1 },
+  receivable: { title_id: "t2", description: "Adiantamento", installment_number: 1 },
+  created_by: null,
+  created_by_name: "João",
+  created_at: at,
+  payable_created_by: null,
+  payable_created_by_kind: "unknown",
+  payable_created_by_name: null,
+  payable_created_at: at,
+  reversed: null,
+};
+
+const salary = {
+  id: "p1",
+  employee_id: "e1",
+  employee_name: "José da Silva",
+  kind: "salary",
+  reference_month: "2026-09",
+  amount: 250_000,
+  days: null,
+  due_on: "2026-10-05",
+  category_id: "cat1",
+  category_name: "Salários",
+  notes: null,
+  status: "registered",
+  origin: "scheduled_salary",
+  open_amount: 250_000,
+  created_at: at,
+  title_id: "t1",
+  title_status: "open",
+  title_amount: 250_000,
+  title_description: "Salário 09/2026",
+  title_has_settlements: false,
+  title_installments_count: 1,
+  title_next_due_on: "2026-10-05",
+  title_overdue: false,
+  gross_amount: 250_000,
+  deducted_amount: null,
+  undeducted_advances: 0,
+  salary_lines: [],
+  version: 1,
+};
+const salaries = (rows: unknown[]): Handler =>
+  ok({ data: rows, meta: { page: 1, per_page: 100, total: rows.length, totals: { amount: rows.length * 250_000 } } });
+
+const nothing = { receivable: 0, payable: 0 };
+const forecast = (lines: unknown[]): Handler =>
+  ok({
+    data: {
+      today: "2026-10-15",
+      balance: 1_000_000,
+      before: nothing,
+      lines,
+      lowest_on: "2026-10-20",
+      lowest_balance: 300_000,
+      overdue: nothing,
+      undone: nothing,
+      payroll_hidden: false,
+      pending: { purchases: 0, sales: 0, contracts_to_deliver: 0, contracts_to_receive: 0, customer_credits: 0 },
+    },
+  });
+
+const difference = {
+  employee_id: "e-ana",
+  employee_name: "Ana Souza",
+  employee_purged: false,
+  payroll_run_employee_id: "line-ana",
+  purpose: "salary",
+  adjustment_origin_id: "line-ana",
+  net: 270_000,
+  origins: [],
+  payments: [{ id: "p1", amount: 300_000, paid: 0, due_on: "2026-11-07", reference_month: "2026-10-01" }],
+  difference: -30_000,
+  action: "replace",
+  blocked_reason: null,
+  payment_kind: "salary",
+  deadline: "2026-11-07",
+  unmatched_payroll_titles: [],
+};
+
+const allocation = {
+  employee_id: "e-ana",
+  partner_id: "p-ana",
+  employee_name: "Ana Souza",
+  employee_purged: false,
+  source: "fallback",
+  pending: true,
+  allocation_id: "a-ana",
+  default_allocation_id: "a-default",
+  lines: [{ cost_center_id: admin.id, share: 10_000 }],
+};
+
+const costs = (data: unknown[], total: number): Handler => ok({ data, meta: { competence: "2026-10-01", total, estimated: false } });
+
+type Screen = {
+  path: string;
+  heading: string;
+  data: Handlers;
+  loaded: string | RegExp;
+  empty: Handlers;
+  emptyText: string | RegExp;
+  action?: { role: "button" | "combobox"; name: string };
+};
+
+const screens: Screen[] = [
+  {
+    path: "/estoque/residuo-da-limpeza",
+    heading: "Resíduo da limpeza",
+    data: {
+      "GET /residue-settings": list([
+        { grain_product_id: "milho", grain_product_name: "Milho", residue_product_id: residue.id, residue_product_name: residue.name },
+      ]),
+      "GET /products": ok(pageOf([residue])),
+      "GET /products/*": ok({ data: residue }),
+    },
+    loaded: "O resíduo ainda não entra no estoque. A escolha fica guardada para quando começar.",
+    empty: { "GET /residue-settings": list([]) },
+    emptyText: "Nenhum produto de grão",
+    action: { role: "combobox", name: "Produto do resíduo de Milho (opcional)" },
+  },
+  {
+    path: "/financeiro/encontros-de-contas",
+    heading: "Encontros de contas",
+    data: { "GET /offsets": ok(pageOf([encontro], 20)), "GET /offsets/encontro-authors": list([]) },
+    loaded: /Compra de soja/,
+    empty: { "GET /offsets": ok(pageOf([], 20)), "GET /offsets/encontro-authors": list([]) },
+    emptyText: "Nenhum encontro de contas",
+  },
+  {
+    path: "/financeiro/pagamentos-a-funcionarios/salarios",
+    heading: "Salários do mês",
+    data: { "GET /employee-payments": salaries([salary]) },
+    loaded: "José da Silva",
+    empty: { "GET /employee-payments": salaries([]) },
+    emptyText: "Nenhum salário neste mês",
+    action: { role: "button", name: "Acréscimos e descontos de José da Silva" },
+  },
+  {
+    path: "/financeiro/previsao",
+    heading: "Previsão do caixa",
+    data: { "GET /finance/cash-forecast": forecast([{ from: "2026-10-20", to: "2026-10-20", receivable: 0, payable: 700_000, balance: 300_000 }]) },
+    loaded: "20/10/2026",
+    empty: { "GET /finance/cash-forecast": forecast([]) },
+    emptyText: "Nada a vencer neste prazo",
+  },
+  {
+    path: "/folha/conciliacao",
+    heading: "Conciliação",
+    data: { "GET /payroll/reconciliation": list([difference]) },
+    loaded: "Ana Souza",
+    empty: { "GET /payroll/reconciliation": list([]) },
+    emptyText: /^Nenhuma folha mensal em /,
+    action: { role: "button", name: "Usar o líquido do contador para Ana Souza" },
+  },
+  {
+    path: "/folha/configuracoes/setores",
+    heading: "Folha",
+    data: { "GET /payroll/cost-centers": list([admin, silo]) },
+    loaded: "Silo 3",
+    empty: { "GET /payroll/cost-centers": list([]) },
+    emptyText: "Nenhum setor",
+    action: { role: "button", name: "Novo setor" },
+  },
+  {
+    path: "/folha/rateio",
+    heading: "Rateio",
+    data: { "GET /payroll/cost-centers": list([admin, silo]), "GET /payroll/allocations": list([allocation]) },
+    loaded: "Ana Souza",
+    empty: { "GET /payroll/cost-centers": list([admin, silo]), "GET /payroll/allocations": list([]) },
+    emptyText: /^Nenhum funcionário em /,
+    action: { role: "button", name: "Mudar o rateio de Ana Souza" },
+  },
+  {
+    path: "/folha/relatorios/centros-de-custo",
+    heading: "Custo por setor",
+    data: {
+      "GET /payroll/reports/cost-centers": costs(
+        [{ cost_center_id: silo.id, name: silo.name, kind: silo.kind, removed: false, amount: 300_000, single_person: false, pending: false }],
+        300_000,
+      ),
+    },
+    loaded: "Silo 3",
+    empty: { "GET /payroll/reports/cost-centers": costs([], 0) },
+    emptyText: /^Nenhum custo de pessoal em /,
+  },
+];
+
+async function enter(page: Page, path: string, handlers: Handlers): Promise<string[]> {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) errors.push(message.text());
+  });
+  await storeActiveCompany(page, company.id);
+  await mockApi(page, { ...signedIn({ companies: [company] }), ...handlers });
+  await page.goto(path);
+  await waitForHydration(page);
+  return errors;
+}
+
+async function axeInBothThemes(page: Page) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    expect(await wcagViolations(page), colorScheme).toEqual([]);
+  }
+}
+
+async function sound(page: Page, errors: string[]) {
+  await axeInBothThemes(page);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect.poll(() => horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  expect(errors).toEqual([]);
+}
+
+test.describe("Screens new in this release", () => {
+  test.beforeEach(() => {
+    test.skip(!test.info().project.name.startsWith("desktop"), "the spec sets its own widths and themes");
+  });
+
+  for (const screen of screens) {
+    const heading = (page: Page) => page.getByRole("heading", { level: 1, name: screen.heading, exact: true });
+
+    test(`opens ${screen.path} with data`, async ({ page }) => {
+      const errors = await enter(page, screen.path, screen.data);
+      await expect(heading(page)).toBeVisible();
+      await expect(page.getByText(screen.loaded).first()).toBeVisible();
+      await sound(page, errors);
+    });
+
+    test(`opens ${screen.path} empty`, async ({ page }) => {
+      const errors = await enter(page, screen.path, screen.empty);
+      await expect(heading(page)).toBeVisible();
+      await expect(page.getByText(screen.emptyText).first()).toBeVisible();
+      await sound(page, errors);
+    });
+
+    test(`opens ${screen.path} with the API failing`, async ({ page }) => {
+      const failing = Object.fromEntries(Object.keys(screen.data).map((route) => [route, broken]));
+      const errors = await enter(page, screen.path, failing);
+      await expect(page.getByRole("button", { name: "Tentar de novo" }).first()).toBeVisible({ timeout: 15_000 });
+      await sound(page, errors);
+    });
+
+    const { action } = screen;
+    if (!action) continue;
+
+    test(`closes the window of ${screen.path} with Escape and gives the focus back`, async ({ page }) => {
+      const errors = await enter(page, screen.path, screen.data);
+      const opener = page.getByRole(action.role, { name: action.name });
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      const opened = page.getByRole("dialog").or(page.getByRole("alertdialog")).or(page.getByRole("listbox"));
+      await expect(opened.first()).toBeVisible();
+      await axeInBothThemes(page);
+      await page.keyboard.press("Escape");
+      await expect(opened).toHaveCount(0);
+      await expect(opener).toBeFocused();
+      expect(errors).toEqual([]);
+    });
+  }
+});

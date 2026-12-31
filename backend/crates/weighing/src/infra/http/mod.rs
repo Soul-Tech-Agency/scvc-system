@@ -4190,6 +4190,50 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_summary_counts_the_refused_loads_the_list_shows(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let stays = send_ticket(&api, &scale, "9001").await;
+        let deleted = send_ticket(&api, &scale, "9002").await;
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let read = async || {
+            let (_, summary) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
+            let (_, list) = api.owner(Method::GET, "/tickets/refused", None).await;
+            let shown: Vec<Value> = list["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|line| line["ticket"]["id"].clone())
+                .collect();
+            let summary = &summary["data"];
+            assert_eq!(summary["rejected"], list["meta"]["total"]);
+            assert_eq!(summary["ticket_ids"]["rejected"], json!(shown));
+            shown
+        };
+
+        put_presence(&api, &scale, "9002", presence(false, 30)).await;
+        let to_review = read().await;
+        let (status, accepted) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{deleted}/scale-removal/revert"),
+                Some(json!({ "reason": "test" })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{accepted}");
+        assert_eq!(accepted["data"]["scale_removal"]["status"], "excluded");
+        assert_eq!(to_review.len(), 2);
+        assert_eq!(read().await, [json!(stays)]);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn an_encoded_segment_reaches_the_route_with_its_decoded_id_and_never_another_route(
         pool: PgPool,
     ) {

@@ -1,7 +1,9 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
+import { ApiError } from "@/lib/api/api-error";
 import { api, dataOf } from "@/lib/api/client";
+import { LOST_ANSWER_CODE, isLostAnswer } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { SCHEDULED_JOB_WINDOW } from "@/lib/wait-window";
 
@@ -12,6 +14,8 @@ export type RefusedLoad = components["schemas"]["RefusedTicketData"];
 export type RefusedLoadPage = components["schemas"]["RefusedTicketListBody"];
 
 export const REFUSED_PER_PAGE = 100;
+const MAY_HAVE_BEEN_SENT =
+  "Não recebemos a resposta. O ticket pode ter sido enviado: confira na lista antes de relançar.";
 
 export async function fetchRefusedTickets(
   params: RefusedTicketListParams,
@@ -42,6 +46,16 @@ export function useRepostLoad() {
     };
   }, []);
 
+  const post = async (id: string): Promise<Ticket> => {
+    try {
+      return await repost.mutateAsync({ id, body: {} });
+    } catch (error) {
+      void queryClient.invalidateQueries({ queryKey: ticketKeys.lists() });
+      if (!isLostAnswer(error)) throw error;
+      throw new ApiError({ status: 0, code: LOST_ANSWER_CODE, message: MAY_HAVE_BEEN_SENT });
+    }
+  };
+
   const follow = async (sent: Ticket): Promise<Ticket | null | undefined> => {
     setWaiting((current) => [...current, sent]);
     let answer: Ticket | null = null;
@@ -57,5 +71,5 @@ export function useRepostLoad() {
     return answer;
   };
 
-  return { waiting, follow, post: (id: string) => repost.mutateAsync({ id, body: {} }) };
+  return { waiting, follow, post };
 }

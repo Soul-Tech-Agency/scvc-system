@@ -255,7 +255,10 @@ describe("TicketsPage", () => {
     expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
   });
 
-  it("takes who sees refused tickets to the refused loads, from the header and from the filter", async () => {
+  it.each([
+    { rejected: 3, months_closed: 2, shown: "(5)" },
+    { rejected: 0, months_closed: 2, shown: "(2)" },
+  ])("takes who sees refused tickets, also only of a closed month, to the refused loads: $shown", async ({ rejected, months_closed, shown }) => {
     serveTickets(() => [posted]);
     server.use(
       http.get("/scale-reviews/summary", ({ response }) =>
@@ -264,9 +267,9 @@ describe("TicketsPage", () => {
             removals: 0,
             changes: 0,
             reasons_pending: 0,
-            months_closed: 0,
+            months_closed,
             awaiting_links: 0,
-            rejected: 3,
+            rejected,
             possible_duplicates: 0,
             can_decide: false,
           },
@@ -275,7 +278,7 @@ describe("TicketsPage", () => {
     );
     renderPage(<TicketsPage />, { searchParams: "?situacao=rejected&periodo=todos" });
 
-    expect(await screen.findByRole("link", { name: "Recusados pelo estoque (3)" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: `Recusados pelo estoque ${shown}` })).toHaveAttribute(
       "href",
       "/balanca/tickets/recusados",
     );

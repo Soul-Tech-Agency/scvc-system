@@ -339,7 +339,8 @@ function TicketsList() {
   const [today] = useState(() => todayInBrasilia());
   const scales = useScales(1, { enabled: canReadScales });
   const duplicates = useTicketCount("conferir_duplicado");
-  const refused = useQuery(scaleReviewSummaryQueryOptions()).data?.rejected ?? 0;
+  const summary = useQuery(scaleReviewSummaryQueryOptions()).data;
+  const refused = summary ? summary.rejected + summary.months_closed : 0;
   const entriesFor = useTicketListEntries();
   const chips = useChipNames(filters.participante, filters.produto_balanca);
   const names = useFilterNames(filters.produto, filters.parceiro);

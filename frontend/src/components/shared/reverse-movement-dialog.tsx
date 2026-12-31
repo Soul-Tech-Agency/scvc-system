@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
+import { ClosedHarvestHint } from "@/components/shared/closed-harvest-hint";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import {
   NEGATIVE_BALANCE_UNCONFIRMED,
@@ -53,6 +54,7 @@ const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
   input_purchase: "Compra de insumos estornada.",
 };
 
+const CLOSING_IN_FORCE = "harvest_closing_in_force";
 const REREAD_CODES = ["movement_not_reversible", "conflict"];
 
 export function reverseMovementTitle(record: ReversibleRecord, productName: string | null): string {
@@ -119,7 +121,7 @@ export function ReverseMovementDialog({
       codes={[
         "insufficient_stock",
         "movement_not_reversible",
-        "harvest_closing_in_force",
+        CLOSING_IN_FORCE,
         TITLE_HAS_SETTLEMENTS,
         NEGATIVE_BALANCE_UNCONFIRMED,
       ]}
@@ -127,6 +129,9 @@ export function ReverseMovementDialog({
         insufficient_stock: INSUFFICIENT_STOCK_HINTS[record],
         [NEGATIVE_BALANCE_UNCONFIRMED]: REVERSE_NEGATIVE_QUESTION,
         [TITLE_HAS_SETTLEMENTS]: (error) => RefusedTitleLink({ error }),
+        [CLOSING_IN_FORCE]: (error) => (
+          <ClosedHarvestHint harvestId={isApiError(error) ? error.details.harvest_id : null} />
+        ),
       }}
       notice={notice}
       onError={(error) => {

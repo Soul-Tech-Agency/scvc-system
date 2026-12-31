@@ -25292,7 +25292,7 @@ export interface components {
             moisture?: boolean | null;
             /**
              * Format: int32
-             * @description The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change (`tickets`). Only a person
+             * @description The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change (`tickets`). Only a person may send it, never an integration key
              */
             received_tickets?: number | null;
             /**
@@ -73611,7 +73611,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What waits for a person, each count with its filter in `GET /tickets`: `removals`, deleted at the scale, to review (`scale_review=removal`); `changes`, changed at the scale, to review (`scale_review=change`); `reasons_pending`, deleted without a reason (`scale_review=reason_pending`); `months_closed`, waiting for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links`, waiting for a link (`stock_status=awaiting_links`); `rejected`, refused by the stock, without the closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`); `possible_duplicates` (`possible_duplicate=true`); `awaiting_approval` (`manual_approval=waiting`); `single_discounts`, entries with one discount or none to check (`single_discount_waiting=true`). `ticket_ids`: the last 200 of each count. `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
+            /** @description What waits for a person, each count with its filter in `GET /tickets`: `removals`, deleted at the scale, to review (`scale_review=removal`); `changes`, changed at the scale, to review (`scale_review=change`); `reasons_pending`, deleted without a reason (`scale_review=reason_pending`); `months_closed`, waiting for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links`, waiting for a link (`stock_status=awaiting_links`); `rejected`, refused by the stock, without the closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`) nor, as in `GET /tickets/refused`, the ones whose deletion at the scale was accepted; `possible_duplicates` (`possible_duplicate=true`); `awaiting_approval` (`manual_approval=waiting`); `single_discounts`, entries with one discount or none to check (`single_discount_waiting=true`). `ticket_ids`: the last 200 of each count. `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
             200: {
                 headers: {
                     [name: string]: unknown;

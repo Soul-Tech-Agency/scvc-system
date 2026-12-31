@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { LOST_ANSWER_CODE } from "@/lib/api/register-key";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
@@ -51,6 +52,7 @@ const REFUSED_TITLE = "Cargas recusadas pelo estoque";
 const CLOSED_TITLE = "De mês fechado";
 const TOUCH_LINK = "max-md:inline-flex max-md:min-h-11 max-md:items-center";
 const REFUSED_CODES = {
+  [LOST_ANSWER_CODE]: null,
   ticket_not_repostable: null,
   old_ticket_in_review: null,
   manual_ticket_harvest_closed: null,
@@ -145,16 +147,14 @@ function RepostNotice({ load, older }: { load: RefusedLoad; older: boolean }) {
       {older ? <p>Há uma carga mais antiga deste dono e produto. Relance a mais antiga primeiro.</p> : null}
       {month ? <p>{repostWarning(month)}</p> : null}
       {month && lacksBalance(load) ? <p>Se ainda faltar saldo nesse dia, o estoque recusa de novo.</p> : null}
-      {leaves ? (
-        <p>
-          {`Já lançou esta carga à mão como saída no Estoque? Se sim, não relance${
-            canBeCovered(ticket) ? ": use «Não lançar» no ticket" : ""
-          }, senão ela conta duas vezes. `}
-          <TextLink href={link.href} className="max-md:py-2">
-            {link.label}
-          </TextLink>
-        </p>
-      ) : null}
+      <p>
+        {`Já lançou esta carga à mão como ${leaves ? "saída" : "entrada"} no Estoque? Se sim, não relance${
+          canBeCovered(ticket) ? ": use «Não lançar» no ticket" : ""
+        }, senão ela conta duas vezes. `}
+        <TextLink href={link.href} className="max-md:py-2">
+          {link.label}
+        </TextLink>
+      </p>
     </div>
   );
 }
@@ -317,11 +317,11 @@ function RefusedLoads() {
         last ? (
           <EmptyState
             icon={PackageCheck}
-            title={sentLoad ? "Nenhuma outra carga recusada" : "Nenhuma carga recusada"}
+            title={sentLoad ? "Nenhuma outra carga recusada" : "Nenhuma carga recusada agora"}
             description={
               sentLoad
                 ? waitsForStockText(sentLoad)
-                : "Todas as cargas que o estoque recusou já foram resolvidas. As excluídas na balança não aparecem aqui."
+                : "Uma carga recém-relançada só volta aqui se o estoque recusar de novo. As excluídas na balança não aparecem aqui."
             }
             action={
               <Button asChild variant="outline">
@@ -422,7 +422,6 @@ function RefusedLoads() {
           pendingLabel="Relançando…"
           onConfirm={() => repost(asked.ticket)}
           blockingCodes={REFUSED_CODES}
-          onError={() => void loads.refetch()}
           onCloseAutoFocus={(event) => {
             if (!sent.current) return;
             event.preventDefault();

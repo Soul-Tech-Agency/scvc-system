@@ -211,6 +211,12 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         received: Option<ReceivedTickets>,
     ) -> Result<Option<ReceivedTickets>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('discount-mark:' || $1::text, 0))",
+        )
+        .bind(alias.company_id())
+        .execute(&mut *tx)
+        .await?;
         let before: Option<bool> = sqlx::query_scalar(
             "SELECT moisture FROM weighing.discount_aliases
              WHERE id = $1 AND company_id = $2
@@ -539,6 +545,56 @@ mod tests {
         let answers = [one.unwrap(), other.unwrap()];
         assert!(
             answers.contains(&None) && answers.contains(&seen(0)),
+            "{answers:?}"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_codes_marked_at_the_same_instant_are_counted_one_after_the_other(pool: PgPool) {
+        let world = PgWorld::new(pool.clone()).await;
+        let mut request = world.request();
+        request.discounts.push(ImportedDiscountRequest {
+            external_id: "2".to_string(),
+            name: "Umidade extra".to_string(),
+            measured_value: Some(decimal("14.5")),
+            discount_percentage: None,
+            weight_kg: decimal("10"),
+        });
+        let received = world.import(request).await;
+        let repository = PgDiscountAliasRepository::new(pool.clone());
+        let one_ticket = |with_two_moistures| {
+            Some(ReceivedTickets {
+                tickets: 1,
+                with_two_moistures,
+            })
+        };
+        let mark = async |index: usize| {
+            let code = received.discounts()[index].alias_id();
+            let mut alias = repository
+                .find_scale_alias(world.company_id(), code)
+                .await
+                .unwrap()
+                .unwrap();
+            alias.mark(true, false).unwrap();
+            repository
+                .save(&alias, &action(code), one_ticket(0))
+                .await
+                .unwrap()
+        };
+        let mut holds_the_writes = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE weighing.discount_moisture_changes IN SHARE MODE")
+            .execute(&mut *holds_the_writes)
+            .await
+            .unwrap();
+
+        let (one, other, ()) = tokio::join!(mark(0), mark(1), async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            holds_the_writes.commit().await.unwrap();
+        });
+
+        let answers = [one, other];
+        assert!(
+            answers.contains(&None) && answers.contains(&one_ticket(1)),
             "{answers:?}"
         );
     }

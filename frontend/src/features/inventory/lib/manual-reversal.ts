@@ -30,8 +30,6 @@ export const MANUAL_REVERSE_TEXTS = {
   back: "Voltar",
   confirmNegative: "Estornar assim",
   companyStockLacks: "O estoque já não tem a quantidade que este ajuste adicionou.",
-  closingLink: "Ver a safra",
-  ownerReopens: "Só o dono da companhia pode reabrir o fechamento.",
   network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
 } as const;
 

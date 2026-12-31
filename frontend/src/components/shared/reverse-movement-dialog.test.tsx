@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { useState } from "react";
@@ -16,7 +16,7 @@ import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import { aMovement, aMovementLine, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { renderInCompany } from "@/test/render";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import {
   ReverseMovementDialog,
@@ -175,24 +175,36 @@ describe("ReverseMovementDialog", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  it("keeps a closed harvest inside the dialog, with what to do first", async () => {
+  it.each([
+    ["the owner", undefined, { href: "/estoque/safras/h1", saysWho: false }],
+    [
+      "who may read the closings",
+      restrictedTo("harvest:read", "finance_report:read"),
+      { href: "/estoque/safras/h1", saysWho: true },
+    ],
+    ["who may not", restrictedTo("harvest:read"), { href: null, saysWho: true }],
+  ])("keeps a closed harvest inside the dialog, with the way to its closing, for %s", async (_, membership, expected) => {
+    const message = "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de estornar esta compra.";
     server.use(
-      http.post("/movements/{id}/reverse", ({ response }) =>
-        response(422).json(
-          errorBody(
-            "harvest_closing_in_force",
-            "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de estornar esta compra.",
-          ),
+      http.post("/movements/{id}/reverse", () =>
+        HttpResponse.json(
+          { error: { code: "harvest_closing_in_force", message, field: null, harvest_id: "h1" } },
+          { status: 422 },
         ),
       ),
     );
-    renderInCompany(<Harness />);
+    renderInCompany(<Harness />, { membership });
 
     await openDialog();
     await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Reabra o fechamento da safra antes de estornar esta compra.",
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    const link = within(alert).queryByRole("link", { name: "Ver a safra" });
+    if (expected.href === null) expect(link).toBeNull();
+    else expect(link).toHaveAttribute("href", expected.href);
+    expect(within(alert).queryAllByText("Só o dono da companhia pode reabrir o fechamento.")).toHaveLength(
+      expected.saysWho ? 1 : 0,
     );
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });

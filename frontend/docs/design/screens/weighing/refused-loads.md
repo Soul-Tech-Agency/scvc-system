@@ -11,10 +11,10 @@ API: `GET /tickets/refused?page=&per_page=`, `POST /tickets/{id}/repost` with `{
 | From | How |
 |---|---|
 | Bell card "Recusados pelo estoque" (the toast's "Ver avisos" opens it) | the card leads here (`scale-review-banner.md`) |
-| Tickets page header | `outline` button "Recusados pelo estoque ({n})" when `GET /scale-reviews/summary.rejected` > 0 |
+| Tickets page header | `outline` button "Recusados pelo estoque ({n})", with `rejected` + `months_closed` of `GET /scale-reviews/summary`, while it is above 0 |
 | Tickets filtered by "Recusado pelo estoque" | "Para ver por que o estoque recusou cada carga, abra as cargas recusadas." with a link |
 
-The numbers may differ: `rejected` leaves out the closed months, which this page shows, and counts the tickets whose deletion at the scale was accepted, which this page leaves out. The closed-month card keeps its destination.
+The bell's card counts only `rejected`: the closed months, which this page and the button also count, have a card of their own, which keeps its destination. All of them leave out the tickets whose deletion at the scale was accepted.
 
 ## Layout
 
@@ -69,7 +69,7 @@ The first line that applies shows under the reason. With one, there is no button
 | Case | Text | Link |
 |---|---|---|
 | `ticket.old_ticket_in_review` | "Este ticket pode ser o refeito do ticket {código}, excluído na balança. Enquanto ninguém decidir o {código} em «Exclusões», este não entra no estoque." (+ "O mês {mm/aaaa} também está fechado.") | "Abrir Exclusões" |
-| `insufficient_stock` | "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance." | "Abrir ticket {código}" |
+| `insufficient_stock` | "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance. Se a safra estiver fechada, um dono precisa reabrir antes." | "Abrir ticket {código}" |
 | `awaiting_links` | "Confira o produto e o produtor, vincule ou corrija, e relance." | the same |
 | `ticket_not_for_stock` | "Este ticket não vai ao estoque como está: confira o produto e o peso." | the same |
 | `application_required` | "Defensivo e fertilizante da fazenda só saem por uma aplicação no talhão, ou com o comprador vinculado no ticket." | the same |
@@ -97,20 +97,20 @@ The first line that applies shows under the reason. With one, there is no button
 - "Saldo hoje: {x}. Depois, só com esta: {y}.", and on an exit from several harvests "O grão sai nesta ordem: {safras}.";
 - an older load of the same owner and product that can be sent is on the page: "Há uma carga mais antiga deste dono e produto. Relance a mais antiga primeiro.";
 - closed month: "O mês {mm/aaaa} está fechado. Se você relançar agora, o ticket espera e entra sozinho quando o mês for reaberto." and, when the balance is short, "Se ainda faltar saldo nesse dia, o estoque recusa de novo.";
-- exit: "Já lançou esta carga à mão como saída no Estoque? Se sim, não relance: use «Não lançar» no ticket, senão ela conta duas vezes." with the link "Abrir ticket {código}" (without the middle part when the ticket can't be marked "Não lançar").
+- always: "Já lançou esta carga à mão como {entrada|saída} no Estoque? Se sim, não relance, senão ela conta duas vezes." with the link "Abrir ticket {código}"; on an exit that can be marked "Não lançar", "…não relance: use «Não lançar» no ticket, senão…".
 
-Buttons "Cancelar" / "Relançar". The ticket's harvest is kept (to change it, open the ticket). A refusal of the API shows its sentence in the dialog, with "Fechar", and the list is read again.
+Buttons "Cancelar" / "Relançar". The ticket's harvest is kept (to change it, open the ticket). A refusal of the API shows its sentence in the dialog, with "Fechar", and the list is read again. So does a lost answer (no connection, 408 or 5xx), which says "Não recebemos a resposta. O ticket pode ter sido enviado: confira na lista antes de relançar.": the ticket is not followed, and the server refuses a second sending.
 
 **The answer.** Sending is not posting: toast "Ticket {código} enviado ao estoque.", focus on the heading, and the ticket is asked again every 5 s, up to 90 s (6.13). Then a toast says "Ticket {código} foi lançado no estoque.", "Ticket {código} foi recusado de novo: {motivo}", "Ticket {código} espera o mês reabrir e entra sozinho." or "Ticket {código} ainda sem resposta do estoque. Confira daqui a pouco.", and the list is read again. Until then the other loads of the same product wait, because each balance counts one load alone. Leaving the page ends the wait; the stock decides all the same.
 
-**Relançar várias (built, off).** `REPOST_MANY_ACTIVE` in `lib/refused-loads.ts`; turn it on with the server's `COMPANY_NEGATIVE_ACTIVE` (EST-10), because until then an own load beyond the balance is refused again. A checkbox on each load that has "Relançar"; above the list "Marque as cargas que quer relançar.", "Marcar todas" (this page only) and "Relançar {n} marcadas". Dialog "Relançar {n} cargas?": "Vão uma de cada vez, da mais antiga à mais nova. Uma recusa não impede as outras." and, with any exit, "Alguma já foi lançada à mão como saída no Estoque? Desmarque, senão ela conta duas vezes." One request per ticket, oldest weighing first, each only after the stock answered the one before; the button counts "Enviando 3 de 5…" and the dialog closes only at the end. Then one line per ticket stays above the list, with the answer or the API's message, and what did not enter stays marked; a lost connection stops the rest ("Ticket {código} não foi enviado.").
+**Relançar várias (built, off).** `REPOST_MANY_ACTIVE` in `lib/refused-loads.ts`; turn it on with the server's `COMPANY_NEGATIVE_ACTIVE` (EST-10), because until then an own load beyond the balance is refused again. A checkbox on each load that has "Relançar"; above the list "Marque as cargas que quer relançar.", "Marcar todas" (this page only) and "Relançar {n} marcadas". Dialog "Relançar {n} cargas?": "Vão uma de cada vez, da mais antiga à mais nova. Uma recusa não impede as outras." and "Alguma já foi lançada à mão no Estoque? Desmarque, senão ela conta duas vezes." One request per ticket, oldest weighing first, each only after the stock answered the one before; the button counts "Enviando 3 de 5…" and the dialog closes only at the end. Then one line per ticket stays above the list, with the answer or the API's message, and what did not enter stays marked; a lost answer stops the rest ("Ticket {código} não foi enviado.").
 
 ## States
 
 | State | What the user sees |
 |---|---|
 | Loading | header at once, `LoadingState`; reloading at `opacity-60`, `aria-busy` |
-| Empty | `PackageCheck`, "Nenhuma carga recusada", "Todas as cargas que o estoque recusou já foram resolvidas. As excluídas na balança não aparecem aqui.", "Ver tickets" (the list filtered by "Recusado pelo estoque") |
+| Empty | `PackageCheck`, "Nenhuma carga recusada agora", "Uma carga recém-relançada só volta aqui se o estoque recusar de novo. As excluídas na balança não aparecem aqui." (never that all is solved: a load sent by another person, or before leaving the page, may still have no answer), "Ver tickets" (the list filtered by "Recusado pelo estoque") |
 | Empty while a load waits for the stock | "Nenhuma outra carga recusada", "Esperando a resposta do estoque sobre o ticket {código}." |
 | Only closed month | "Nenhuma carga para corrigir nesta página", "As que aparecem são de mês fechado e estão abaixo.", above that group |
 | Error / no permission | `Alert` with the API message and "Tentar de novo" / `ForbiddenState` |

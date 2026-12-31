@@ -20,7 +20,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 pub struct UpdateDiscountAliasBody {
     moisture: Option<bool>,
     impurity: Option<bool>,
-    /// The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change (`tickets`). Only a person
+    /// The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change (`tickets`). Only a person may send it, never an integration key
     received_tickets: Option<u32>,
     /// Goes with `received_tickets`, never alone: how many of them that answer says would have two moistures (`with_two_moistures`)
     received_with_two_moistures: Option<u32>,
