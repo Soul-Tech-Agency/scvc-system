@@ -359,8 +359,8 @@ pub trait InvoiceRepository: Send + Sync {
     ) -> Result<(), RepositoryError>;
 
     /// Saves what a person changed in a received note: its data when `typed`, and its link when it
-    /// comes with the `guard`, asked under the note's lock. `expected` is the operation the person
-    /// saw (`check_expected_link`).
+    /// comes with the `guard`, asked under the locks of the note and of its ticket. `expected` is the
+    /// operation the person saw (`check_expected_link`).
     async fn save_received(
         &self,
         invoice: &Invoice,
@@ -389,7 +389,7 @@ pub trait InvoiceRepository: Send + Sync {
 
     /// Ties a received note to `ticket`, or unties it; a conflict when its ticket is no longer
     /// `previous`, and refused when another note has `ticket` (`ticket_has_invoice`). `guard` is
-    /// asked about a tie under the note's lock.
+    /// asked about a tie under the locks of the note and of the ticket.
     async fn save_ticket(
         &self,
         invoice: &Invoice,

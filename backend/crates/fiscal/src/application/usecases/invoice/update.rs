@@ -64,12 +64,23 @@ fn naming(actor: &Actor, purchase: InvoiceOperation, message: &str) -> UseCaseEr
 
 pub struct FinanceTitleGuard<'a> {
     pub finance: Arc<dyn FinanceDirectory>,
+    /// Where the note's ticket is, asked under its lock; without it any ticket counts as putting
+    /// the load in the stock.
+    pub tickets: Option<&'a dyn TicketDirectory>,
     pub actor: &'a Actor,
-    /// The note's ticket when it puts nothing in the stock, asked before the lock: another one found
-    /// tied under it counts.
-    pub idle_ticket: Option<Uuid>,
-    /// The note's ticket when it was removed, asked before the lock too.
-    pub removed_ticket: Option<Uuid>,
+}
+
+impl FinanceTitleGuard<'_> {
+    async fn puts_in_stock(&self, ticket_id: Uuid) -> Result<bool, UseCaseError> {
+        match self.tickets {
+            Some(tickets) => {
+                tickets
+                    .puts_in_stock(self.actor.company_id(), ticket_id)
+                    .await
+            }
+            None => Ok(true),
+        }
+    }
 }
 
 #[async_trait]
@@ -101,17 +112,22 @@ impl TitleGuard for FinanceTitleGuard<'_> {
             return Err(rule("invoice_has_title", HAS_TITLE));
         }
         if let Some(InvoiceOperation::InputPurchase(id)) = operation
-            && let Some(ticket) = tied.filter(|ticket| self.idle_ticket != Some(ticket.id))
+            && let Some(ticket) = tied
+            && self.puts_in_stock(ticket.id).await?
             && self
                 .finance
                 .input_purchase_of_note(company_id, invoice_id, Some(id))
                 .await?
                 .is_some_and(|purchase| purchase.puts_supplies_in_stock())
         {
+            let removed = match self.tickets {
+                Some(tickets) => tickets.weighed(company_id, ticket.id).await?.is_none(),
+                None => false,
+            };
             return Err(has_ticket(
                 self.actor,
-                &ticket.code,
-                self.removed_ticket == Some(ticket.id),
+                ticket,
+                removed,
                 "ligar a nota à compra de insumos",
             ));
         }
@@ -123,8 +139,12 @@ impl TitleGuard for FinanceTitleGuard<'_> {
     async fn check_tie(
         &self,
         invoice_id: Uuid,
+        ticket_id: Uuid,
         input_purchase: Option<Uuid>,
     ) -> Result<(), UseCaseError> {
+        if !self.puts_in_stock(ticket_id).await? {
+            return Ok(());
+        }
         let purchase = self
             .finance
             .input_purchase_of_note(self.actor.company_id(), invoice_id, input_purchase)
@@ -171,26 +191,6 @@ impl UpdateInvoiceUseCase {
             finance,
             tickets,
         }
-    }
-
-    /// The note's ticket as `idle_ticket` and as `removed_ticket`.
-    async fn tied_ticket(
-        &self,
-        invoice: &Invoice,
-    ) -> Result<(Option<Uuid>, Option<Uuid>), UseCaseError> {
-        let company_id = invoice.company_id();
-        let tied = self
-            .invoice_repository
-            .ticket(company_id, invoice.id())
-            .await?;
-        let Some(ticket) = tied else {
-            return Ok((None, None));
-        };
-        if !self.tickets.puts_in_stock(company_id, ticket.id).await? {
-            return Ok((Some(ticket.id), None));
-        }
-        let weighed = self.tickets.weighed(company_id, ticket.id).await?;
-        Ok((None, weighed.is_none().then_some(ticket.id)))
     }
 
     pub async fn handle(
@@ -291,21 +291,10 @@ impl UpdateInvoiceUseCase {
             .before(before)
             .after(after)
             .personal_fields(PERSONAL_FIELDS);
-        let to_supplies = link_changed
-            && matches!(
-                invoice.operation(),
-                Some(InvoiceOperation::InputPurchase(_))
-            );
-        let (idle_ticket, removed_ticket) = if to_supplies {
-            self.tied_ticket(&invoice).await?
-        } else {
-            (None, None)
-        };
         let guard = FinanceTitleGuard {
             finance: self.finance.clone(),
+            tickets: Some(self.tickets.as_ref()),
             actor,
-            idle_ticket,
-            removed_ticket,
         };
         self.invoice_repository
             .save_received(
@@ -658,9 +647,12 @@ mod tests {
                 .await;
 
                 match saved {
-                    Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                    Err(UseCaseError::Detailed(refusal)) => {
+                        let message = &refusal.message;
                         assert!(refused, "{status} {message}");
-                        assert_eq!(code, "invoice_has_ticket");
+                        assert_eq!(refusal.code, "invoice_has_ticket");
+                        let told = named.contains("48213").then_some(ticket.id);
+                        assert_eq!(refusal.ticket_id, told);
                         assert!(message.contains(named), "{message}");
                         assert!(message.contains("Para ligar a nota à compra de insumos,"));
                     }
@@ -704,12 +696,12 @@ mod tests {
         )
         .await;
 
-        let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = refused else {
+        let Err(UseCaseError::Detailed(refusal)) = refused else {
             panic!("expected invoice_has_ticket");
         };
-        assert_eq!(code, "invoice_has_ticket");
+        assert_eq!(refusal.code, "invoice_has_ticket");
         assert_eq!(
-            message,
+            refusal.message,
             "Esta nota está ligada ao ticket 48213, que foi excluído. Para ligar a nota à compra de insumos, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
         );
     }

@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::nfe::CompanyRole;
+use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::purchase_draft::is_entry;
 use super::ticket::{TicketView, ticket_of};
 use super::today_brasilia;
 use crate::application::ports::finance_directory::{
@@ -70,6 +72,8 @@ pub struct InvoiceDetail {
     pub title: Option<TitleView>,
     pub purchase: Option<PurchaseView>,
     pub input_purchase: Option<PurchaseView>,
+    /// Its issuer's entry (`tpNF` 0), which opens no purchase; `None` when no XML of it can be read.
+    pub is_entry: Option<bool>,
     pub link_suggestion: Option<OperationRef>,
     pub ticket: Option<TicketView>,
     pub purge_on_removal: bool,
@@ -81,6 +85,7 @@ pub struct DetailSources<'a> {
     pub partners: &'a dyn PartnerDirectory,
     pub members: &'a dyn MemberDirectory,
     pub tickets: &'a dyn TicketDirectory,
+    pub storage: &'a dyn FileStorage,
     pub retention_purge: bool,
 }
 
@@ -290,6 +295,11 @@ pub async fn load_detail(
     } else {
         None
     };
+    let is_entry = or_nothing(
+        company_id,
+        is_entry(sources.invoices, sources.storage, company_id, invoice.id()),
+    )
+    .await;
     let retention_ended =
         shared_kernel::retention::retained_until(invoice.issued_on()) < today_brasilia();
     Ok(InvoiceDetail {
@@ -312,6 +322,7 @@ pub async fn load_detail(
         input_purchase: purchases
             .supplies
             .and_then(|purchase| purchase_view(actor, "input_purchase:read", purchase)),
+        is_entry,
         link_suggestion: suggestion,
         ticket,
         purge_on_removal: retention_ended && sources.retention_purge,

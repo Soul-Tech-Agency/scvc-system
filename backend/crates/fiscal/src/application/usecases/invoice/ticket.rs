@@ -11,7 +11,6 @@ use super::update::FinanceTitleGuard;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::ticket_directory::{TicketDirectory, WeighedTicket};
-use crate::application::repositories::traits::import_repository::TitleGuard;
 use crate::application::repositories::traits::invoice_repository::{InvoiceRepository, NoteTicket};
 use crate::application::usecases::invalid;
 use crate::application::usecases::profile::company_document;
@@ -158,22 +157,17 @@ impl TieTicketUseCase {
                 ActionPerformed::new(actor, "fiscal.invoice.tie_ticket", "invoice", invoice.id())
                     .after(ticket_json(&after));
             action.before = before.as_ref().map(ticket_json);
-            let guard = self
-                .tickets
-                .puts_in_stock(company_id, ticket.id)
-                .await?
-                .then(|| FinanceTitleGuard {
-                    finance: self.finance.clone(),
-                    actor,
-                    idle_ticket: None,
-                    removed_ticket: None,
-                });
+            let guard = FinanceTitleGuard {
+                finance: self.finance.clone(),
+                tickets: Some(self.tickets.as_ref()),
+                actor,
+            };
             self.invoice_repository
                 .save_ticket(
                     &invoice,
                     before.map(|before| before.id),
                     Some(&after),
-                    guard.as_ref().map(|guard| guard as &dyn TitleGuard),
+                    Some(&guard),
                     &action,
                 )
                 .await?;

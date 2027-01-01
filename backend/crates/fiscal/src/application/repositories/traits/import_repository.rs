@@ -134,11 +134,13 @@ pub trait TitleGuard: Send + Sync {
         tied: Option<&NoteTicket>,
     ) -> Result<(), UseCaseError>;
 
-    /// Refuses a scale ticket when the note's purchase already puts its goods in the stock.
+    /// Refuses a scale ticket that puts its load in the stock when the note's purchase already puts
+    /// its goods there. Asked under the ticket's lock too, as `check_link` of a tied note.
     /// `input_purchase` is the purchase of supplies the note is linked to.
     async fn check_tie(
         &self,
         invoice_id: Uuid,
+        ticket_id: Uuid,
         input_purchase: Option<Uuid>,
     ) -> Result<(), UseCaseError>;
 }

@@ -23,6 +23,10 @@ impl FiscalNoteSupplies {
 
 #[async_trait]
 impl weighing::NoteSupplies for FiscalNoteSupplies {
+    fn lock_key(&self, ticket_id: Uuid) -> String {
+        fiscal::invoice_ticket_key(ticket_id)
+    }
+
     async fn note_of(
         &self,
         company_id: Uuid,
