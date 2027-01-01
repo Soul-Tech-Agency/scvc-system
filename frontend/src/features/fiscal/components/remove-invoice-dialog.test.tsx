@@ -68,6 +68,29 @@ describe("what the question says of the files (AC-36)", () => {
   });
 
   it.each([
+    [
+      "comes back linked to the one opened from it",
+      { ...purchase, status: "registered" },
+      `Ela sai da lista. ${COMES_BACK}, ligada à compra, se a compra ainda valer.`,
+    ],
+    [
+      "comes back without the one linked by hand",
+      { ...purchase, status: "registered", opened_from_note: false },
+      `${LEAVES} ${COMES_BACK}, sem vínculo.`,
+    ],
+    [
+      "may come back linked to one that can't be read",
+      { hidden: true },
+      `Ela sai da lista. ${COMES_BACK}, ligada à compra, se ela foi registrada a partir desta nota e não for cancelada.`,
+    ],
+  ])("says that the note of a purchase of supplies in force %s", async (_case, supplies, text) => {
+    const dialog = ask({ ...bought, operation: "input_purchase", purchase: null, input_purchase: supplies } as Note);
+
+    expect(await within(dialog).findByText(/^A compra desta nota continua valendo: o estoque/)).toBeInTheDocument();
+    expect(within(dialog).getByText(text)).toBeInTheDocument();
+  });
+
+  it.each([
     ["supplies opened from the note", "input_purchase", true, true],
     ["supplies linked by hand", "input_purchase", false, false],
     ["grain linked by hand", "purchase", false, true],

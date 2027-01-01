@@ -34,10 +34,14 @@ export const REMOVE_INVOICE_TEXTS = {
   success: "Nota removida.",
 } as const;
 
-function keptLink(purchase: NotePurchase | null, hasPurchase: boolean): string | null {
-  if (purchase?.status !== "reverted") return hasPurchase ? "ligada à compra, se a compra ainda valer" : null;
-  const comesBack = purchase.operation === "purchase" || purchase.openedFromNote;
-  return comesBack ? "ligada à compra, se a conta dela ainda tiver baixa" : null;
+function keptLink(invoice: Invoice, purchase: NotePurchase | null, hasPurchase: boolean): string | null {
+  if (!hasPurchase) return null;
+  if ((purchase?.operation ?? invoice.operation) === "input_purchase") {
+    if (!purchase?.id) return "ligada à compra, se ela foi registrada a partir desta nota e não for cancelada";
+    if (!purchase.openedFromNote) return null;
+  }
+  if (purchase?.status === "reverted") return "ligada à compra, se a conta dela ainda tiver baixa";
+  return "ligada à compra, se a compra ainda valer";
 }
 
 function removalText(invoice: Invoice, link: string | null, erasesFiles: boolean | undefined): string {
@@ -89,7 +93,11 @@ export function RemoveInvoiceDialog({
       open={open && invoice !== null}
       onOpenChange={onOpenChange}
       title={`Remover a nota ${invoice?.number ?? ""}?`}
-      description={invoice ? removalText(invoice, keptLink(purchase, hasPurchase), detail.data?.purge_on_removal) : ""}
+      description={
+        invoice
+          ? removalText(invoice, keptLink(invoice, purchase, hasPurchase), detail.data?.purge_on_removal)
+          : ""
+      }
       confirmLabel={REMOVE_INVOICE_TEXTS.confirm}
       pendingLabel={REMOVE_INVOICE_TEXTS.pending}
       confirmDisabled={detail.isLoading}
