@@ -22,6 +22,7 @@ use crate::application::repositories::traits::competence_reader::CompetenceReade
 use crate::application::repositories::traits::unit_of_work::{
     GuideExit, MonthPayable, MonthlyWithholdingChange,
 };
+use crate::application::usecases::period_lock::refusal_of;
 use crate::application::usecases::withholding::{
     GUIDE_REVERSAL_ACTIVE, SECOND_GUIDE_ACTIVE, guide_reversal_action, months_json,
 };
@@ -42,6 +43,7 @@ use crate::enterprise::value_objects::competence::{
 use crate::enterprise::value_objects::competence_plan::{
     ApartAmount, Plan, PlanItem, PlanMode, PlanMonth, PlanPurchase, plan,
 };
+use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 
@@ -514,6 +516,22 @@ pub(super) async fn closed_among(
     .fetch_all(&mut *conn)
     .await?;
     Ok(closed.into_iter().collect())
+}
+
+/// A reversal is dated today, as any other posting: never in a closed month.
+async fn refuse_closed_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    month: NaiveDate,
+) -> Result<(), RepositoryError> {
+    share_periods(conn, &[(company_id, month)]).await?;
+    if closed_among(conn, company_id, &BTreeSet::from([month]))
+        .await?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    Err(refusal_of(ClosedPeriod::Month { month }, None, false))
 }
 
 /// The shared keys of every month a move may leave or enter, before any purchase or payable is
@@ -1111,6 +1129,9 @@ async fn write(
         .await?;
     }
     let changes: Vec<MonthlyWithholdingChange> = per_item.values().flatten().cloned().collect();
+    if changes.iter().any(|change| change.exit.is_some()) {
+        refuse_closed_month(conn, company_id, first_of_month(planned.today)).await?;
+    }
     apply_months(conn, &changes, audit.forced, planned.second_guide).await?;
     let mut actions: Vec<ActionPerformed> = Vec::new();
     for change in &changes {

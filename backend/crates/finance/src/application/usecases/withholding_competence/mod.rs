@@ -282,6 +282,7 @@ mod tests {
                     before,
                     after: before,
                     held: 0,
+                    held_by: None,
                 }],
                 ..plan(0)
             }

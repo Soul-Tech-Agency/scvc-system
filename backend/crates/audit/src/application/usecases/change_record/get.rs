@@ -357,6 +357,11 @@ mod tests {
                 serde_json::json!({ "amount": 5_000, "reason": "Combinado com o corretor" }),
                 &["/reason"],
             ),
+            (
+                "finance.purchase_withholding.recompute_competence",
+                serde_json::json!({ "force": true, "note": "Conferido com o contador" }),
+                &["/note"],
+            ),
         ] {
             let mut fields = change_record_fields(
                 Some(company_id),
@@ -400,6 +405,42 @@ mod tests {
             &owner_of(Uuid::now_v7()).with_assistant_connection(Uuid::now_v7()),
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn the_guides_of_a_month_correction_are_read_only_with_the_bills() {
+        let company_id = Uuid::now_v7();
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        let guides = serde_json::json!([{ "number": 1, "amount": 48_900, "settled": 20_000 }]);
+        fields.action = "finance.purchase_withholding.recompute_competence".to_string();
+        fields.before = Some(serde_json::json!({ "guides": guides }));
+        fields.after = Some(serde_json::json!({ "force": true, "guides": guides }));
+        fields.personal_fields = Vec::new();
+        let record = ChangeRecord::new(fields).unwrap();
+        let reads = |permissions: &[&str]| restricted_in(company_id, permissions);
+
+        let hidden = read_by(
+            &reads(&["change_record:read", "purchase:read"]),
+            record.clone(),
+        )
+        .await;
+        let shown = read_by(
+            &reads(&["change_record:read", "title:read"]),
+            record.clone(),
+        )
+        .await;
+
+        assert_eq!(hidden.before().unwrap()["guides"], RESTRICTED);
+        assert_eq!(
+            hidden.after(),
+            Some(&serde_json::json!({ "force": true, "guides": RESTRICTED }))
+        );
+        assert_eq!(shown, record);
+        assert_eq!(read_by(&owner_of(company_id), record.clone()).await, record);
     }
 
     #[tokio::test]

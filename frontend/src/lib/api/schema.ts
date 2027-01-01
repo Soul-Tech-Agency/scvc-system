@@ -21469,7 +21469,7 @@ export interface components {
              */
             month: string;
             /**
-             * @description Why `held` can't leave it, even forced; `null` when it could
+             * @description Why `held` stays; `null` only when it is 0
              * @example Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador.
              */
             notice: string | null;
@@ -78524,7 +78524,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` ("Informe o motivo para mover meses já pagos.") or a missing `plan_digest` ("Simule antes de aplicar.") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`) */
+            /** @description Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` ("Informe o motivo para mover meses já pagos.") or a missing `plan_digest` ("Simule antes de aplicar.") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`); or what leaves a guide would be reversed today and today's month is closed (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
