@@ -7,6 +7,7 @@ use shared_kernel::events::{
 use crate::application::usecases::invoice::link_purchase::{
     LinkPurchaseRequest, LinkPurchaseUseCase,
 };
+use crate::enterprise::value_objects::invoice::InvoiceOperation;
 
 pub struct PurchaseRegisteredSubscriber {
     usecase: LinkPurchaseUseCase,
@@ -45,7 +46,7 @@ impl EventSubscriber for PurchaseRegisteredSubscriber {
                 &Actor::system(event.request_id, payload.company_id),
                 LinkPurchaseRequest {
                     invoice_id,
-                    purchase_id: payload.purchase_id,
+                    purchase: InvoiceOperation::Purchase(payload.purchase_id),
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),

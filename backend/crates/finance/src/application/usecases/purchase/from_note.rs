@@ -25,6 +25,8 @@ use crate::enterprise::value_objects::producer_note::ProducerNote;
 pub struct NoteSource {
     pub invoice_id: Uuid,
     pub reader: Arc<dyn FiscalNoteReader>,
+    /// Supplies enter the stock by the purchase, so never beside a scale ticket.
+    pub supplies: bool,
 }
 
 /// `refusal` naming the purchase to who reads its kind.
@@ -165,6 +167,9 @@ impl NoteSource {
     ) -> Result<bool, UseCaseError> {
         period_lock::check(repositories, &changes).await?;
         let (lock, note) = self.hold(repositories, actor, &changes.periods).await?;
+        if self.supplies {
+            self.reader.refuse_tied(actor, self.invoice_id).await?;
+        }
         changes
             .periods
             .push(PeriodTouch::month(actor.company_id(), note.month()));

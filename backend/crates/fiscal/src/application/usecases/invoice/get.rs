@@ -580,27 +580,42 @@ mod tests {
         let company_id = Uuid::now_v7();
         let id = Uuid::now_v7();
         let linked = Some(InvoiceOperation::Purchase(id));
-        for (operation, opened_from_note, status, holds) in [
-            (None, true, "pending", true),
-            (linked, true, "reverted", true),
-            (linked, false, "pending", true),
-            (linked, true, "canceled", false),
+        let of_supplies = Some(InvoiceOperation::InputPurchase(id));
+        for (supplies, operation, opened_from_note, status, holds) in [
+            (false, None, true, "pending", true),
+            (false, linked, true, "reverted", true),
+            (false, linked, false, "pending", true),
+            (false, linked, true, "canceled", false),
+            (true, None, true, "registered", true),
+            (true, of_supplies, true, "reverted", true),
+            (true, of_supplies, false, "registered", true),
+            (true, of_supplies, true, "canceled", false),
         ] {
+            let (permission, other) = if supplies {
+                ("input_purchase:read", "purchase:read")
+            } else {
+                ("purchase:read", "input_purchase:read")
+            };
             let note = received(company_id, operation);
             let found = purchase(id, status, opened_from_note);
             for (granted, expected) in [
                 (
-                    vec!["invoice:read", "purchase:read"],
+                    vec!["invoice:read", permission],
                     Some(PurchaseView::Visible(found.clone())),
                 ),
-                (vec!["invoice:read"], holds.then_some(PurchaseView::Hidden)),
+                (
+                    vec!["invoice:read", other],
+                    holds.then_some(PurchaseView::Hidden),
+                ),
             ] {
                 let mut setup = Setup::new(FakeInvoiceRepository::with(vec![note.clone()]));
-                setup.finance = FakeFinanceDirectory::default().with_purchase(
-                    company_id,
-                    opened_from_note.then_some(note.id()),
-                    found.clone(),
-                );
+                let finance = FakeFinanceDirectory::default();
+                let opened_from = opened_from_note.then_some(note.id());
+                setup.finance = if supplies {
+                    finance.with_input_purchase(company_id, opened_from, found.clone())
+                } else {
+                    finance.with_purchase(company_id, opened_from, found.clone())
+                };
 
                 let detail = setup
                     .usecase()
@@ -612,7 +627,13 @@ mod tests {
                     .unwrap()
                     .detail;
 
-                assert_eq!(detail.purchase, expected, "{status} {granted:?}");
+                let (shown, none) = if supplies {
+                    (detail.input_purchase, detail.purchase)
+                } else {
+                    (detail.purchase, detail.input_purchase)
+                };
+                assert_eq!(shown, expected, "{status} {granted:?}");
+                assert_eq!(none, None);
             }
         }
     }

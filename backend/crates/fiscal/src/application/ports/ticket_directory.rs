@@ -45,6 +45,10 @@ pub trait TicketDirectory: Send + Sync {
         id: Uuid,
     ) -> Result<Option<WeighedTicket>, UseCaseError>;
 
+    /// Whether the ticket puts its load in the stock, now or later: not one of an exit, undone in
+    /// the stock, or that never goes there. One not found counts as putting it.
+    async fn puts_in_stock(&self, company_id: Uuid, id: Uuid) -> Result<bool, UseCaseError>;
+
     async fn vehicles(
         &self,
         company_id: Uuid,

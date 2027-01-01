@@ -11,6 +11,7 @@ pub struct FakeTicketDirectory {
     tickets: Vec<(Uuid, TicketInfo)>,
     vehicles: Vec<(Uuid, Uuid, TicketVehicles)>,
     weighed: Vec<(Uuid, WeighedTicket)>,
+    out_of_stock: Vec<Uuid>,
 }
 
 impl FakeTicketDirectory {
@@ -27,6 +28,12 @@ impl FakeTicketDirectory {
 
     pub fn with_weighed(mut self, company_id: Uuid, ticket: WeighedTicket) -> Self {
         self.weighed.push((company_id, ticket));
+        self
+    }
+
+    /// The ticket never goes to the stock, or was undone there.
+    pub fn out_of_stock(mut self, id: Uuid) -> Self {
+        self.out_of_stock.push(id);
         self
     }
 
@@ -79,6 +86,11 @@ impl TicketDirectory for FakeTicketDirectory {
             .iter()
             .find(|(company, ticket)| *company == company_id && ticket.id == id)
             .map(|(_, ticket)| ticket.clone()))
+    }
+
+    async fn puts_in_stock(&self, company_id: Uuid, id: Uuid) -> Result<bool, UseCaseError> {
+        let ticket = self.weighed(company_id, id).await?;
+        Ok(ticket.is_none_or(|ticket| ticket.inbound) && !self.out_of_stock.contains(&id))
     }
 
     async fn vehicles(

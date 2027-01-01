@@ -11,6 +11,7 @@ use super::analysis::counterpart_from;
 use crate::application::ports::document_directory::AttachedTitle;
 use crate::application::ports::finance_directory::{MatchQuery, OperationRef, Visibility};
 use crate::application::ports::partner_directory::PartnerRef;
+use crate::application::usecases::invoice::detail::holding_purchase;
 use crate::application::usecases::link_suggestion::{link_suggestions, or_nothing};
 use crate::enterprise::entities::invoice_import::{
     CounterpartFacts, ImportBatch, ImportRow, analysis_sha256,
@@ -167,9 +168,7 @@ async fn suggestions(
                         .title_by_fiscal_invoice(company_id, note)
                         .await?
                         .is_none()
-                    && deps
-                        .finance
-                        .purchase_of_note(company_id, note, None)
+                    && holding_purchase(deps.finance.as_ref(), company_id, note, None)
                         .await?
                         .is_none()
             }

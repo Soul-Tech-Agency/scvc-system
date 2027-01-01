@@ -1,11 +1,12 @@
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{RepositoryError, UseCaseError, outbox};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
-use super::note_writes::refuse_closed;
+use super::note_writes::{lock_title_link, refuse_closed};
 use crate::application::ports::closed_months::ClosedMonths;
+use crate::application::repositories::traits::import_repository::TitleGuard;
 use crate::application::repositories::traits::invoice_repository::{
     NoteTicket, ticket_has_invoice,
 };
@@ -14,7 +15,7 @@ use crate::enterprise::entities::invoice::Invoice;
 const TABLE: &str = "fiscal.invoice_tickets";
 
 pub async fn of_note(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     company_id: Uuid,
     invoice_id: Uuid,
 ) -> Result<Option<NoteTicket>, RepositoryError> {
@@ -24,9 +25,22 @@ pub async fn of_note(
     )
     .bind(invoice_id)
     .bind(company_id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(tied.map(|(id, code)| NoteTicket { id, code }))
+}
+
+async fn linked_supplies(
+    conn: &mut PgConnection,
+    invoice_id: Uuid,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT operation_id FROM fiscal.invoice_operations
+         WHERE invoice_id = $1 AND operation = 'input_purchase'",
+    )
+    .bind(invoice_id)
+    .fetch_optional(conn)
+    .await?)
 }
 
 pub async fn untie(conn: &mut PgConnection, invoice_id: Uuid) -> Result<(), RepositoryError> {
@@ -109,6 +123,7 @@ pub async fn save(
     invoice: &Invoice,
     previous: Option<Uuid>,
     ticket: Option<&NoteTicket>,
+    guard: Option<&dyn TitleGuard>,
     action: &ActionPerformed,
 ) -> Result<(), UseCaseError> {
     let mut tx = pool.begin().await.map_err(RepositoryError::from)?;
@@ -120,6 +135,11 @@ pub async fn save(
         None,
     )
     .await?;
+    if let (Some(_), Some(guard)) = (ticket, guard) {
+        lock_title_link(&mut tx, invoice.id()).await?;
+        let linked = linked_supplies(&mut tx, invoice.id()).await?;
+        guard.check_tie(invoice.id(), linked).await?;
+    }
     if held(&mut tx, invoice).await? != previous {
         return Err(conflict(TABLE).into());
     }

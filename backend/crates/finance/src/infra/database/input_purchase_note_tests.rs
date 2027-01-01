@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{DomainError, UseCaseError};
+use shared_kernel::{Detailed, DetailedStatus, DomainError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -224,6 +224,30 @@ async fn supplies_and_grain_of_the_same_note_at_once_save_one(pool: PgPool) {
     let id = bought.unwrap().id();
     assert_eq!(refusal(supplied), ("invoice_has_purchase", None, Some(id)));
     assert_eq!(case.supplied().await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_tied_between_the_check_and_the_register_refuses_only_supplies(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let invoice_id = case.note();
+    let holder = case.hold(invoice_id).await;
+    let tie = async {
+        case.waiting(1).await;
+        let tied = Detailed::new(
+            DetailedStatus::UnprocessableEntity,
+            "invoice_has_ticket",
+            "Esta nota está ligada a um ticket da balança.",
+        );
+        case.notes.tie_late(invoice_id, tied);
+        holder.commit().await.unwrap();
+    };
+
+    let (supplied, ()) = tokio::join!(case.supply(Some(invoice_id)), tie);
+
+    assert_eq!(refusal(supplied), ("invoice_has_ticket", None, None));
+    assert_eq!(case.supplied().await, 0);
+    assert!(case.holding_supplies(invoice_id).await.is_empty());
+    case.buy(Some(invoice_id)).await.unwrap();
 }
 
 #[sqlx::test(migrations = false)]
