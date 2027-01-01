@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -16,7 +16,7 @@ use crate::application::usecases::{
 use crate::enterprise::entities::monthly_withholding::{describe, guide_suffix};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::competence_plan::{
-    GuideAmounts, GuideFigures, Outcome, Plan,
+    GuideAmounts, GuideFigures, HeldBy, Outcome, Plan,
 };
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::text::RECOMPUTE_NOTE;
@@ -135,21 +135,35 @@ fn scope_of(request: &RecomputeCompetenceRequest) -> Result<RecomputeScope, UseC
     })
 }
 
-/// Why what a guide holds can't leave it, even forced (#172, AC-10 and AC-11).
+/// Why what a guide holds stays on it (#172, AC-10 and AC-11); `None` only when it holds nothing.
 pub fn guide_notice(guide: &GuideFigures) -> Option<String> {
-    let open = guide.before.open();
-    if guide.before.paid == 0 || guide.held <= open {
-        return None;
-    }
-    Some(if open == 0 {
-        "Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador.".to_string()
-    } else {
-        format!(
+    let held_by = guide.held_by?;
+    let (paid, open) = (guide.before.paid, guide.before.open());
+    if paid > 0 && open > 0 && guide.held > open {
+        return Some(format!(
             "{} não cabem no que falta pagar desta guia ({}). A guia não muda. Confira com o contador.",
             brl(guide.held),
             brl(open)
-        )
-    })
+        ));
+    }
+    let text = match held_by {
+        _ if paid > 0 && open == 0 => {
+            "Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador."
+        }
+        HeldBy::Payment => {
+            "Esta guia já tem pagamento, então o imposto fica nela. Para tirar, o dono precisa informar o motivo."
+        }
+        HeldBy::NewerGuide => {
+            "Esta guia já tem pagamento e o mês já tem outra guia mais nova. O imposto fica nesta. Confira com o contador."
+        }
+        HeldBy::Installments => {
+            "As parcelas desta guia, ou de outra guia da mesma compra, não deixam tirar o valor. Acerte as parcelas e simule de novo."
+        }
+        HeldBy::OtherGuide => {
+            "A compra também tem imposto em outra guia, que não pode mudar. Os impostos de uma compra mudam de mês juntos, então esta guia também não muda."
+        }
+    };
+    Some(text.to_string())
 }
 
 fn guides_json<'a>(
@@ -173,7 +187,7 @@ fn guides_json<'a>(
 }
 
 /// The run's own record (Delta 1 §7), with the guides it changed (#172, AC-15): the note lives only
-/// here, as a personal field.
+/// here, as a personal field that goes with any producer of the purchases answered.
 pub fn run_action(actor: &Actor, request: &ApplyRequest, plan: &Plan) -> ActionPerformed {
     let summary = RecomputeSummary::of(plan);
     let scope = &request.plan.scope;
@@ -220,7 +234,13 @@ pub fn run_action(actor: &Actor, request: &ApplyRequest, plan: &Plan) -> ActionP
         }));
     }
     if request.note.is_some() {
-        action = action.personal_fields(["/note"]);
+        let producers: BTreeSet<Uuid> = plan
+            .items
+            .iter()
+            .filter(|item| item.outcome.is_some())
+            .map(|item| item.producer_id)
+            .collect();
+        action = action.personal_fields(["/note"]).subject_ids(producers);
     }
     action
 }
@@ -358,13 +378,13 @@ impl RecomputeCompetenceUseCase {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::repositories::fakes::competence_mover::FakeCompetenceMover;
     use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
+    use crate::enterprise::value_objects::competence::Competence;
+    use crate::enterprise::value_objects::competence_plan::PlanItem;
 
     fn request(mode: &str) -> RecomputeCompetenceRequest {
         RecomputeCompetenceRequest {
@@ -584,16 +604,23 @@ mod tests {
             before,
             after: before,
             held,
+            held_by: (held > 0).then_some(HeldBy::Payment),
         }
     }
 
     #[test]
     fn a_guide_says_why_what_it_holds_cannot_leave_it() {
         for (paid, held, expected) in [
-            (0, 48_900, None),
+            (0, 0, None),
             (20_000, 0, None),
-            (20_000, 28_900, None),
             (48_900, 0, None),
+            (
+                20_000,
+                28_900,
+                Some(
+                    "Esta guia já tem pagamento, então o imposto fica nela. Para tirar, o dono precisa informar o motivo.",
+                ),
+            ),
             (
                 20_000,
                 32_600,
@@ -609,6 +636,68 @@ mod tests {
         ] {
             assert_eq!(guide_notice(&guide(paid, held)).as_deref(), expected);
         }
+        for (by, paid, text) in [
+            (HeldBy::NewerGuide, 20_000, "outra guia mais nova"),
+            (HeldBy::Installments, 0, "As parcelas desta guia"),
+            (HeldBy::OtherGuide, 0, "imposto em outra guia"),
+        ] {
+            let mut held = guide(paid, 16_300);
+            held.held_by = Some(by);
+            assert!(guide_notice(&held).unwrap().contains(text));
+        }
+    }
+
+    #[test]
+    fn the_run_note_goes_with_each_producer_of_the_purchases_answered_once() {
+        let actor = crate::application::usecases::fixtures::owner(Uuid::now_v7());
+        let (joao, ana, untouched) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let purchased_on = date("2026-11-28");
+        let item = |producer_id: Uuid, outcome: Option<Outcome>| PlanItem {
+            purchase_id: Uuid::now_v7(),
+            producer_id,
+            purchased_on,
+            competence: date("2026-11-01"),
+            resolved: Some(date("2026-12-01")),
+            source: None,
+            warnings: vec![],
+            amounts: vec![],
+            reverted: vec![],
+            leaves: vec![],
+            outcome,
+            before: Competence::of_purchase(purchased_on),
+            after: None,
+        };
+        let mut items = vec![
+            item(joao, Some(Outcome::ForcedMove)),
+            item(ana, Some(Outcome::HeldLeavingSettled)),
+            item(untouched, None),
+        ];
+        items.extend((0..4_997).map(|_| item(joao, Some(Outcome::Move))));
+        let plan = Plan {
+            items,
+            ..Plan::default()
+        };
+        let request = |note: Option<&str>| ApplyRequest {
+            plan: PlanRequest {
+                company_id: actor.company_id(),
+                scope: RecomputeScope::default(),
+                force: note.is_some(),
+                today: date("2026-12-10"),
+            },
+            plan_digest: "abc".to_string(),
+            run_id: Uuid::now_v7(),
+            actor: actor.clone(),
+            category_id: Uuid::now_v7(),
+            note: note.map(str::to_string),
+        };
+
+        let told = run_action(&actor, &request(Some("Conferido")), &plan);
+        let silent = run_action(&actor, &request(None), &plan);
+
+        let mut expected = vec![joao, ana];
+        expected.sort();
+        assert_eq!(told.subject_ids, expected);
+        assert!(silent.subject_ids.is_empty());
     }
 
     #[tokio::test]

@@ -15,10 +15,11 @@ use crate::application::usecases::title::InstallmentInput;
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
 use crate::enterprise::entities::category::{Category, CategoryRecord};
 use crate::enterprise::entities::person_card_label::PersonCardLabel;
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const PERMISSIONS: [&str; 2] = ["settlement:create", "settlement:delete"];
 
@@ -398,4 +399,30 @@ async fn the_settlement_is_undone_only_by_the_title() {
         .await;
 
     refused(removed.map(|_| ()), "settlement_paid_by_other");
+}
+
+#[tokio::test]
+async fn a_tax_guide_is_never_marked_to_pay_back_to_someone() {
+    let kit = Kit::new();
+    let guide = Title::new(TitleDraft {
+        company_id: kit.company_id,
+        kind: TitleKind::Payable,
+        partner_id: Some(kit.supplier),
+        description: "Funrural retido em 11/2026",
+        category_id: kit.expense().id(),
+        origin: TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+        installments: vec![InstallmentDraft {
+            due_on: date("2026-12-18"),
+            amount: 48_900,
+        }],
+    })
+    .unwrap();
+    kit.store_title(&guide);
+
+    refused(
+        register(&kit, &kit.owner(), to_pay_back(&guide, kit.buyer)).await,
+        "reimbursement_origin_excluded",
+    );
+
+    assert!(!stored(&kit, &guide).is_reimbursed());
 }

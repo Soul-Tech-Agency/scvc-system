@@ -200,6 +200,18 @@ impl GuideAmounts {
     }
 }
 
+/// Why an amount stays on a guide it would leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldBy {
+    /// The guide has a payment, and the move isn't forced.
+    Payment,
+    /// The guide has a payment, and the month has a newer one.
+    NewerGuide,
+    Installments,
+    /// Another guide the same purchase is on, which can't lose it.
+    OtherGuide,
+}
+
 /// One guide of a month, before and after the plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuideFigures {
@@ -213,8 +225,10 @@ pub struct GuideFigures {
     pub description: Option<String>,
     pub before: GuideAmounts,
     pub after: GuideAmounts,
-    /// What would leave it and stays, for what was paid or its parcelas.
+    /// What would leave it and stays.
     pub held: i64,
+    /// Set exactly when `held` is above 0: of the first purchase held.
+    pub held_by: Option<HeldBy>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -384,7 +398,7 @@ fn guide_figures(
     figures: &BTreeMap<MonthKey, &PlanMonth>,
     months: &[MonthFigures],
     items: &[PlanItem],
-    held: &BTreeMap<Uuid, i64>,
+    held: &BTreeMap<Uuid, (i64, HeldBy)>,
     forced: bool,
 ) -> Vec<GuideFigures> {
     let mut found = Vec::new();
@@ -454,7 +468,8 @@ fn guide_figures(
                 description: Some(guide.title.description().to_string()),
                 before,
                 after,
-                held: held.get(&guide_id).copied().unwrap_or(0),
+                held: held.get(&guide_id).map_or(0, |(amount, _)| *amount),
+                held_by: held.get(&guide_id).map(|(_, by)| *by),
             });
         }
         if receiving.is_none() && entering > 0 {
@@ -475,6 +490,7 @@ fn guide_figures(
                     ..GuideAmounts::default()
                 },
                 held: 0,
+                held_by: None,
             });
         }
     }
@@ -890,7 +906,7 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
             }
         })
         .collect();
-    let mut held_on: BTreeMap<Uuid, i64> = BTreeMap::new();
+    let mut held_on: BTreeMap<Uuid, (i64, HeldBy)> = BTreeMap::new();
     for (index, item) in items.iter().enumerate() {
         let purchase = &purchases[index];
         let stays = matches!(
@@ -907,12 +923,25 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
         for (tax_id, here, _) in leaves(index) {
             let payable = figures
                 .get(&(tax_id, purchase.stored.month()))
-                .and_then(|month| month.payable.as_ref());
-            if let Some(guide) = payable {
-                *held_on.entry(guide.title.id()).or_default() += here;
-            }
-            for apart in apart_of(&figures, purchase, tax_id) {
-                *held_on.entry(apart.guide.title.id()).or_default() += apart.amount;
+                .and_then(|month| month.payable.as_ref())
+                .map(|guide| (guide, here, false));
+            let apart = apart_of(&figures, purchase, tax_id)
+                .into_iter()
+                .map(|apart| (&apart.guide, apart.amount, true));
+            for (guide, amount, older) in payable.into_iter().chain(apart) {
+                if amount == 0 {
+                    continue;
+                }
+                let by = if guide.paid() > 0 && older {
+                    HeldBy::NewerGuide
+                } else if guide.paid() > 0 && !mode.forced() {
+                    HeldBy::Payment
+                } else if item.outcome == Some(Outcome::HeldInstallments) {
+                    HeldBy::Installments
+                } else {
+                    HeldBy::OtherGuide
+                };
+                held_on.entry(guide.title.id()).or_insert((0, by)).0 += amount;
             }
         }
     }
@@ -1440,6 +1469,69 @@ mod tests {
             );
             assert!(lines(&plan, oct()).is_empty());
         }
+    }
+
+    #[test]
+    fn a_guide_that_holds_an_amount_says_what_holds_it() {
+        let (tax, other_tax) = (Uuid::now_v7(), Uuid::now_v7());
+        let held_by = |plan: &Plan| -> Vec<(i64, Option<HeldBy>)> {
+            plan.guides
+                .iter()
+                .filter(|guide| guide.month == sep())
+                .map(|guide| (guide.held, guide.held_by))
+                .collect()
+        };
+        let one = purchase(tax, "2026-09-10", 16_300, to(oct()));
+        let partly_paid = by_guide(tax, sep(), 48_900, 20_000);
+
+        let unforced = plan(
+            std::slice::from_ref(&one),
+            std::slice::from_ref(&partly_paid),
+            PlanMode::Recompute { force: false },
+        );
+        assert_eq!(held_by(&unforced), [(16_300, Some(HeldBy::Payment))]);
+
+        let mut two_taxes = one.clone();
+        two_taxes.counted.push((other_tax, 2_000));
+        let months = [partly_paid, by_guide(other_tax, sep(), 6_000, 6_000)];
+        let forced = plan(std::slice::from_ref(&two_taxes), &months, FORCED);
+        assert_eq!(outcomes(&forced), [Some(Outcome::HeldLeavingSettled)]);
+        let mut found = held_by(&forced);
+        found.sort_by_key(|(held, _)| *held);
+        assert_eq!(
+            found,
+            [
+                (2_000, Some(HeldBy::OtherGuide)),
+                (16_300, Some(HeldBy::OtherGuide))
+            ]
+        );
+
+        let older = guide(payable(48_900, 20_000), 0);
+        let mut newer = by_guide(tax, sep(), 9_780, 0);
+        newer.guides.insert(0, older.clone());
+        newer.elsewhere = vec![one.id];
+        newer.apart = vec![ApartAmount {
+            purchase_id: one.id,
+            guide: older,
+            amount: 16_300,
+        }];
+        let forced = plan(std::slice::from_ref(&one), &[newer], FORCED);
+        assert_eq!(
+            held_by(&forced),
+            [(16_300, Some(HeldBy::NewerGuide)), (0, None)]
+        );
+
+        let split = PlanMonth {
+            second_guide: true,
+            ..two_installments_unpaid(tax)
+        };
+        let split = PlanMonth {
+            guides: split.payable.iter().cloned().collect(),
+            ..split
+        };
+        let whole_parcela = purchase(tax, "2026-09-10", 600, to(oct()));
+        let plan = plan(&[whole_parcela], &[split], PlanMode::Live);
+        assert_eq!(held_by(&plan), [(600, Some(HeldBy::Installments))]);
     }
 
     #[test]

@@ -989,7 +989,7 @@ pub struct RecomputeGuideData {
     /// What would leave it and stays
     #[schema(example = 0)]
     held: i64,
-    /// Why `held` can't leave it, even forced; `null` when it could
+    /// Why `held` stays; `null` only when it is 0
     #[schema(
         required = true,
         example = "Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador."
@@ -1166,7 +1166,7 @@ impl RecomputeCompetenceData {
         (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A purchase in `purchase_ids` that the company doesn't have (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The data changed since the dry run (`recompute_plan_changed`, \"Os dados mudaram desde a simulação. Simule de novo antes de aplicar.\"), or a lock wait or a concurrent change (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`)", body = ErrorBody),
+        (status = 422, description = "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`); or what leaves a guide would be reversed today and today's month is closed (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
