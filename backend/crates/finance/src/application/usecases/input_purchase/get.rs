@@ -1,10 +1,15 @@
+use std::sync::Arc;
+
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{INPUT_RECEIPT_ACTIVE, with_deliveries};
+use crate::application::ports::fiscal_note_reader::FiscalNoteReader;
+use crate::application::usecases::purchase::from_note::note_of;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::entities::purchase::PurchaseNote;
 
 pub struct GetInputPurchaseRequest {
     pub id: Uuid,
@@ -15,12 +20,14 @@ pub struct GetInputPurchaseResponse {
     pub labels: Labels,
     pub barter_contract_id: Option<Uuid>,
     pub deliveries: Deliveries,
+    pub fiscal_note: Option<PurchaseNote>,
 }
 
 pub struct GetInputPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
     receipts: bool,
+    notes: Option<Arc<dyn FiscalNoteReader>>,
 }
 
 impl GetInputPurchaseUseCase {
@@ -29,6 +36,15 @@ impl GetInputPurchaseUseCase {
             repositories,
             ports,
             receipts: INPUT_RECEIPT_ACTIVE,
+            notes: None,
+        }
+    }
+
+    /// Tells the received note the purchase was opened from.
+    pub fn reading_notes(self, notes: Arc<dyn FiscalNoteReader>) -> Self {
+        Self {
+            notes: Some(notes),
+            ..self
         }
     }
 
@@ -74,7 +90,12 @@ impl GetInputPurchaseUseCase {
             .barter_contracts(actor.company_id(), &[purchase.id()])
             .await?
             .remove(&purchase.id());
+        let fiscal_note = match &self.notes {
+            Some(notes) => note_of(notes.as_ref(), actor, purchase.fiscal_note()).await?,
+            None => None,
+        };
         Ok(GetInputPurchaseResponse {
+            fiscal_note,
             barter_contract_id,
             deliveries: deliveries.remove(&purchase.id()).unwrap_or_default(),
             data: purchase,

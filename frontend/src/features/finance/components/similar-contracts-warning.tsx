@@ -43,7 +43,7 @@ export function SimilarContractsWarning({ partnerId, productId }: { partnerId: s
   const partner = first?.partner_name ?? REMOVED_PARTNER_LABEL;
   const product = first?.product_name ?? REMOVED_PRODUCT_LABEL;
   return (
-    <div role="status" className="tabular-nums empty:hidden">
+    <div role="status" className="tabular-nums empty:-mt-2">
       {!first ? null : found.length === 1 ? (
         <WarningNote>
           {`${partner} já tem contrato aberto de ${product}: `}

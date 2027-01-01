@@ -1,18 +1,20 @@
 import { configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { accountKeys } from "@/lib/account/keys";
 import { seriousAxeViolations } from "@/test/axe";
-import { aCompany, aPartner, errorBody } from "@/test/factories";
+import { aCompany, aPartner, aUser, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
-import { restrictedTo } from "@/test/render";
+import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 
 import type { PurchaseDraft } from "../api/purchases";
 import { STEP_NAMES, continueTo, setupContractForm, stepHeading } from "../test/contract-form";
 import { BUYER_ID, CONTRACT_ID, HARVEST_ID, PRODUCER_ID, PURCHASE_ID, SOY_ID, aContract, sacks } from "../test/factories";
-import { renderPage, serveContracts, servePartners } from "../test/helpers";
+import { activeCompany, renderPage, serveContracts, servePartners } from "../test/helpers";
 import { NOTE_ID, aNoteItem, aPurchaseDraft } from "../test/purchase-draft";
 import { ContractCreatePage } from "./contract-form";
 
@@ -93,7 +95,10 @@ async function saveFromFirstStep() {
   await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
 }
 
-beforeEach(() => resetNavigation());
+beforeEach(() => {
+  resetNavigation();
+  sessionStorage.clear();
+});
 
 describe("Novo contrato opened from a note for future delivery (#184)", () => {
   it("fills what the note says and saves one contract that doesn't name the note (AC-21, AC-22)", async () => {
@@ -108,7 +113,7 @@ describe("Novo contrato opened from a note for future delivery (#184)", () => {
     expect(await seriousAxeViolations()).toEqual([]);
 
     await continueTo(STEP_NAMES.price);
-    expect(box("Quantidade")).toHaveValue("1.000,00");
+    expect(box("Quantidade")).toHaveValue("1000,00");
     expect(screen.getByRole("radio", { name: "Preço fixo" })).toBeChecked();
     expect(box("Preço por saca")).toHaveValue("60,00");
     expect(screen.queryByText(/^O total da nota é/)).toBeNull();
@@ -182,6 +187,73 @@ describe("Novo contrato opened from a note for future delivery (#184)", () => {
   });
 });
 
+describe("what was typed in the contract of a note and in a blank one", () => {
+  const OTHER_NOTE_ID = "01960000-0000-7000-8000-0000000000d9";
+  const number = () => screen.getByRole("textbox", { name: /Número do contrato/ });
+
+  function visit(search: string) {
+    const user = aUser();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(accountKeys.me(), user);
+    return renderInCompany(
+      <NuqsTestingAdapter searchParams={search} hasMemory>
+        <ContractCreatePage />
+      </NuqsTestingAdapter>,
+      { company: activeCompany, userId: user.id, queryClient },
+    );
+  }
+
+  async function renumber(text: string) {
+    await waitFor(() => expect(number()).toHaveValue("012/2026"));
+    await userEvent.clear(number());
+    await userEvent.type(number(), text);
+  }
+
+  it("keeps a blank contract half typed through the note's, changed or canceled", async () => {
+    setup();
+    const blank = visit("");
+    await stepHeading(STEP_NAMES.about);
+    await userEvent.click(screen.getByRole("radio", { name: "Compra" }));
+    await renumber("BRANCO-1");
+    blank.unmount();
+
+    const changed = visit(`?nota=${NOTE_ID}`);
+    await filled();
+    await renumber("NOTA-1");
+    changed.unmount();
+
+    const canceled = visit(`?nota=${NOTE_ID}`);
+    await filled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(NOTE_PAGE));
+    canceled.unmount();
+
+    visit("");
+    await stepHeading(STEP_NAMES.about);
+    await waitFor(() => expect(number()).toHaveValue("BRANCO-1"));
+    expect(picker("Produtor")).not.toHaveTextContent("João Exemplo");
+  });
+
+  it("brings what was typed for a note neither to a blank contract nor to another note", async () => {
+    setup();
+    const first = visit(`?nota=${NOTE_ID}`);
+    await filled();
+    await renumber("NOTA-1");
+    first.unmount();
+    expect(Object.keys(sessionStorage).filter((key) => key.endsWith(`:contrato:nota:${NOTE_ID}`))).toHaveLength(1);
+
+    const blank = visit("");
+    await stepHeading(STEP_NAMES.about);
+    expect(screen.getByRole("radio", { name: "Compra" })).not.toBeChecked();
+    expect(number()).toHaveValue("");
+    blank.unmount();
+
+    visit(`?nota=${OTHER_NOTE_ID}`);
+    await filled();
+    await waitFor(() => expect(number()).toHaveValue("012/2026"));
+  });
+});
+
 describe("a contract that may be the same (AC-23)", () => {
   const open = (id: string, number: string | null) =>
     aContract({ id, number, partner_name: "João Exemplo", quantity: sacks(1_000) });
@@ -207,6 +279,33 @@ describe("a contract that may be the same (AC-23)", () => {
 
     await saveFromFirstStep();
     await waitFor(() => expect(world.bodies).toHaveLength(1));
+  });
+
+  it("fills a region that was already on the page, so that it is announced", async () => {
+    setup();
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get("/contracts", async ({ response }) => {
+        await asked;
+        return response(200).json({
+          data: [open(CONTRACT_ID, "004/2026")],
+          meta: { page: 1, per_page: 3, total: 1 },
+        });
+      }),
+    );
+    openFromNote();
+    await filled();
+    const before = screen.getAllByRole("status");
+
+    answer();
+
+    const link = await screen.findByRole("link", { name: /^004\/2026/ });
+    const region = link.closest<HTMLElement>('[role="status"]');
+    expect(before).toContain(region);
+    expect(region?.className).not.toContain("hidden");
   });
 
   it("lists up to three, and says how many more", async () => {
@@ -260,11 +359,11 @@ describe("a note that opens no contract (AC-24)", () => {
     );
   });
 
-  it("leads to the purchase of a note already used", async () => {
+  it("leads to the purchase of a note already used, and to a blank contract without undoing it", async () => {
     setup({
       status: 422,
       code: "invoice_has_purchase",
-      message: "Esta nota já tem uma compra.",
+      message: "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
       purchase_id: PURCHASE_ID,
     });
     openFromNote();
@@ -273,7 +372,37 @@ describe("a note that opens no contract (AC-24)", () => {
       "href",
       `/comercial/compras/${PURCHASE_ID}`,
     );
-    expect(screen.queryByRole("link", { name: "Abrir um contrato em branco" })).toBeNull();
+    expect(
+      screen.getByText(
+        "Esta nota já tem uma compra, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a compra não muda.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/estorne/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Abrir um contrato em branco" })).toHaveAttribute(
+      "href",
+      "/comercial/contratos/novo",
+    );
+  });
+
+  it("leads to a blank contract from a note that already has a bill, without asking to remove it", async () => {
+    setup({
+      status: 422,
+      code: "invoice_has_title",
+      message: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.",
+    });
+    openFromNote();
+
+    expect(
+      await screen.findByText(
+        "Esta nota já gerou uma conta, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a conta fica como está.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Remova/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Voltar para a nota" })).toHaveAttribute("href", NOTE_PAGE);
+    expect(screen.getByRole("link", { name: "Abrir um contrato em branco" })).toHaveAttribute(
+      "href",
+      "/comercial/contratos/novo",
+    );
   });
 
   it.each<[Refusal, string]>([

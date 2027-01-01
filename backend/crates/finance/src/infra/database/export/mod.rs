@@ -1649,6 +1649,7 @@ struct InputPurchaseRow {
     undone_by: Option<Uuid>,
     undo_reason: Option<String>,
     awaits_delivery: bool,
+    note_number: Option<String>,
 }
 
 async fn input_purchases(
@@ -1670,15 +1671,17 @@ async fn input_purchases(
         "Estornada por",
         "Motivo do estorno",
         "Entrada no estoque",
+        "Número da nota de origem",
     ]);
     each_row(
         conn,
-        "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status,
-                purchase_request_id, created_at, freight_value, freight_id, undone_at, undone_by,
-                undo_reason, awaits_delivery
-         FROM finance.input_purchases
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT p.id, p.supplier_id, p.invoice_number, p.purchased_on, p.category_id, p.status,
+                p.purchase_request_id, p.created_at, p.freight_value, p.freight_id, p.undone_at,
+                p.undone_by, p.undo_reason, p.awaits_delivery, n.number AS note_number
+         FROM finance.input_purchases p
+         LEFT JOIN finance.input_purchase_fiscal_notes n ON n.input_purchase_id = p.id
+         WHERE p.company_id = $1 AND p.id > $2
+         ORDER BY p.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -1706,6 +1709,7 @@ async fn input_purchases(
                 } else {
                     "Na compra"
                 }),
+                row.note_number.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },

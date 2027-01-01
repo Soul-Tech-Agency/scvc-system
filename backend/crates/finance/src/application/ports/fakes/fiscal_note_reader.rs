@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::UseCaseError;
 use shared_kernel::nfe::{FutureDelivery, NoteDirection, NoteReading};
+use shared_kernel::{Actor, Detailed, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::fiscal_note_reader::{FiscalNoteReader, NoteForTitle};
@@ -13,6 +13,7 @@ use crate::application::ports::fiscal_note_reader::{FiscalNoteReader, NoteForTit
 pub struct FakeFiscalNoteReader {
     notes: Mutex<HashMap<(Uuid, Uuid), NoteForTitle>>,
     readings: Mutex<HashMap<Uuid, Option<NoteReading>>>,
+    refused_supplies: Mutex<HashMap<Uuid, Detailed>>,
 }
 
 impl FakeFiscalNoteReader {
@@ -47,6 +48,13 @@ impl FakeFiscalNoteReader {
         self.set_reading(invoice_id, Some(NoteDirection::Outbound), Some(kind));
     }
 
+    pub fn refuse_supplies_of(&self, invoice_id: Uuid, refusal: Detailed) {
+        self.refused_supplies
+            .lock()
+            .unwrap()
+            .insert(invoice_id, refusal);
+    }
+
     fn set_reading(
         &self,
         invoice_id: Uuid,
@@ -65,6 +73,13 @@ impl FakeFiscalNoteReader {
 
 #[async_trait]
 impl FiscalNoteReader for FakeFiscalNoteReader {
+    async fn refuse_supplies(&self, _actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
+        match self.refused_supplies.lock().unwrap().get(&invoice_id) {
+            Some(refusal) => Err(refusal.clone().into()),
+            None => Ok(()),
+        }
+    }
+
     async fn note_for_title(
         &self,
         company_id: Uuid,

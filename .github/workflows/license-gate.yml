@@ -29,5 +29,5 @@ jobs:
           DEBUG_PRINT_LIMIT: "400000"
         run: |
           failed=0
-          for i in $(seq 1 2); do pnpm exec vitest run --reporter=verbose 'src/app/(app)/comercial/compras/pedidos/buying-with-its-bill.test.tsx' 'src/features/finance/components/contract-form-note.test.tsx' 'src/features/fiscal/components/invoice-contract.test.tsx' 'src/features/fiscal/components/received-note-notices.test.tsx' || failed=1; done
+          for i in $(seq 1 2); do pnpm exec vitest run --reporter=verbose 'src/features/finance/components/contract-form-note.test.tsx' 'src/features/fiscal/components/invoice-contract.test.tsx' || failed=1; done
           exit $failed

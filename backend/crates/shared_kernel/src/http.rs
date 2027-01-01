@@ -72,6 +72,9 @@ pub struct ErrorDetail {
     /// The titles found by `possible_duplicate_title`; omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub duplicates: Vec<ErrorDuplicateTitle>,
+    /// What `possible_duplicate_title` found for a purchase opened from a note; omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registered: Vec<ErrorRegistered>,
     /// ADR 0045 D9: what a `period_closed` refusal is about; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<PeriodScope>,
@@ -102,13 +105,18 @@ pub struct ErrorDetail {
     /// The purchase that holds the note of `invoice_has_purchase`; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purchase_id: Option<uuid::Uuid>,
+    /// The purchase of supplies that holds the note of `invoice_has_purchase`; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_purchase_id: Option<uuid::Uuid>,
     /// ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract`;
     /// omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub over_contract: Vec<ErrorOverContract>,
 }
 
-pub use crate::error::{ErrorDuplicateTitle, ErrorOpenAccount, ErrorOverContract, PeriodScope};
+pub use crate::error::{
+    ErrorDuplicateTitle, ErrorOpenAccount, ErrorOverContract, ErrorRegistered, PeriodScope,
+};
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
 #[derive(ToSchema)]
@@ -330,9 +338,11 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
         conflicting_template_id,
         page_count,
         duplicates,
+        registered,
         title_id,
         contract_id,
         purchase_id,
+        input_purchase_id,
         over_contract,
     } = detailed;
     let status = match status {
@@ -354,9 +364,11 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
             conflicting_template_id,
             page_count,
             duplicates,
+            registered,
             title_id,
             contract_id,
             purchase_id,
+            input_purchase_id,
             over_contract,
             ..ErrorDetail::default()
         },
@@ -786,6 +798,34 @@ mod tests {
                 "title_id": id,
                 "contract_id": id,
                 "over_contract": [{ "contract_id": id, "number": "015", "excess": 1_500_000 }]
+            } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_purchase_of_supplies_is_named_apart_and_what_looks_the_same_is_listed() {
+        let id = Uuid::now_v7();
+        assert_error(
+            Detailed::new(DetailedStatus::Conflict, "a_code", "Mensagem.")
+                .with_input_purchase(id)
+                .with_registered(vec![ErrorRegistered {
+                    kind: "title".to_string(),
+                    id: None,
+                    label: None,
+                    date: chrono::NaiveDate::from_ymd_opt(2026, 11, 10).unwrap(),
+                    amount: 3_100_000,
+                }])
+                .into(),
+            StatusCode::CONFLICT,
+            json!({ "error": {
+                "code": "a_code",
+                "message": "Mensagem.",
+                "input_purchase_id": id,
+                "registered": [{
+                    "kind": "title", "id": null, "label": null, "date": "2026-11-10",
+                    "amount": 3_100_000
+                }]
             } }),
         )
         .await;

@@ -119,7 +119,8 @@ export const INVOICE_TEXTS = {
   newPurchase: "Registrar compra a partir da nota",
   linkPurchase: "Ligar a uma compra já registrada",
   newContract: "Abrir contrato com os dados da nota",
-  ifGrain: "Se for grão, abra o contrato agora e registre a compra de cada carga quando ela chegar.",
+  ifGrain:
+    "Se for grão, confira se esta venda ainda não tem contrato e crie um novo agora. Registre a compra de cada carga quando ela chegar.",
   linking: "Ligando a nota…",
   notLinked: "A nota ainda não está ligada à compra.",
   linkInEdit: "Para ligar agora, use Editar.",

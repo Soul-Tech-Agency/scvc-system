@@ -37,6 +37,15 @@ pub struct InputPurchaseRegistered {
     pub items: Vec<InputPurchaseItem>,
 }
 
+/// A purchase of supplies registered from a received note, whose goods may still be to come. It says
+/// nothing of the stock: `InputPurchaseRegistered` does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputPurchaseOpenedFromNote {
+    pub input_purchase_id: Uuid,
+    pub company_id: Uuid,
+    pub fiscal_invoice_id: Uuid,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WithholdingTaxPaymentChanged {
     pub company_id: Uuid,
@@ -138,6 +147,7 @@ impl fmt::Debug for AccountPeriodReopened {
 impl_event!(
     PurchaseRegistered,
     InputPurchaseRegistered,
+    InputPurchaseOpenedFromNote,
     WithholdingTaxPaymentChanged,
     PurchaseRequestExpenseChanged,
     HarvestClosed,
@@ -232,6 +242,11 @@ mod tests {
                 }],
             });
         }
+        assert_round_trip(InputPurchaseOpenedFromNote {
+            input_purchase_id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            fiscal_invoice_id: Uuid::now_v7(),
+        });
         assert_round_trip(WithholdingTaxPaymentChanged {
             company_id: Uuid::now_v7(),
             tax_id: Uuid::now_v7(),

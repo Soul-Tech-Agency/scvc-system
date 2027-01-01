@@ -105,7 +105,14 @@ import { REMOVED_PARTNER_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { brasiliaParts } from "../lib/moment";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractFromNotePath, contractPath } from "../lib/paths";
-import { noteProducerText, noteProductText, noteQuantityText, noteTotalText } from "../lib/purchase-from-note";
+import {
+  NOTE_HAS_PURCHASE,
+  NOTE_HAS_TITLE,
+  noteProducerText,
+  noteProductText,
+  noteQuantityText,
+  noteTotalText,
+} from "../lib/purchase-from-note";
 import { purchaseUnitOf } from "../lib/purchase-from-ticket";
 import { usePoliteText } from "../lib/use-polite-text";
 import { PERIOD_CLOSED, periodLockOf } from "../period-close/lib/errors";
@@ -212,6 +219,10 @@ export const CONTRACT_FORM_TEXTS = {
   priceShown: "Campo do preço por saca mostrado",
   notFutureDelivery:
     "Esta nota não abre contrato: só a nota de venda para entrega futura abre. Se o grão já chegou, registre a compra.",
+  usedNote:
+    "Esta nota já tem uma compra, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a compra não muda.",
+  billedNote:
+    "Esta nota já gerou uma conta, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a conta fica como está.",
   blank: "Abrir um contrato em branco",
 };
 
@@ -1485,7 +1496,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
         form={form}
         steps={steps}
         mode="steps"
-        formId={CONTRACT_FORM_ID}
+        formId={note ? `${CONTRACT_FORM_ID}:nota:${note.note.id}` : CONTRACT_FORM_ID}
         draftVersion={CONTRACT_DRAFT_VERSION}
         hasPreset={hasPreset}
         filledByForm={["number", "numberSuggestion", "harvest", "deliveryUntil"]}
@@ -1862,6 +1873,11 @@ const prefillParsers = {
   etapa: parseAsInteger,
 };
 
+const USED_NOTE_TEXTS: Readonly<Record<string, string>> = {
+  [NOTE_HAS_PURCHASE]: CONTRACT_FORM_TEXTS.usedNote,
+  [NOTE_HAS_TITLE]: CONTRACT_FORM_TEXTS.billedNote,
+};
+
 function ContractFromNote({ noteId, newPartner }: { noteId: string; newPartner: string | null }) {
   const note = useQuery({
     ...purchaseDraftQueryOptions(noteId),
@@ -1883,6 +1899,7 @@ function ContractFromNote({ noteId, newPartner }: { noteId: string; newPartner: 
     return <ContractCreateForm prefill={prefill} hasPreset />;
   }
   if (isForbidden(note.error)) return <ForbiddenState headingLevel={2} />;
+  const usedText = isApiError(note.error) ? USED_NOTE_TEXTS[note.error.code] : undefined;
   const error = draft
     ? new ApiError({ status: 422, code: "invalid", message: CONTRACT_FORM_TEXTS.notFutureDelivery })
     : note.error;
@@ -1890,9 +1907,10 @@ function ContractFromNote({ noteId, newPartner }: { noteId: string; newPartner: 
     <NoteNotOpened
       noteId={noteId}
       error={error}
+      message={usedText}
       reading={note.isFetching}
       otherWay={
-        isApiError(error) && error.code === PERIOD_CLOSED
+        usedText || (isApiError(error) && error.code === PERIOD_CLOSED)
           ? { href: COMMERCIAL_PATHS.newContract, label: CONTRACT_FORM_TEXTS.blank }
           : null
       }

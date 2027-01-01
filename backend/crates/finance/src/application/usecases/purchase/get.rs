@@ -76,7 +76,7 @@ impl GetPurchaseUseCase {
         };
 
         let fiscal_note = match &self.notes {
-            Some(notes) => note_of(notes.as_ref(), actor, &purchase).await?,
+            Some(notes) => note_of(notes.as_ref(), actor, purchase.fiscal_note()).await?,
             None => None,
         };
 

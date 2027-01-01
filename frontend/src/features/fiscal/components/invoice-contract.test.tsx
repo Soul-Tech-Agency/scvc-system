@@ -24,7 +24,8 @@ const ID = "01960000-0000-7000-8000-0000000000e1";
 const PURCHASE_ID = "01960000-0000-7000-8000-0000000000f1";
 const REGISTER = "Registrar compra a partir da nota";
 const OPEN = "Abrir contrato com os dados da nota";
-const IF_GRAIN = "Se for grão, abra o contrato agora e registre a compra de cada carga quando ela chegar.";
+const IF_GRAIN =
+  "Se for grão, confira se esta venda ainda não tem contrato e crie um novo agora. Registre a compra de cada carga quando ela chegar.";
 const HREF = `/comercial/contratos/novo?nota=${ID}`;
 
 const sold: FutureDelivery = {

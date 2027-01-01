@@ -1,5 +1,7 @@
 pub mod alike;
 pub mod close_rest;
+#[cfg(test)]
+mod from_note_tests;
 pub mod get;
 pub mod list;
 pub mod receive;
@@ -86,6 +88,10 @@ pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
         "freight_value": purchase.freight_value(),
         "freight_id": purchase.freight_id(),
         "awaits_delivery": purchase.awaits_delivery(),
+        "fiscal_note": purchase.fiscal_note().map(|note| json!({
+            "invoice_id": note.invoice_id,
+            "number": note.number,
+        })),
         "created_at": purchase.created_at(),
     })
 }

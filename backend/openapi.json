@@ -32726,7 +32726,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`)",
+            "description": "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier, or `invoice:read` with `fiscal_invoice_id` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32736,7 +32736,7 @@
             }
           },
           "404": {
-            "description": "The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)",
+            "description": "The card, or: The supplier, the carrier, a product, the category, the account, the purchase request (`purchase_request_id`), or the received note doesn't exist in the company, or the note is hidden by the payroll rule (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32746,7 +32746,7 @@
             }
           },
           "409": {
-            "description": "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)",
+            "description": "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date (`possible_duplicate_title`, each in `error.registered`): nothing is saved, ask the person",
             "content": {
               "application/json": {
                 "schema": {
@@ -32756,7 +32756,7 @@
             }
           },
           "422": {
-            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
+            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); a note with a purchase (`invoice_has_purchase`, with `error.input_purchase_id` or `error.purchase_id` for who may read it), with a bill (`invoice_has_title`, `invoice_linked_to_title`), linked to another operation (`invoice_operation_has_title`), of an entry (`fiscal_note_is_entry`), tied to a scale ticket (`invoice_has_ticket`), or of one trip of a sale whose note already has its purchase (`invoice_sale_has_purchase`); a closed month, the purchase's, its note's or the one its payable is due in (`period_closed`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -106290,6 +106290,14 @@
             ],
             "minimum": 0
           },
+          "input_purchase_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The purchase of supplies that holds the note of `invoice_has_purchase`; omitted otherwise."
+          },
           "message": {
             "type": "string"
           },
@@ -106340,6 +106348,13 @@
               "string",
               "null"
             ]
+          },
+          "registered": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErrorRegistered"
+            },
+            "description": "What `possible_duplicate_title` found for a purchase opened from a note; omitted when empty."
           },
           "scope": {
             "oneOf": [
@@ -106439,6 +106454,49 @@
           "number": {
             "type": "string",
             "example": "015"
+          }
+        }
+      },
+      "ErrorRegistered": {
+        "type": "object",
+        "description": "Something already registered with the partner and the amount of what is being saved, in\n`possible_duplicate_title`.",
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The total, in cents"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` without the permission to read its kind"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`purchase`, `input_purchase`, `freight`, or `title` for an account typed by hand",
+            "example": "input_purchase"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without the permission to read its kind",
+            "example": "Compra de insumos de 10/12/2026"
           }
         }
       },
@@ -110498,6 +110556,17 @@
                 ],
                 "description": "`awaiting`, `partial`, `received`, `received_with_difference`, or `not_received`; `null` when canceled, reversed, or undone",
                 "example": "received"
+              },
+              "fiscal_note": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PurchaseFiscalNoteData",
+                    "description": "The note it was opened from, only in the answers of `POST /input-purchases` and `GET /input-purchases/{id}`; `null` without `invoice:read` or once the note was removed"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "freight_id": {
                 "type": [
@@ -126562,6 +126631,21 @@
           "category_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "confirm_duplicate": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "With `fiscal_invoice_id`, `true` saves it although the supplier already has something with that amount (`possible_duplicate_title`)"
+          },
+          "fiscal_invoice_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The received note it is opened from; needs `invoice:read`"
           },
           "freight": {
             "oneOf": [
