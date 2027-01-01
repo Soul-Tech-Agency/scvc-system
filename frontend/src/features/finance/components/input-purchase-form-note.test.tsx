@@ -557,7 +557,7 @@ describe("The note of a whole sale with a delivery already in a purchase (AC-13,
   const OPENING =
     "Esta é a nota da venda inteira, e parte dela já está em uma compra. Se você registrar a venda inteira, essa parte conta duas vezes.";
   const ADVICE =
-    "Não ligue esta nota a uma compra de entrega: ela é só uma parte da venda. Para nada entrar duas vezes, registre cada entrega que falta pela nota dela, ou registre a venda inteira só depois que as compras de entrega forem estornadas.";
+    "Não ligue esta nota a uma compra de entrega: ela é só uma parte da venda. Para nada entrar duas vezes, registre cada entrega que falta pela nota dela, ou registre a venda inteira só depois que as compras de entrega forem estornadas. Se uma delas já foi desfeita e a conta continua, estorne também a baixa dessa conta.";
   const TITLE = "Parte desta venda já está em uma compra";
   const trip = {
     kind: "input_purchase",

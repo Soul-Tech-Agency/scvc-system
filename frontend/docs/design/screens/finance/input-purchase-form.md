@@ -253,7 +253,7 @@ While the settings are being read, a submit waits for them; if the question appe
 
 - "Esta é a nota da venda inteira, e parte dela já está em uma compra. Se você registrar a venda inteira, essa parte conta duas vezes."
 - one line for each delivery, "Nota 1301: compra de insumos de 02/10/2026" ("compra de…" for grain), a link in another tab when `purchase_id` comes;
-- "Não ligue esta nota a uma compra de entrega: ela é só uma parte da venda. Para nada entrar duas vezes, registre cada entrega que falta pela nota dela, ou registre a venda inteira só depois que as compras de entrega forem estornadas."
+- "Não ligue esta nota a uma compra de entrega: ela é só uma parte da venda. Para nada entrar duas vezes, registre cada entrega que falta pela nota dela, ou registre a venda inteira só depois que as compras de entrega forem estornadas. Se uma delas já foi desfeita e a conta continua, estorne também a baixa dessa conta."
 
 **Items that can't be read, or no XML:** one empty line, and the notice says "Os itens desta nota não puderam ser lidos. Total da nota: R$ 31.500,00." (and, when there is an XML that can't be read, "Confira se é uma venda para você antes de registrar.", as in the grain purchase). The difference shows once the line has a cost.
 
