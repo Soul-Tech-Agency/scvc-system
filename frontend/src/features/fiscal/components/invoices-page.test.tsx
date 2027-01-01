@@ -40,7 +40,7 @@ const receivedNote = anInvoice({
   issue: null,
   files: [{ kind: "received_pdf", content_type: "application/pdf", size: 310_000 }],
 });
-const linkedByHand = { id: "ip1", purchased_on: "2026-10-12", status: "active", opened_from_note: false } as const;
+const linkedByHand = { id: "ip1", purchased_on: "2026-10-12", status: "registered", opened_from_note: false } as const;
 
 function serveInvoices(
   pick: (query: URLSearchParams) => Invoice[],
