@@ -16,7 +16,7 @@ import {
   type PixKeyType,
 } from "@/lib/payment-accounts";
 
-export const NOTES_MAX_LENGTH = 200;
+export const NOTES_MAX_LENGTH = 10_000;
 
 export const PAYMENT_ACCOUNT_MESSAGES = {
   method: "Escolha a forma de pagamento.",
@@ -30,7 +30,7 @@ export const PAYMENT_ACCOUNT_MESSAGES = {
   number: "Informe o número da conta, com o dígito.",
   accountKind: "Escolha o tipo de conta.",
   holderName: "Informe o nome do titular.",
-  notesTooLong: "Use no máximo 200 caracteres.",
+  notesTooLong: "Use no máximo 10.000 caracteres.",
 };
 
 export const HOLDER_KINDS = ["partner", "other"] as const;

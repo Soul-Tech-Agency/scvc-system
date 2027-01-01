@@ -16,6 +16,7 @@ import { isCalendarDate } from "@/lib/validators";
 
 import type { RegisterMovementBody } from "../api/movements";
 import { COMPANY_OWNER, harvestIdOf, ownerIdOf } from "../lib/stock-params";
+import { TEXT_MAX_LENGTH, TEXT_TOO_LONG } from "../lib/text-limits";
 
 export const MANUAL_KINDS = ["entry", "exit", "transfer", "adjustment", "loss"] as const;
 export type ManualKind = (typeof MANUAL_KINDS)[number];
@@ -248,6 +249,9 @@ export function movementIssues(values: MovementFormInput, now: Date = new Date()
   if (values.kind === "transfer") issues.push(...transferIssues(values, grain));
   if (needsReason(values) && values.reason.trim() === "") {
     issues.push(["reason", MOVEMENT_MESSAGES.reason]);
+  }
+  if (Array.from(cleanReason(values.reason) ?? "").length > TEXT_MAX_LENGTH) {
+    issues.push(["reason", TEXT_TOO_LONG]);
   }
   issues.push(...whenIssues(values, now));
   return issues;

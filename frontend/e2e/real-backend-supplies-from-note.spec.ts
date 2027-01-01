@@ -200,7 +200,7 @@ test("buys the two inputs of a received note once, and frees the note when the p
 
   await open(page, notePage);
   await expect(
-    page.getByRole("main").getByRole("link", { name: "Compra de insumos", exact: true }).filter({ visible: true }).first(),
+    page.getByRole("main").getByRole("link", { name: "Ver a compra", exact: true }).filter({ visible: true }).first(),
   ).toHaveAttribute("href", `/financeiro/compras-de-insumos/${purchaseId}`);
   await expect(offer(page)).toHaveCount(0);
   await picture(page, "in-02-nota-com-a-compra");

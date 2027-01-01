@@ -23,7 +23,6 @@ export const MANUAL_REVERSE_TEXTS = {
   summary: "O que é desfeito",
   reason: "Motivo do estorno",
   reasonHint: "Fica registrado no estorno e no histórico do movimento.",
-  reasonLimit: "Limite de 200 caracteres atingido.",
   cancel: "Cancelar",
   confirm: "Estornar",
   pending: "Estornando…",

@@ -154,7 +154,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(within(summary).getByText("Usado na safra").nextSibling).toHaveTextContent("Soja 2026/27");
     const reason = within(dialog).getByRole("textbox", { name: /Motivo do estorno/ });
     await waitFor(() => expect(reason).toHaveFocus());
-    expect(within(dialog).getByText("0/200")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^\d+\/\d/)).toBeNull();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
@@ -189,7 +189,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(JSON.parse(sent.bodies[0] ?? "")).toEqual({ reason: "Saída lançada por engano vai pelas aplicações" });
   });
 
-  it("refuses a reason over 200 characters before sending, and shows the API's reason error under the field", async () => {
+  it("refuses a reason over 10,000 characters before sending, and shows the API's reason error under the field", async () => {
     serveMovement();
     const sent = serveReverse(() =>
       refusal(422, { code: "invalid", field: "reason", message: "O motivo tem caracteres inválidos." }),
@@ -198,11 +198,10 @@ describe("MovementPage, estorno of a manual movement", () => {
 
     const dialog = await openDialog("Estornar a saída de Score Flexi?");
     const reason = within(dialog).getByRole("textbox", { name: /Motivo do estorno/ });
-    fireEvent.change(reason, { target: { value: "a".repeat(201) } });
-    expect(within(dialog).getByText("201/200")).toHaveClass("text-destructive");
-    expect(within(dialog).getByText("Limite de 200 caracteres atingido.")).toBeInTheDocument();
+    fireEvent.change(reason, { target: { value: "a".repeat(10_001) } });
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
-    expect(await within(dialog).findByText("Use no máximo 200 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
+    expect(reason).toHaveValue("a".repeat(10_001));
     expect(sent.bodies).toEqual([]);
 
     fireEvent.change(reason, { target: { value: "ok" } });

@@ -20,12 +20,14 @@ function authorOf({ registered_by_name, by_integration }: StockChange): string {
 }
 
 function toNotice(change: StockChange): AppNotice {
-  const reason = change.reason ? `. Motivo: ${change.reason}` : "";
+  const text = change.reason ?? "";
+  const reason = text ? `. Motivo: ${text.length > 200 ? `${text.slice(0, 200)}…` : text}` : "";
   return {
     id: `${ID}-${change.movement_id}`,
     category: "stock",
     title: `${nameOf(change)} no estoque de ${change.product_name ?? "um produto"}`,
     detail: `Por ${authorOf(change)} em ${formatDate(change.registered_at)}${reason}`,
+    isLong: Boolean(change.reason),
     href: `/estoque/movimentos/${change.movement_id}`,
   };
 }

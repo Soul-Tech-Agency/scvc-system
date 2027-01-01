@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { useForm, useWatch, type Control } from "react-hook-form";
+import { useForm } from "react-hook-form";
 
 import { ClosedHarvestHint } from "@/components/shared/closed-harvest-hint";
 import { Form } from "@/components/shared/form";
@@ -44,7 +44,6 @@ import {
 } from "@/lib/records/movements";
 import { productUnitSymbol } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
-import { cn } from "@/lib/utils";
 
 import { useReverseManualMovement } from "../api/movements";
 import { errorBalanceOf, type ErrorBalance } from "../lib/error-balance";
@@ -64,8 +63,6 @@ import {
   type CoveredTicket,
 } from "../lib/manual-reversal";
 import {
-  REVERSE_REASON_MAX,
-  reverseReasonLength,
   reverseReasonSchema,
   singleLine,
   type ReverseReasonInput,
@@ -102,21 +99,6 @@ type Refusal =
   | { kind: "network" };
 
 type NegativeStep = { text: string; reason: string | null };
-
-function Counter({ control }: { control: Control<ReverseReasonInput, unknown, ReverseReasonValues> }) {
-  const reason = useWatch({ control, name: "reason" });
-  const length = reverseReasonLength(reason);
-  return (
-    <>
-      <span aria-hidden="true" className={cn("tabular-nums", length > REVERSE_REASON_MAX && "text-destructive")}>
-        {`${length}/${REVERSE_REASON_MAX}`}
-      </span>
-      <span className="sr-only" aria-live="polite">
-        {length >= REVERSE_REASON_MAX ? TEXTS.reasonLimit : ""}
-      </span>
-    </>
-  );
-}
 
 function insertWithoutBreaks(event: ClipboardEvent<HTMLInputElement>, onChange: (value: string) => void) {
   const pasted = event.clipboardData.getData("text");
@@ -453,7 +435,6 @@ export function ManualReverseDialog({
                   label={TEXTS.reason}
                   optional
                   description={TEXTS.reasonHint}
-                  note={<Counter control={form.control} />}
                   render={({ field, controlProps }) => (
                     <Input
                       {...controlProps}

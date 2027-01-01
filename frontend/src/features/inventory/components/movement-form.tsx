@@ -1466,7 +1466,7 @@ function MovementForm() {
       label="Motivo"
       description="Explique em poucas palavras o que aconteceu."
       render={({ field, controlProps }) => (
-        <Textarea {...controlProps} {...field} rows={2} maxLength={200} />
+        <Textarea {...controlProps} {...field} rows={2} />
       )}
     />
   ) : null;
@@ -1564,13 +1564,7 @@ function MovementForm() {
             optional
             description="Explique em poucas palavras o que aconteceu."
             render={({ field, controlProps }) => (
-              <Textarea
-                {...controlProps}
-                aria-required={undefined}
-                {...field}
-                rows={2}
-                maxLength={200}
-              />
+              <Textarea {...controlProps} aria-required={undefined} {...field} rows={2} />
             )}
           />
         )}

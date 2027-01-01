@@ -92,6 +92,14 @@ describe("movement form validation", () => {
     expect(messages({ kind: "loss", reason: "  " })).toEqual({ reason: "Informe o motivo." });
   });
 
+  it("limits the reason, required or optional, to 10,000 characters as it is sent", () => {
+    const tooLong = { reason: "Use no máximo 10.000 caracteres." };
+    expect(messages({ kind: "loss", reason: "😀".repeat(10_000) })).toEqual({});
+    expect(messages({ kind: "loss", reason: `  ${"a".repeat(10_000)}\n` })).toEqual({});
+    expect(messages({ kind: "loss", reason: "a".repeat(10_001) })).toEqual(tooLong);
+    expect(messages({ kind: "exit", reason: "a".repeat(10_001) })).toEqual(tooLong);
+  });
+
   it("checks the transfer by its type", () => {
     expect(messages({ kind: "transfer" })).toEqual({ transferType: "Escolha o tipo de transferência." });
     expect(messages({ kind: "transfer", transferType: "correction" })).toEqual({
