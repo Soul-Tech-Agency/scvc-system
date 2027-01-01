@@ -46,7 +46,7 @@ export function canStartPurchase(invoice: Invoice, readable: ReadablePurchases):
   return invoice.operation_id === null || lostItsPurchase(invoice, readable);
 }
 
-export function canStartInputPurchase(invoice: Invoice, readable: ReadablePurchases): boolean {
+export function canStartInputPurchase(invoice: Invoice & { ticket?: unknown }, readable: ReadablePurchases): boolean {
   const { inputPurchase, isEntry } = noteImportFields(invoice);
   return inputPurchase !== undefined && !isEntry && !invoice.ticket && canStartPurchase(invoice, readable);
 }

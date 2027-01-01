@@ -217,8 +217,8 @@ async fn a_note_with_a_ticket_says_where_to_take_it_out(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(
-        refused(&world, &note).await["message"],
-        "Esta nota está ligada ao ticket 48213, que foi excluído. Para registrar a compra, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
+        refused(&world, &note).await,
+        json!({ "code": "invoice_has_ticket", "message": "Esta nota está ligada ao ticket 48213, que foi excluído. Para registrar a compra, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)." })
     );
 }
 

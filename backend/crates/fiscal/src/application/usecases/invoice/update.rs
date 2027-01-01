@@ -71,14 +71,15 @@ pub struct FinanceTitleGuard<'a> {
 }
 
 impl FinanceTitleGuard<'_> {
-    async fn puts_in_stock(&self, ticket_id: Uuid) -> Result<bool, UseCaseError> {
+    /// None for a removed ticket, which is refused like one in the stock.
+    async fn puts_in_stock(&self, ticket_id: Uuid) -> Result<Option<bool>, UseCaseError> {
         match self.tickets {
             Some(tickets) => {
                 tickets
                     .puts_in_stock(self.actor.company_id(), ticket_id)
                     .await
             }
-            None => Ok(true),
+            None => Ok(Some(true)),
         }
     }
 }
@@ -113,23 +114,22 @@ impl TitleGuard for FinanceTitleGuard<'_> {
         }
         if let Some(InvoiceOperation::InputPurchase(id)) = operation
             && let Some(ticket) = tied
-            && self.puts_in_stock(ticket.id).await?
-            && self
-                .finance
-                .input_purchase_of_note(company_id, invoice_id, Some(id))
-                .await?
-                .is_some_and(|purchase| purchase.puts_supplies_in_stock())
         {
-            let removed = match self.tickets {
-                Some(tickets) => tickets.weighed(company_id, ticket.id).await?.is_none(),
-                None => false,
-            };
-            return Err(has_ticket(
-                self.actor,
-                ticket,
-                removed,
-                "ligar a nota à compra de insumos",
-            ));
+            let in_stock = self.puts_in_stock(ticket.id).await?;
+            if in_stock != Some(false)
+                && self
+                    .finance
+                    .input_purchase_of_note(company_id, invoice_id, Some(id))
+                    .await?
+                    .is_some_and(|purchase| purchase.puts_supplies_in_stock())
+            {
+                return Err(has_ticket(
+                    self.actor,
+                    ticket,
+                    in_stock.is_none(),
+                    "ligar a nota à compra de insumos",
+                ));
+            }
         }
         Ok(())
     }
@@ -142,7 +142,7 @@ impl TitleGuard for FinanceTitleGuard<'_> {
         ticket_id: Uuid,
         input_purchase: Option<Uuid>,
     ) -> Result<(), UseCaseError> {
-        if !self.puts_in_stock(ticket_id).await? {
+        if self.puts_in_stock(ticket_id).await? == Some(false) {
             return Ok(());
         }
         let purchase = self
@@ -704,6 +704,7 @@ mod tests {
             refusal.message,
             "Esta nota está ligada ao ticket 48213, que foi excluído. Para ligar a nota à compra de insumos, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
         );
+        assert_eq!(refusal.ticket_id, None);
     }
 
     #[tokio::test]
