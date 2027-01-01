@@ -858,9 +858,14 @@ async fn qa_the_companys_loads_enter_a_closed_harvest_below_zero_and_the_notice_
         .await;
     assert_eq!(status, StatusCode::CREATED, "{closing}");
     let run_jobs = async || {
-        weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
-            .await
-            .unwrap();
+        weighing::repost_due_tickets(
+            api.pool.clone(),
+            closed_months(&api.pool),
+            note_supplies(&api.pool),
+            None,
+        )
+        .await
+        .unwrap();
         world.to_stock().await;
     };
 
@@ -1094,9 +1099,14 @@ async fn qa_two_companies_never_see_each_others_negatives_and_the_rollout_keeps_
     let b_old = b
         .refused_before_the_rule("9353", 30_000, ("15", "João", &joao_b))
         .await;
-    let reposted = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
-        .await
-        .unwrap();
+    let reposted = weighing::repost_due_tickets(
+        api.pool.clone(),
+        closed_months(&api.pool),
+        note_supplies(&api.pool),
+        None,
+    )
+    .await
+    .unwrap();
     api.dispatcher.deliver_pending().await;
     assert_eq!(reposted, 2);
     assert_eq!(a.balance_of(Some(&joao_a)).await, -15_000_000);
@@ -1197,9 +1207,14 @@ async fn qa_parallel_purchases_exits_and_tickets_on_one_producer_add_up(pool: Pg
                 .await,
         );
     }
-    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
-        .await
-        .unwrap();
+    weighing::request_ticket_stock(
+        api.pool.clone(),
+        closed_months(&api.pool),
+        note_supplies(&api.pool),
+        None,
+    )
+    .await
+    .unwrap();
     join_all((0..4).map(|_| api.dispatcher.deliver_pending())).await;
     api.dispatcher.deliver_pending().await;
     for ticket in &tickets {
@@ -1255,18 +1270,38 @@ async fn qa_the_rollout_reposts_each_ticket_exactly_once_even_with_two_runs_at_o
     assert_eq!(status, StatusCode::OK, "{answer}");
 
     let (one, two) = tokio::join!(
-        weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None),
-        weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+        weighing::repost_due_tickets(
+            api.pool.clone(),
+            closed_months(&api.pool),
+            note_supplies(&api.pool),
+            None
+        ),
+        weighing::repost_due_tickets(
+            api.pool.clone(),
+            closed_months(&api.pool),
+            note_supplies(&api.pool),
+            None
+        )
     );
     let (one, two) = (one.unwrap(), two.unwrap());
     join_all((0..3).map(|_| api.dispatcher.deliver_pending())).await;
     api.dispatcher.deliver_pending().await;
-    let again = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
-        .await
-        .unwrap();
-    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
-        .await
-        .unwrap();
+    let again = weighing::repost_due_tickets(
+        api.pool.clone(),
+        closed_months(&api.pool),
+        note_supplies(&api.pool),
+        None,
+    )
+    .await
+    .unwrap();
+    weighing::request_ticket_stock(
+        api.pool.clone(),
+        closed_months(&api.pool),
+        note_supplies(&api.pool),
+        None,
+    )
+    .await
+    .unwrap();
     api.dispatcher.deliver_pending().await;
 
     assert_eq!(one + two, 2, "{one} {two}");
@@ -1932,13 +1967,23 @@ async fn qa_the_any_product_rollout_reposts_a_stale_non_grain_refusal_once_and_i
     assert_ne!(before, flagged);
 
     // The job re-sends it exactly once and it posts below zero.
-    let first = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
-        .await
-        .unwrap();
+    let first = weighing::repost_due_tickets(
+        api.pool.clone(),
+        closed_months(&api.pool),
+        note_supplies(&api.pool),
+        None,
+    )
+    .await
+    .unwrap();
     api.dispatcher.deliver_pending().await;
-    let second = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
-        .await
-        .unwrap();
+    let second = weighing::repost_due_tickets(
+        api.pool.clone(),
+        closed_months(&api.pool),
+        note_supplies(&api.pool),
+        None,
+    )
+    .await
+    .unwrap();
     api.dispatcher.deliver_pending().await;
     assert_eq!((first, second), (1, 0));
     let ticket = world.get(&format!("/tickets/{stale}")).await;

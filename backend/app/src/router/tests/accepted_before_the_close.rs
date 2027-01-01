@@ -285,11 +285,16 @@ impl World {
     async fn run_jobs(&self) {
         let pool = &self.api.pool;
         self.api.dispatcher.deliver_pending().await;
-        weighing::request_ticket_stock(pool.clone(), closed_months(pool), None)
-            .await
-            .unwrap();
+        weighing::request_ticket_stock(
+            pool.clone(),
+            closed_months(pool),
+            note_supplies(pool),
+            None,
+        )
+        .await
+        .unwrap();
         self.api.dispatcher.deliver_pending().await;
-        weighing::repost_due_tickets(pool.clone(), closed_months(pool), None)
+        weighing::repost_due_tickets(pool.clone(), closed_months(pool), note_supplies(pool), None)
             .await
             .unwrap();
         self.api.dispatcher.deliver_pending().await;

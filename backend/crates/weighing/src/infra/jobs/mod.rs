@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::ports::closed_months::ClosedMonths;
+use crate::application::ports::note_supplies::NoteSupplies;
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 
 use crate::application::usecases::ticket::LastTried;
@@ -45,10 +46,11 @@ pub async fn resolve_scale_removals(
     pool: PgPool,
     links: Arc<dyn TicketLinkDirectory>,
     closed_months: Arc<dyn ClosedMonths>,
+    note_supplies: Arc<dyn NoteSupplies>,
     request_id: Option<Uuid>,
     cursor: Arc<ScaleChangesCursor>,
 ) -> Result<usize, UseCaseError> {
-    let tickets = Arc::new(PgTicketRepository::new(pool.clone()));
+    let tickets = Arc::new(PgTicketRepository::new(pool.clone()).with_note_supplies(note_supplies));
     let scales = Arc::new(PgScaleRepository::new(pool.clone()));
     let caller = Caller::system(request_id);
     let removals = ResolveScaleRemovalsUseCase::new(
@@ -104,10 +106,11 @@ pub async fn summarize_scale_auto_reversals(
 pub async fn request_ticket_stock(
     pool: PgPool,
     closed_months: Arc<dyn ClosedMonths>,
+    note_supplies: Arc<dyn NoteSupplies>,
     request_id: Option<Uuid>,
 ) -> Result<usize, UseCaseError> {
     let usecase = RequestTicketStockUseCase::new(
-        Arc::new(PgTicketRepository::new(pool.clone())),
+        Arc::new(PgTicketRepository::new(pool.clone()).with_note_supplies(note_supplies)),
         alias_readers(&pool, closed_months),
     );
     let response = usecase
@@ -120,10 +123,11 @@ pub async fn request_ticket_stock(
 pub async fn repost_due_tickets(
     pool: PgPool,
     closed_months: Arc<dyn ClosedMonths>,
+    note_supplies: Arc<dyn NoteSupplies>,
     request_id: Option<Uuid>,
 ) -> Result<usize, UseCaseError> {
     let usecase = RepostDueTicketsUseCase::new(
-        Arc::new(PgTicketRepository::new(pool.clone())),
+        Arc::new(PgTicketRepository::new(pool.clone()).with_note_supplies(note_supplies)),
         alias_readers(&pool, closed_months),
     );
     let response = usecase
@@ -192,6 +196,7 @@ mod tests {
             request_ticket_stock(
                 pool.clone(),
                 crate::infra::database::testing::open_months(),
+                crate::infra::database::testing::no_supplies(),
                 None
             )
             .await
@@ -202,6 +207,7 @@ mod tests {
         let sent = request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             Some(Uuid::now_v7()),
         )
         .await
@@ -209,6 +215,7 @@ mod tests {
         let again = request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -266,6 +273,7 @@ mod tests {
         let reposted = repost_due_tickets(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             Some(Uuid::now_v7()),
         )
         .await
@@ -273,6 +281,7 @@ mod tests {
         let again = repost_due_tickets(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -406,16 +415,31 @@ mod tests {
         months.close(pg.company_id(), january);
         months.close(pg.company_id(), february);
 
-        let while_closed = repost_due_tickets(pool.clone(), months.clone(), None)
-            .await
-            .unwrap();
+        let while_closed = repost_due_tickets(
+            pool.clone(),
+            months.clone(),
+            crate::infra::database::testing::no_supplies(),
+            None,
+        )
+        .await
+        .unwrap();
         months.reopen(pg.company_id(), february);
-        let reposted = repost_due_tickets(pool.clone(), months.clone(), None)
-            .await
-            .unwrap();
-        let again = repost_due_tickets(pool.clone(), months, None)
-            .await
-            .unwrap();
+        let reposted = repost_due_tickets(
+            pool.clone(),
+            months.clone(),
+            crate::infra::database::testing::no_supplies(),
+            None,
+        )
+        .await
+        .unwrap();
+        let again = repost_due_tickets(
+            pool.clone(),
+            months,
+            crate::infra::database::testing::no_supplies(),
+            None,
+        )
+        .await
+        .unwrap();
 
         assert_eq!((while_closed, reposted, again), (0, 2, 0));
         for (id, status) in ids.iter().zip([
@@ -456,9 +480,14 @@ mod tests {
         refuse_updates_of(&pool, ids[0]).await;
         let months = crate::infra::database::testing::open_months();
 
-        let failed = request_ticket_stock(pool.clone(), months, None)
-            .await
-            .unwrap_err();
+        let failed = request_ticket_stock(
+            pool.clone(),
+            months,
+            crate::infra::database::testing::no_supplies(),
+            None,
+        )
+        .await
+        .unwrap_err();
 
         let debug = format!("{failed:?}");
         assert!(debug.contains("RunFailures"), "{debug}");
@@ -495,9 +524,14 @@ mod tests {
         refuse_updates_of(&pool, ids[0]).await;
         let months = crate::infra::database::testing::open_months();
 
-        let failed = repost_due_tickets(pool.clone(), months, None)
-            .await
-            .unwrap_err();
+        let failed = repost_due_tickets(
+            pool.clone(),
+            months,
+            crate::infra::database::testing::no_supplies(),
+            None,
+        )
+        .await
+        .unwrap_err();
 
         let debug = format!("{failed:?}");
         assert!(debug.contains("RunFailures"), "{debug}");
@@ -578,6 +612,7 @@ mod tests {
         let sent = request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -585,6 +620,7 @@ mod tests {
         let again = request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await

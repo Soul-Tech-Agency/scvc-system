@@ -49,6 +49,7 @@ impl Http {
                 Arc::new(world.memberships()),
                 Arc::new(FakeClosedHarvests::default()),
                 world.closed_months.clone(),
+                crate::infra::database::testing::no_supplies(),
             ),
             company_id: world.company_id,
             world,

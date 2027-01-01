@@ -128,10 +128,10 @@ impl weighing::TicketLinkDirectory for FinanceTicketLinkDirectory {
         ticket_id: Uuid,
     ) -> Result<Option<TicketLink>, UseCaseError> {
         let note = fiscal::find_note_of_ticket(&self.pool, company_id, ticket_id).await?;
-        Ok(note.map(|(id, number)| TicketLink {
+        Ok(note.map(|note| TicketLink {
             kind: TicketLinkKind::Nfe,
-            reference: Some(number),
-            record_id: Some(id),
+            reference: Some(note.number),
+            record_id: Some(note.id),
             detail: None,
             allocated: false,
         }))

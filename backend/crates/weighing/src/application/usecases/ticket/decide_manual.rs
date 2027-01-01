@@ -7,8 +7,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, approval_json, ensure_harvest_open, stock_json,
-    stock_requested,
+    TicketAliasMap, TicketLabels, TicketSources, approval_json, ensure_harvest_open,
+    ensure_note_without_supplies, stock_json, stock_requested,
 };
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
@@ -94,6 +94,10 @@ impl DecideManualTicketUseCase {
                         ticket.second_weighing_at(),
                     )
                     .await?;
+                }
+                if stock_request.is_some() {
+                    let tickets = self.ticket_repository.as_ref();
+                    ensure_note_without_supplies(tickets, actor, &ticket).await?;
                 }
                 ("weighing.ticket.manual_approved", stock_request)
             }

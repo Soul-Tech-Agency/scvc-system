@@ -7,6 +7,7 @@ use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::Attempt;
 use uuid::Uuid;
 
+use crate::application::ports::note_supplies::TicketNote;
 use crate::application::repositories::traits::open_ticket_repository::OpenTicketEntry;
 use crate::application::repositories::traits::ticket_repository::{
     CoveringExit, ScaleEvent, TicketAliases,
@@ -52,6 +53,7 @@ pub struct FakeStore {
     pub(super) manual_counters: Mutex<std::collections::HashMap<Uuid, i64>>,
     pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
     pub(super) covered: Mutex<std::collections::HashMap<Uuid, (Uuid, String)>>,
+    pub(super) supplies: Mutex<std::collections::HashMap<Uuid, TicketNote>>,
     pub(super) exits: Mutex<Vec<CoveringExit>>,
     pub(super) open_tickets: Mutex<Vec<OpenTicketEntry>>,
     pub(super) open_tickets_reports: Mutex<std::collections::HashMap<Uuid, DateTime<Utc>>>,
@@ -196,6 +198,19 @@ impl FakeStore {
             .lock()
             .unwrap()
             .insert(manual_ticket_id, (id, code.to_string()));
+    }
+
+    /// The ticket's note has a purchase of supplies in the stock.
+    pub fn tie_to_supplies(&self, ticket_id: Uuid, number: &str) {
+        let note = TicketNote {
+            id: Uuid::now_v7(),
+            number: number.to_string(),
+        };
+        self.supplies.lock().unwrap().insert(ticket_id, note);
+    }
+
+    pub fn untie(&self, ticket_id: Uuid) {
+        self.supplies.lock().unwrap().remove(&ticket_id);
     }
 
     pub fn add_exit(&self, exit: CoveringExit) {

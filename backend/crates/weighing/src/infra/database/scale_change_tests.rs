@@ -103,6 +103,7 @@ impl Bench {
         crate::infra::jobs::request_ticket_stock(
             self.pg.pool.clone(),
             crate::infra::database::testing::open_months(),
+            self.pg.supplies.clone(),
             None,
         )
         .await
@@ -141,6 +142,7 @@ impl Bench {
             self.pg.pool.clone(),
             Arc::new(FakeTicketLinkDirectory::default()),
             crate::infra::database::testing::open_months(),
+            self.pg.supplies.clone(),
             None,
             cursor,
         )
@@ -231,6 +233,47 @@ async fn a_weight_changed_at_the_scale_is_applied_only_by_a_person_through_the_d
         .await
         .unwrap();
     assert_eq!(retried.data.gross_weight_kg(), 33_100);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_is_applied_out_of_the_stock_when_the_note_got_a_purchase_meanwhile(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    bench.run_jobs().await;
+    DecideScaleChangeUseCase::new(
+        bench.pg.tickets(),
+        bench.pg.sources(),
+        nothing_linked(),
+        ScaleChangeDecision::Apply,
+    )
+    .handle(
+        &owner(bench.pg.company_id()),
+        DecideScaleChangeRequest {
+            id: ticket.id(),
+            reason: "Conferido no papel".to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    bench
+        .pg
+        .supplies
+        .tie(bench.pg.company_id(), ticket.id(), "4820");
+
+    bench.answer(ticket.id(), StockResult::Reversed).await;
+
+    let applied = bench.pg.stored(ticket.id()).await;
+    assert_eq!(applied.gross_weight_kg(), 33_100);
+    assert_eq!(
+        applied.latest_scale_change().unwrap().status(),
+        ScaleChangeStatus::Applied
+    );
+    assert_eq!(applied.stock().status(), StockStatus::Rejected);
+    assert_eq!(
+        applied.stock().rejection(),
+        Some("ticket_note_has_purchase")
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -370,6 +413,7 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
         Arc::new(FakeClosedHarvests::default()),
         Arc::new(FakeManualExits::default()),
         crate::infra::database::testing::open_months(),
+        bench.pg.supplies.clone(),
         nothing_linked(),
     );
     let get = async |uri: &str| -> Value {

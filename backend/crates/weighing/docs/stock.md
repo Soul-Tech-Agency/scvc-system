@@ -25,7 +25,7 @@ The owner is always the producer: the scale always sends a `Producer` participan
 | `AwaitingLinks` | links are missing (see Alerts) |
 | `Requested` | `TicketStockRequested` was published; waiting for `inventory` |
 | `Posted` | `inventory` recorded the movement, kept in `stock_movement_id` |
-| `Rejected` | `inventory` refused it; `stock_rejection` has the code (`insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `application_required` (a Farm's own defensivo or fertilizante leaving with no buyer), or `invalid` for a quantity that isn't positive); any other code is kept as it comes. `possible_duplicate` is `weighing`'s own: the ticket waits for a person (see Não lançar) |
+| `Rejected` | `inventory` refused it; `stock_rejection` has the code (`insufficient_stock`, `product_not_found`, `product_unit_not_kilogram`, `owner_not_found`, `harvest_not_found`, `application_required` (a Farm's own defensivo or fertilizante leaving with no buyer), or `invalid` for a quantity that isn't positive); any other code is kept as it comes. `possible_duplicate` and `ticket_note_has_purchase` are `weighing`'s own: the ticket waits for a person (see Não lançar, and The note's purchase of supplies) |
 | `ReversalRequested` | `revert` published `TicketStockReversalRequested`; waiting for `inventory` |
 | `Reverted` | `inventory` reversed the movement; the ticket no longer counts in the stock |
 
@@ -137,6 +137,17 @@ Every scale has a responsible member (`responsible_user_id`), who is told when a
 - `RepostDueTicketsUseCase` runs through `repost_due_tickets(pool, request_id)` (every minute, first 5 minutes after startup).
 - `RequestTicketStockUseCase`, `AlertAwaitingTicketsUseCase`, and `DispatchAwaitingAlertsUseCase` run through `request_ticket_stock(pool, request_id)`, `alert_awaiting_tickets(pool, request_id)`, and `dispatch_awaiting_alerts(pool, request_id)`, which `app` schedules every minute, every hour (`hourly` mode), and every minute (`immediate` mode).
 
+## The note's purchase of supplies (#184, AC-12)
+
+An entry tied to a received note whose purchase of supplies (opened from the note or linked to it by hand) is `registered` doesn't go to the stock: the purchase puts the goods there. Grain, exits, a note with no such purchase, and one whose purchase was `canceled` or `reverted` change nothing.
+
+- **One place.** `update_ticket`, in the repository, asks the `NoteSupplies` port in the transaction of every write that turns a ticket `Requested`, after the comparison of Não lançar: resend, correction, change at the scale, approval, the jobs and the reposts. With a purchase, the rest of the write is saved, no `TicketStockRequested` is published, the ticket is `Rejected` with `ticket_note_has_purchase`, and the audit gets `weighing.ticket.note_has_purchase` (system, with the `invoice_id`). The job goes on with the others. A new ticket has no note yet, so it isn't asked.
+- **A person** is refused before anything is saved (422 `ticket_note_has_purchase`): `repost`, a correction that sends the ticket, the approval of a manual one, and "Aceitar" a change of a ticket out of the stock. "Aceitar" on a posted one still takes it out of the stock, and it stays out.
+- **The way out:** untie the note from the ticket, or undo the purchase, then `repost`. No job does it by itself.
+- **If the notes can't be read,** the write fails and nothing is saved: the jobs and the answers of the stock try again, and the scale sends again.
+- `can_repost` of `GET /tickets/refused` doesn't ask for the note: the `repost` answers.
+- A ticket already `Posted` with both links stays. A `repost` and a link, or a purchase, saved at the same instant don't wait for each other and may both pass.
+
 ## Errors
 
 | Code | Status | Message | When |
@@ -150,6 +161,7 @@ Every scale has a responsible member (`responsible_user_id`), who is told when a
 | `forbidden` | 403 | Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão “Desfazer ticket ligado a nota, contrato ou conta”, pode desfazer. (to the assistant: "… Desfaça pela tela do ticket, onde aparece tudo o que está ligado.") | undoing a linked ticket without `linked_ticket:manage` (off, #173) |
 | `links_unavailable` | 503 | Não foi possível ver o que está ligado a este ticket. Tente de novo. | undoing a posted ticket when what is linked to it can't be read (off, #173) |
 | `possible_duplicate` | 422 | Possível duplicado do ticket {código}, marcado “Não lançar”. Confira antes de lançar. (for a ticket of the other origin, "…do mesmo caminhão e dia, já no estoque. …"; "…marcado “Não lançar” e excluído na balança. …" while it is deleted at the scale; several are joined by "; ") | `repost` without `post_anyway` of a ticket with the same load as one marked "Não lançar" |
+| `ticket_note_has_purchase` | 422 | A nota {número}, ligada a este ticket, já tem uma compra de insumos, que dá entrada no estoque. Para o ticket entrar no estoque, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”). ("Uma nota ligada a este ticket já tem…" for who has no `invoice:read`) | a person's `repost`, `update`, `approve` or `scale-change/apply` that would send the entry to the stock |
 | `exit_covers_ticket` | 422 | Esta saída cobre o ticket {código}. Desfaça o “Não lançar” do ticket antes. | `revert`, `update` or `remove` of a manual ticket that covers a ticket marked "Não lançar" |
 | `covering_exit_required` | 422 | Escolha a saída já lançada desta carga. / Não há saída lançada à mão para esta carga. Lance o ticket no estoque. / As saídas lançadas à mão mais próximas desta carga já cobrem outros tickets e não têm mais quantidade. (nothing left in any of the exits read) | `do-not-post` without an exit, or with one that can't cover the ticket |
 | `covering_exit_used` | 422 | Esta saída já cobre outros tickets e não tem mais quantidade. Escolha outra saída. | `do-not-post` against an exit with nothing left |

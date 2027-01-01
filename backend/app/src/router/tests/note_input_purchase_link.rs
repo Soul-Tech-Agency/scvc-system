@@ -182,7 +182,7 @@ async fn refused(world: &World, purchase: &Value, note: &str) -> [Value; 2] {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
     let saved: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM finance.input_purchases WHERE fiscal_invoice_id = $1::uuid",
+        "SELECT count(*) FROM finance.input_purchase_fiscal_notes WHERE invoice_id = $1::uuid",
     )
     .bind(note)
     .fetch_one(&world.api.pool)
@@ -207,6 +207,55 @@ async fn a_note_tied_to_a_ticket_registers_no_purchase_of_supplies(pool: PgPool)
 
     assert_eq!(register[0], "invoice_has_ticket");
     assert_eq!(register, draft);
+}
+
+#[sqlx::test]
+async fn weighing_hears_of_the_note_of_a_ticket_only_while_its_purchase_is_in_the_stock(
+    pool: PgPool,
+) {
+    let (world, purchase) = start(pool).await;
+    let company_id = world.company_id();
+    let note = import(&world, NOTE).await;
+    let ticket = ticket(&world, company_id).await;
+    sqlx::query("UPDATE weighing.ticket_stock SET stock_status = 'reverted'")
+        .execute(&world.api.pool)
+        .await
+        .unwrap();
+    let supplies = FiscalNoteSupplies::new(&world.api.pool);
+    let heard = |company_id| weighing::NoteSupplies::note_of(&supplies, company_id, ticket);
+
+    let untied = heard(company_id).await.unwrap();
+    let (tied, body) = tie(&world, &note, ticket).await;
+    assert_eq!(tied, StatusCode::OK, "{body}");
+    let without_purchase = heard(company_id).await.unwrap();
+    let id = created(&world, "/input-purchases", purchase).await;
+    let link = json!({ "operation": "input_purchase", "operation_id": id });
+    let (linked, body) = world
+        .call("PATCH", &format!("/invoices/{note}"), Some(link))
+        .await;
+    assert_eq!(linked, StatusCode::OK, "{body}");
+    let in_stock = heard(company_id).await.unwrap();
+    let another_company = heard(Uuid::now_v7()).await.unwrap();
+    mark(&world, &id, "reverted").await;
+    let reverted = heard(company_id).await.unwrap();
+    mark(&world, &id, "canceled").await;
+    let canceled = heard(company_id).await.unwrap();
+
+    let number = page_of(&world, &note).await["number"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let id = note.parse().unwrap();
+    assert_eq!(in_stock, Some(weighing::TicketNote { id, number }));
+    for nothing in [
+        untied,
+        without_purchase,
+        another_company,
+        reverted,
+        canceled,
+    ] {
+        assert_eq!(nothing, None);
+    }
 }
 
 #[sqlx::test]

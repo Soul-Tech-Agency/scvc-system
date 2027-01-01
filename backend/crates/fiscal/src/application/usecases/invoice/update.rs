@@ -68,6 +68,8 @@ pub struct FinanceTitleGuard<'a> {
     /// The note's ticket when it puts nothing in the stock, asked before the lock: another one found
     /// tied under it counts.
     pub idle_ticket: Option<Uuid>,
+    /// The note's ticket when it was removed, asked before the lock too.
+    pub removed_ticket: Option<Uuid>,
 }
 
 #[async_trait]
@@ -109,6 +111,7 @@ impl TitleGuard for FinanceTitleGuard<'_> {
             return Err(has_ticket(
                 self.actor,
                 &ticket.code,
+                self.removed_ticket == Some(ticket.id),
                 "ligar a nota à compra de insumos",
             ));
         }
@@ -170,18 +173,24 @@ impl UpdateInvoiceUseCase {
         }
     }
 
-    async fn idle_ticket(&self, invoice: &Invoice) -> Result<Option<Uuid>, UseCaseError> {
+    /// The note's ticket as `idle_ticket` and as `removed_ticket`.
+    async fn tied_ticket(
+        &self,
+        invoice: &Invoice,
+    ) -> Result<(Option<Uuid>, Option<Uuid>), UseCaseError> {
         let company_id = invoice.company_id();
         let tied = self
             .invoice_repository
             .ticket(company_id, invoice.id())
             .await?;
-        match tied {
-            Some(ticket) if !self.tickets.puts_in_stock(company_id, ticket.id).await? => {
-                Ok(Some(ticket.id))
-            }
-            _ => Ok(None),
+        let Some(ticket) = tied else {
+            return Ok((None, None));
+        };
+        if !self.tickets.puts_in_stock(company_id, ticket.id).await? {
+            return Ok((Some(ticket.id), None));
         }
+        let weighed = self.tickets.weighed(company_id, ticket.id).await?;
+        Ok((None, weighed.is_none().then_some(ticket.id)))
     }
 
     pub async fn handle(
@@ -287,14 +296,16 @@ impl UpdateInvoiceUseCase {
                 invoice.operation(),
                 Some(InvoiceOperation::InputPurchase(_))
             );
+        let (idle_ticket, removed_ticket) = if to_supplies {
+            self.tied_ticket(&invoice).await?
+        } else {
+            (None, None)
+        };
         let guard = FinanceTitleGuard {
             finance: self.finance.clone(),
             actor,
-            idle_ticket: if to_supplies {
-                self.idle_ticket(&invoice).await?
-            } else {
-                None
-            },
+            idle_ticket,
+            removed_ticket,
         };
         self.invoice_repository
             .save_received(
@@ -661,6 +672,46 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_removed_ticket_asks_only_to_untie_the_note() {
+        let (company_id, supplies) = (Uuid::now_v7(), Uuid::now_v7());
+        let note = received(company_id, None);
+        let ticket = NoteTicket {
+            id: Uuid::now_v7(),
+            code: "48213".to_string(),
+        };
+        let invoices =
+            FakeInvoiceRepository::with(vec![note.clone()]).with_ticket(note.id(), ticket);
+        let finance = FakeFinanceDirectory::default()
+            .with_operation(company_id, OperationKind::InputPurchase, supplies)
+            .with_input_purchase(company_id, None, purchase(supplies, "registered", false));
+
+        let refused = UpdateInvoiceUseCase::new(
+            Arc::new(invoices),
+            Arc::new(finance),
+            Arc::new(FakeTicketDirectory::default()),
+        )
+        .handle(
+            &member(company_id, &["invoice:update", "ticket:read"]),
+            UpdateInvoiceRequest {
+                id: note.id(),
+                operation: Some(Some("input_purchase".to_string())),
+                operation_id: Some(Some(supplies)),
+                ..UpdateInvoiceRequest::default()
+            },
+        )
+        .await;
+
+        let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = refused else {
+            panic!("expected invoice_has_ticket");
+        };
+        assert_eq!(code, "invoice_has_ticket");
+        assert_eq!(
+            message,
+            "Esta nota está ligada ao ticket 48213, que foi excluído. Para ligar a nota à compra de insumos, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
+        );
     }
 
     #[tokio::test]

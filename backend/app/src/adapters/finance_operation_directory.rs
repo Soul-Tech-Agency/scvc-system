@@ -116,7 +116,7 @@ fn sale_info(sale: finance::SaleSummary) -> Result<fiscal::SaleInfo, UseCaseErro
     })
 }
 
-fn purchase_ref(purchase: finance::FiscalNotePurchase) -> fiscal::PurchaseRef {
+pub(super) fn purchase_ref(purchase: finance::FiscalNotePurchase) -> fiscal::PurchaseRef {
     fiscal::PurchaseRef {
         id: purchase.id,
         purchased_on: purchase.purchased_on,
@@ -687,7 +687,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO finance.input_purchases
                (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
-             VALUES ($1, $2, $3, DATE '2026-10-13', $4, 'reverted', now())",
+             VALUES ($1, $2, $3, DATE '2026-10-13', $4, 'registered', now())",
         )
         .bind(purchase)
         .bind(company_id)
@@ -715,7 +715,7 @@ mod tests {
         let told = fiscal::PurchaseRef {
             id: purchase,
             purchased_on: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
-            status: "reverted".to_string(),
+            status: "registered".to_string(),
             opened_from_note: false,
         };
         assert_eq!(found, [Some(told), None, None]);

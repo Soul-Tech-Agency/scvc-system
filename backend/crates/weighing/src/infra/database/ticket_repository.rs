@@ -17,7 +17,8 @@ use uuid::Uuid;
 use super::discount_alias_repository::DiscountAliasRow;
 use super::do_not_post::{
     Held, covering_exits, enqueue, exits_by_ids, held_at_scale, hold_exit, hold_load,
-    hold_possible_duplicate, movements_near, possible_duplicates, recorded,
+    hold_note_with_supplies, hold_possible_duplicate, movements_near, possible_duplicates,
+    recorded,
 };
 use super::field_changes::{changes_from_json, changes_json};
 use super::manual_exits::ManualExits;
@@ -28,6 +29,7 @@ use super::scale_repository::ensure_manual;
 use super::ticket_links::{links_from_json, links_json};
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
+use crate::application::ports::note_supplies::{NoteSupplies, TicketNote};
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, ApprovalFilter, AutoReversalDigest, AwaitingScale,
     CapNotice, CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, HeldTicket,
@@ -1686,10 +1688,11 @@ pub(super) async fn covered_ticket(
 }
 
 /// A manual ticket that covers a marked one is refused, read under the lock of
-/// its row, which marking takes too.
+/// its row, which marking takes too. Every ticket sent to the stock again passes here.
 async fn update_ticket(
     conn: &mut PgConnection,
     ticket: &Ticket,
+    supplies: Option<&dyn NoteSupplies>,
 ) -> Result<Option<Held>, RepositoryError> {
     if compares_load(ticket) {
         hold_load(conn, ticket).await?;
@@ -1807,7 +1810,10 @@ async fn update_ticket(
     manual_tickets::update_manual(conn, ticket).await?;
     write_children(conn, ticket).await?;
     if sent_now {
-        return hold_possible_duplicate(conn, ticket).await;
+        return match hold_possible_duplicate(conn, ticket).await? {
+            Some(held) => Ok(Some(held)),
+            None => hold_note_with_supplies(conn, ticket, supplies).await,
+        };
     }
     Ok(None)
 }
@@ -2000,6 +2006,7 @@ async fn resolve(
 pub struct PgTicketRepository {
     pool: PgPool,
     manual_exits: Option<Arc<dyn ManualExits>>,
+    note_supplies: Option<Arc<dyn NoteSupplies>>,
 }
 
 impl PgTicketRepository {
@@ -2007,6 +2014,7 @@ impl PgTicketRepository {
         Self {
             pool,
             manual_exits: None,
+            note_supplies: None,
         }
     }
 
@@ -2014,6 +2022,13 @@ impl PgTicketRepository {
     /// ticket.
     pub fn with_manual_exits(mut self, manual_exits: Arc<dyn ManualExits>) -> Self {
         self.manual_exits = Some(manual_exits);
+        self
+    }
+
+    /// What finds the purchase of supplies of a ticket's note; without it none keeps the ticket out
+    /// of the stock. Every repository that sends a ticket there needs it.
+    pub fn with_note_supplies(mut self, note_supplies: Arc<dyn NoteSupplies>) -> Self {
+        self.note_supplies = Some(note_supplies);
         self
     }
 
@@ -2046,7 +2061,7 @@ impl PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         let resolved = resolve(&mut tx, candidates).await?;
         let admission = apply(&resolved).map_err(corrupt)?;
-        let held = update_ticket(&mut tx, &admission.ticket).await?;
+        let held = update_ticket(&mut tx, &admission.ticket, self.note_supplies.as_deref()).await?;
         if let Some(event) = &admission.scale_event {
             insert_event(&mut tx, event).await?;
         }
@@ -2411,6 +2426,17 @@ impl TicketRepository for PgTicketRepository {
         covered_ticket(&mut conn, company_id, MANUAL_TICKET, id).await
     }
 
+    async fn note_with_supplies(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TicketNote>, RepositoryError> {
+        match &self.note_supplies {
+            Some(supplies) => supplies.note_of(company_id, id).await,
+            None => Ok(None),
+        }
+    }
+
     async fn covering_exits(
         &self,
         company_id: Uuid,
@@ -2447,11 +2473,13 @@ impl TicketRepository for PgTicketRepository {
         let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
         let exit = hold_exit(&mut tx, self.manual_exits.as_deref(), choice).await?;
         let write = decide(exit.as_ref())?;
-        update_ticket(&mut tx, &write.ticket)
+        update_ticket(&mut tx, &write.ticket, self.note_supplies.as_deref())
             .await
             .map_err(contention)?;
         if let Some(moved) = &write.moved_from {
-            update_ticket(&mut tx, moved).await.map_err(contention)?;
+            update_ticket(&mut tx, moved, self.note_supplies.as_deref())
+                .await
+                .map_err(contention)?;
             if !held_at_scale(&mut tx, moved.id()).await? {
                 return Err(UseCaseError::Repository(removals_conflict()));
             }
@@ -2498,7 +2526,7 @@ impl TicketRepository for PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         insert_event(&mut tx, event).await?;
         if let Some(ticket) = ticket {
-            let held = update_ticket(&mut tx, ticket).await?;
+            let held = update_ticket(&mut tx, ticket, self.note_supplies.as_deref()).await?;
             enqueue(&mut tx, held, Vec::new()).await?;
         }
         tx.commit().await?;
@@ -2512,7 +2540,7 @@ impl TicketRepository for PgTicketRepository {
         events: &[EventEnvelope],
     ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let held = update_ticket(&mut tx, ticket).await?;
+        let held = update_ticket(&mut tx, ticket, self.note_supplies.as_deref()).await?;
         let held = enqueue(&mut tx, held, vec![(action, events)]).await?;
         tx.commit().await?;
         Ok(held)
@@ -2561,7 +2589,7 @@ impl TicketRepository for PgTicketRepository {
         reversal_cap: Option<ReversalCap>,
     ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let held = update_ticket(&mut tx, ticket).await?;
+        let held = update_ticket(&mut tx, ticket, self.note_supplies.as_deref()).await?;
         if let Some(cap) = reversal_cap {
             check_cap(&mut tx, ticket.company_id(), cap, None).await?;
         }
@@ -2582,7 +2610,7 @@ impl TicketRepository for PgTicketRepository {
         reversal_cap: Option<ReversalCap>,
     ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let held = update_ticket(&mut tx, ticket).await?;
+        let held = update_ticket(&mut tx, ticket, self.note_supplies.as_deref()).await?;
         if let Some(cap) = reversal_cap {
             let saving = ticket.pending_scale_change().map(ScaleChange::id);
             check_cap(&mut tx, ticket.company_id(), cap, saving).await?;
@@ -2645,7 +2673,7 @@ impl TicketRepository for PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         let mut held = None;
         if let Some((ticket, removal)) = ticket {
-            held = update_ticket(&mut tx, ticket).await?;
+            held = update_ticket(&mut tx, ticket, self.note_supplies.as_deref()).await?;
             write_removal(&mut tx, ticket.id(), removal, false).await?;
         }
         for write in redos.iter().filter(|write| write.read_as.is_some()) {
@@ -2899,7 +2927,7 @@ impl TicketRepository for PgTicketRepository {
             return Ok(false);
         }
         if let Some(change) = change {
-            let held = update_ticket(&mut tx, change.ticket).await?;
+            let held = update_ticket(&mut tx, change.ticket, self.note_supplies.as_deref()).await?;
             outbox::enqueue(&mut tx, change.action, &[]).await?;
             enqueue(&mut tx, held, recorded(change.extra)).await?;
             if let Some(removal) = change.scale_removal {
@@ -2927,7 +2955,8 @@ impl TicketRepository for PgTicketRepository {
             return Ok(false);
         }
         for repost in reposts {
-            let held = update_ticket(&mut tx, &repost.ticket).await?;
+            let held =
+                update_ticket(&mut tx, &repost.ticket, self.note_supplies.as_deref()).await?;
             let records = vec![(&repost.action, repost.events.as_slice())];
             enqueue(&mut tx, held, records).await?;
         }
@@ -3734,6 +3763,7 @@ mod tests {
         crate::infra::jobs::request_ticket_stock(
             pool,
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -3964,6 +3994,7 @@ mod race_tests {
         request_ticket_stock(
             pg.pool.clone(),
             crate::infra::database::testing::open_months(),
+            pg.supplies.clone(),
             None,
         )
         .await
@@ -4213,9 +4244,14 @@ mod race_tests {
         let rival = {
             let pool = pg.pool.clone();
             async move {
-                request_ticket_stock(pool, crate::infra::database::testing::open_months(), None)
-                    .await
-                    .unwrap();
+                request_ticket_stock(
+                    pool,
+                    crate::infra::database::testing::open_months(),
+                    crate::infra::database::testing::no_supplies(),
+                    None,
+                )
+                .await
+                .unwrap();
             }
         };
 
@@ -4273,6 +4309,7 @@ mod race_tests {
             request_ticket_stock(
                 pool.clone(),
                 crate::infra::database::testing::open_months(),
+                crate::infra::database::testing::no_supplies(),
                 None
             )
             .await
@@ -4405,6 +4442,7 @@ mod race_tests {
         request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -4465,10 +4503,15 @@ mod race_tests {
             }));
             let job = pool.clone();
             tasks.push(tokio::spawn(async move {
-                request_ticket_stock(job, crate::infra::database::testing::open_months(), None)
-                    .await
-                    .map(|_| ())
-                    .map_err(|error| format!("job: {error:?}"))
+                request_ticket_stock(
+                    job,
+                    crate::infra::database::testing::open_months(),
+                    crate::infra::database::testing::no_supplies(),
+                    None,
+                )
+                .await
+                .map(|_| ())
+                .map_err(|error| format!("job: {error:?}"))
             }));
         }
         for task in tasks {
@@ -4579,9 +4622,14 @@ mod race_tests {
         let rival = {
             let pool = pg.pool.clone();
             async move {
-                request_ticket_stock(pool, crate::infra::database::testing::open_months(), None)
-                    .await
-                    .unwrap();
+                request_ticket_stock(
+                    pool,
+                    crate::infra::database::testing::open_months(),
+                    crate::infra::database::testing::no_supplies(),
+                    None,
+                )
+                .await
+                .unwrap();
             }
         };
         let heavier = || {
@@ -5176,6 +5224,7 @@ mod resend_tests {
         crate::infra::jobs::request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await

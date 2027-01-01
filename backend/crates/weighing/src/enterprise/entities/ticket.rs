@@ -66,6 +66,8 @@ const IN_STOCK_HARVEST: &str =
 /// The refusal of a ticket that waits for a person because one marked "Não
 /// lançar" has the same tractor plate, direction and day (#150).
 pub const POSSIBLE_DUPLICATE: &str = "possible_duplicate";
+/// The goods of the load enter the stock by the purchase of supplies of the ticket's note (#184).
+pub const NOTE_HAS_PURCHASE: &str = "ticket_note_has_purchase";
 /// The refusals of a manual ticket out of the stock until a responsible person approves it.
 pub const AWAITING_APPROVAL: &str = "awaiting_approval";
 pub const APPROVAL_REFUSED: &str = "approval_refused";
