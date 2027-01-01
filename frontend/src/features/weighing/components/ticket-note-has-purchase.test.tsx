@@ -100,6 +100,7 @@ describe("a ticket kept out of the stock by the purchase of its note", () => {
       http.post("/tickets/{id}/repost", ({ response }) => response(422).json(errorBody(NOTE_HAS_PURCHASE, REFUSAL))),
     );
     const block = await openBlock();
+    await block.findByRole("link", { name: "Abrir a nota 4821" });
     await userEvent.click(block.getByRole("button", { name: REPOST }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(

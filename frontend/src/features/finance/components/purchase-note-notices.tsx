@@ -12,12 +12,15 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 
+import type { InputPurchaseDraft } from "../api/input-purchases";
 import type { PurchaseDraft } from "../api/purchases";
 import { INVOICES_PATH, invoicePath } from "../documents/lib/paths";
+import { NOTE_HAS_TICKET, NOTE_SALE_HAS_PURCHASE, suppliesFutureText } from "../lib/input-purchase-from-note";
 import { isNotFound } from "../lib/page-errors";
-import { purchaseFromNotePath, purchasePath } from "../lib/paths";
+import { inputPurchasePath, purchaseFromNotePath, purchasePath } from "../lib/paths";
 import {
   NOTE_HAS_PURCHASE,
+  NOTE_IN_USE_CODES,
   filledByNoteText,
   futureDeliveryText,
   noteItemText,
@@ -40,6 +43,8 @@ const TEXTS = {
   items: "Itens da nota:",
   noXml: "Sem XML",
   unverified: "Assinatura não verificada",
+  weighedLoad:
+    "Se esta carga passou na balança e o ticket já entrou no estoque, tire o ticket do estoque antes: senão ela entra duas vezes.",
   onlyContract: "Salvar cria só o contrato. A compra de cada carga é registrada depois, quando ela chegar.",
 };
 
@@ -51,6 +56,16 @@ export function purchaseOfRefusedNote(error: unknown): string | null {
   if (!isApiError(error) || error.code !== NOTE_HAS_PURCHASE) return null;
   const { purchase_id: id } = error.details;
   return typeof id === "string" ? id : null;
+}
+
+function useRefusedPurchasePath(error: unknown): string | null {
+  const canReadPurchases = useCan("purchase:read");
+  const canReadInputPurchases = useCan("input_purchase:read");
+  const purchaseId = purchaseOfRefusedNote(error);
+  if (purchaseId) return canReadPurchases ? purchasePath(purchaseId) : null;
+  if (!canReadInputPurchases || !isApiError(error) || error.code !== NOTE_HAS_PURCHASE) return null;
+  const { input_purchase_id: id } = error.details;
+  return typeof id === "string" ? inputPurchasePath(id) : null;
 }
 
 export function NoteNotOpened({
@@ -70,12 +85,11 @@ export function NoteNotOpened({
   focused?: boolean;
   onRetry: () => void;
 }) {
-  const canReadPurchases = useCan("purchase:read");
+  const purchaseHref = useRefusedPurchasePath(error);
   const missing = isNotFound(error);
   if (!missing && !(isApiError(error) && error.status === 422)) {
     return <ErrorAlert message={reading ? TEXTS.reading : TEXTS.unreadable} onRetry={onRetry} />;
   }
-  const purchaseId = canReadPurchases ? purchaseOfRefusedNote(error) : null;
   const button = "text-foreground max-md:h-11 max-md:w-full";
   return (
     <Alert variant="warning" role="status" {...(focused ? { ref: takeFocus, tabIndex: -1 } : {})}>
@@ -86,9 +100,9 @@ export function NoteNotOpened({
           <Button asChild variant="outline" className={button}>
             <Link href={missing ? INVOICES_PATH : invoicePath(noteId)}>{missing ? TEXTS.list : TEXTS.back}</Link>
           </Button>
-          {purchaseId ? (
+          {purchaseHref ? (
             <Button asChild variant="outline" className={button}>
-              <Link href={purchasePath(purchaseId)}>{TEXTS.seePurchase}</Link>
+              <Link href={purchaseHref}>{TEXTS.seePurchase}</Link>
             </Button>
           ) : null}
           {otherWay ? (
@@ -98,6 +112,28 @@ export function NoteNotOpened({
           ) : null}
         </span>
       </AlertDescription>
+    </Alert>
+  );
+}
+
+function NoteMarks({ note }: { note: PurchaseDraft["note"] }) {
+  const noXml = note.source === "pdf_typed";
+  const unverified = note.source === "xml" && UNVERIFIED_SIGNATURES.includes(note.signature ?? "");
+  if (!noXml && !unverified) return null;
+  return (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {noXml ? <StatusBadge variant="outline" icon={FileQuestion} label={TEXTS.noXml} /> : null}
+      {unverified ? <StatusBadge variant="warning" icon={TriangleAlert} label={TEXTS.unverified} /> : null}
+    </span>
+  );
+}
+
+function FutureDeliveryAlert({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <Alert variant="warning" role="status">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription>{text}</AlertDescription>
     </Alert>
   );
 }
@@ -115,8 +151,6 @@ export function NoteNotice({
 }) {
   const { note, items } = draft;
   const future = forContract ? null : futureDeliveryText(draft);
-  const noXml = note.source === "pdf_typed";
-  const unverified = note.source === "xml" && UNVERIFIED_SIGNATURES.includes(note.signature ?? "");
   const hidden = items.length - SHOWN_ITEMS;
   return (
     <>
@@ -140,21 +174,40 @@ export function NoteNotice({
             </>
           )}
           {note.nature ? <span>{`Natureza: ${note.nature}`}</span> : null}
-          {noXml || unverified ? (
-            <span className="mt-1 flex flex-wrap gap-1">
-              {noXml ? <StatusBadge variant="outline" icon={FileQuestion} label={TEXTS.noXml} /> : null}
-              {unverified ? <StatusBadge variant="warning" icon={TriangleAlert} label={TEXTS.unverified} /> : null}
-            </span>
-          ) : null}
+          <NoteMarks note={note} />
           {forContract ? <span>{TEXTS.onlyContract}</span> : null}
         </AlertDescription>
       </Alert>
-      {future ? (
-        <Alert variant="warning" role="status">
-          <TriangleAlert aria-hidden="true" />
-          <AlertDescription>{future}</AlertDescription>
-        </Alert>
-      ) : null}
+      <FutureDeliveryAlert text={future} />
+    </>
+  );
+}
+
+export function SuppliesNoteNotice({
+  draft,
+  nothingSaved,
+  weighs,
+  entersWhole,
+}: {
+  draft: InputPurchaseDraft;
+  nothingSaved: boolean;
+  weighs: boolean;
+  entersWhole: boolean;
+}) {
+  const { note } = draft;
+  return (
+    <>
+      <Alert variant="info" role="status">
+        <Info aria-hidden="true" />
+        <AlertDescription className="flex min-w-0 flex-col items-start gap-1 tabular-nums wrap-anywhere">
+          <span>{filledByNoteText(note, null, nothingSaved)}</span>
+          {draft.items_state !== "read" ? <span>{unreadableItemsText(draft)}</span> : null}
+          {note.nature ? <span>{`Natureza: ${note.nature}`}</span> : null}
+          <NoteMarks note={note} />
+          {weighs ? <span>{TEXTS.weighedLoad}</span> : null}
+        </AlertDescription>
+      </Alert>
+      <FutureDeliveryAlert text={suppliesFutureText(draft, entersWhole)} />
     </>
   );
 }
@@ -189,6 +242,25 @@ export function PurchaseOfNoteLink({ purchaseId }: { purchaseId: string | null }
   return (
     <p className="text-sm">
       <OtherTabLink href={purchasePath(purchaseId)}>{TEXTS.seePurchase}</OtherTabLink>
+    </p>
+  );
+}
+
+const NOTE_REFUSALS: readonly string[] = [
+  ...NOTE_IN_USE_CODES,
+  NOTE_HAS_TICKET,
+  NOTE_SALE_HAS_PURCHASE,
+  "fiscal_note_is_entry",
+];
+
+export function RefusedNoteLinks({ noteId, refusal }: { noteId: string; refusal: unknown }) {
+  const { errors } = useFormState();
+  const purchaseHref = useRefusedPurchasePath(refusal);
+  if (!isApiError(refusal) || !NOTE_REFUSALS.includes(refusal.code) || errors.root?.api?.type !== refusal.code) return null;
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      <OtherTabLink href={invoicePath(noteId)}>{TEXTS.back}</OtherTabLink>
+      {purchaseHref ? <OtherTabLink href={purchaseHref}>{TEXTS.seePurchase}</OtherTabLink> : null}
     </p>
   );
 }
