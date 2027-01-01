@@ -56,6 +56,7 @@ import {
 import { FISCAL_PROFILE_PATH } from "@/lib/routes";
 import { useMediaQuery } from "@/lib/use-media-query";
 
+import { useFutureDelivery } from "../api/future-delivery";
 import { useInvoice, useRetryInvoice, useRetryRecipient } from "../api/invoices";
 import { useSaleBuyer } from "../api/operations";
 import { answerText, latestAnswerWith, refusedCancellation } from "../lib/invoice-answers";
@@ -117,6 +118,8 @@ export const INVOICE_TEXTS = {
   options: "O que fazer com esta nota",
   newPurchase: "Registrar compra a partir da nota",
   linkPurchase: "Ligar a uma compra já registrada",
+  newContract: "Abrir contrato com os dados da nota",
+  ifGrain: "Se for grão, abra o contrato agora e registre a compra de cada carga quando ela chegar.",
   linking: "Ligando a nota…",
   notLinked: "A nota ainda não está ligada à compra.",
   linkInEdit: "Para ligar agora, use Editar.",
@@ -209,10 +212,18 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const canReadSales = useCan("sale:read");
   const canReadPurchases = useCan("purchase:read");
   const canCreatePurchase = useCan("purchase:create");
+  const canCreateContract = useCan("contract:create");
   const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const { query, timedOut, restartWait } = useInvoice(id);
   const queryError = usePageError(query);
   const invoice = query.data;
+  const mayOpenContract =
+    invoice !== undefined &&
+    isGrainMerchant &&
+    canCreateContract &&
+    canCreatePurchase &&
+    canStartPurchase(invoice, canReadPurchases);
+  const { sale: futureSale } = useFutureDelivery(id, { enabled: mayOpenContract });
   const retry = useRetryInvoice(id);
   const retryRecipient = useRetryRecipient(invoice);
   const operationTarget = useOperationTarget();
@@ -435,6 +446,10 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const duplicatasLabel = `${createLabel(noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable")} a partir das duplicatas`;
   const isFree = isGrainMerchant && canStartPurchase(invoice, canReadPurchases);
   const newPurchaseHref = isFree && canCreatePurchase ? `/comercial/compras/nova?nota=${invoice.id}` : null;
+  const newContractHref =
+    mayOpenContract && futureSale?.kind === "invoice" && futureSale.company_role !== "issuer"
+      ? `/comercial/contratos/novo?nota=${invoice.id}`
+      : null;
   const linkPurchaseHref =
     isFree && canUpdate && canReadPurchases ? `${invoiceHref(invoice)}/editar?operacao=purchase` : null;
   const hasMenu =
@@ -465,6 +480,11 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         {newPurchaseHref ? (
           <DropdownMenuItem asChild className="max-md:min-h-11">
             <Link href={newPurchaseHref}>{INVOICE_TEXTS.newPurchase}</Link>
+          </DropdownMenuItem>
+        ) : null}
+        {newContractHref ? (
+          <DropdownMenuItem asChild className="max-md:min-h-11">
+            <Link href={newContractHref}>{INVOICE_TEXTS.newContract}</Link>
           </DropdownMenuItem>
         ) : null}
         {menuDownloads.map((item) => (
@@ -708,6 +728,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     isFree && (newPurchaseHref || duplicatasAction || linkPurchaseHref) ? (
       <section aria-labelledby="o-que-fazer" className="flex flex-col gap-3">
         <SectionHeading id="o-que-fazer">{INVOICE_TEXTS.options}</SectionHeading>
+        {newContractHref ? <p className="text-sm text-muted-foreground">{INVOICE_TEXTS.ifGrain}</p> : null}
         <div className="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-center">
           {newPurchaseHref ? (
             <Button asChild className={option}>
@@ -722,6 +743,11 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           {linkPurchaseHref ? (
             <Button asChild variant="outline" className={option}>
               <Link href={linkPurchaseHref}>{INVOICE_TEXTS.linkPurchase}</Link>
+            </Button>
+          ) : null}
+          {newContractHref ? (
+            <Button asChild variant="outline" className={option}>
+              <Link href={newContractHref}>{INVOICE_TEXTS.newContract}</Link>
             </Button>
           ) : null}
         </div>

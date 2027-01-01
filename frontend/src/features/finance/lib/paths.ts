@@ -212,6 +212,10 @@ export function purchaseFromNotePath(noteId: string): string {
   return `${COMMERCIAL_PATHS.newPurchase}?nota=${encodeURIComponent(noteId)}`;
 }
 
+export function contractFromNotePath(noteId: string): string {
+  return `${COMMERCIAL_PATHS.newContract}?nota=${encodeURIComponent(noteId)}`;
+}
+
 export function purchaseWithholdingsEditPath(id: string): string {
   return `${purchasePath(id)}/impostos`;
 }

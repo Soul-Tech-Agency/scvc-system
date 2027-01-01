@@ -2,10 +2,10 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Info } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -40,6 +40,7 @@ import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } 
 import { sayReadError } from "@/lib/api/say-read-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
+import { valueOf } from "@/lib/grain-value";
 import { formatYearMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { rateFromHundredths, rateHundredths } from "@/lib/percent";
@@ -67,6 +68,8 @@ import {
   type UpdateContractBody,
 } from "../api/contracts";
 import { inputPurchaseKeys } from "../api/keys";
+import { purchaseDraftQueryOptions, type PurchaseDraft } from "../api/purchases";
+import { invoicePath } from "../documents/lib/paths";
 import { isRateKind, rateInWords, rateText, rateTerms, type RateKind, type RateTerms } from "../lib/brokerage";
 import {
   CONTRACT_KINDS,
@@ -101,7 +104,9 @@ import { useMissingHarvest, useMissingPartner, useMissingProduct } from "../lib/
 import { REMOVED_PARTNER_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { brasiliaParts } from "../lib/moment";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { COMMERCIAL_PATHS, contractPath } from "../lib/paths";
+import { COMMERCIAL_PATHS, contractFromNotePath, contractPath } from "../lib/paths";
+import { noteProducerText, noteProductText, noteQuantityText, noteTotalText } from "../lib/purchase-from-note";
+import { purchaseUnitOf } from "../lib/purchase-from-ticket";
 import { usePoliteText } from "../lib/use-polite-text";
 import { PERIOD_CLOSED, periodLockOf } from "../period-close/lib/errors";
 import {
@@ -127,7 +132,9 @@ import { BARTER_TEXTS, ContractBarterFields, useBarterChoice } from "./contract-
 import { CONTRACT_QUALITY_TEXTS, ContractQualityFields } from "./contract-quality-fields";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ContractPrice, sacks } from "./contract-parts";
+import { NoteIssuerLine, NoteNotOpened, NoteNotice } from "./purchase-note-notices";
 import { QualityItemsList } from "./quality-items-list";
+import { SimilarContractsWarning } from "./similar-contracts-warning";
 import { SuggestedNumberInput } from "./suggested-number-input";
 import { RadioField } from "@/components/shared/radio-field";
 
@@ -203,6 +210,9 @@ export const CONTRACT_FORM_TEXTS = {
   valueShown: "Campos do contrato por valor mostrados",
   quantityShown: "Campos do contrato por quantidade mostrados",
   priceShown: "Campo do preço por saca mostrado",
+  notFutureDelivery:
+    "Esta nota não abre contrato: só a nota de venda para entrega futura abre. Se o grão já chegou, registre a compra.",
+  blank: "Abrir um contrato em branco",
 };
 
 export const CONTRACT_FORM_ID = "contrato";
@@ -290,7 +300,13 @@ function withQualityPath(error: unknown): unknown {
   return new ApiError({ status: error.status, code: error.code, message: error.message, field: path });
 }
 
-type Prefill = { kind: ContractKind | null; partner: string | null; product: string | null; harvest: string | null };
+type Prefill = {
+  kind: ContractKind | null;
+  partner: string | null;
+  product: string | null;
+  harvest: string | null;
+  note?: PurchaseDraft;
+};
 
 type Mode = { kind: "create"; prefill: Prefill } | { kind: "edit"; contract: Contract };
 
@@ -334,6 +350,7 @@ function percentValue(percent: string): string | null {
 
 function defaultsOf(mode: Mode, today: string): ContractFormInput {
   if (mode.kind === "create") {
+    const { note } = mode.prefill;
     return {
       kind: mode.prefill.kind,
       number: "",
@@ -343,12 +360,12 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
       product: mode.prefill.product,
       harvest: mode.prefill.harvest,
       basis: "quantity",
-      quantity: null,
-      unit: "sc",
+      quantity: note?.quantity ?? null,
+      unit: purchaseUnitOf(note?.quantity ?? null),
       agreedValue: null,
       loadPrice: null,
       pricing: "fixed",
-      price: null,
+      price: note?.price_per_sack ?? null,
       premium: 0,
       modality: null,
       term: "days",
@@ -650,12 +667,14 @@ function useContractSteps({
   current,
   locks,
   today,
+  note = null,
   onAnnounce,
 }: {
   form: ContractForm;
   current: Contract | null;
   locks: Locks;
   today: string;
+  note?: PurchaseDraft | null;
   onAnnounce: (text: string) => void;
 }): StepDefinition<ContractFormInput>[] {
   const queryClient = useQueryClient();
@@ -812,6 +831,13 @@ function useContractSteps({
   const harvestEditable = !editing || !locks.harvest;
   const harvestHint = (type: string) =>
     type === "harvest_crop_mismatch" && crop ? `Escolha uma safra de ${cropLabel(crop)}.` : null;
+  const issuerText = note ? noteProducerText(note, values.partner ?? null) : null;
+  const noteProduct = note ? noteProductText(note, product) : null;
+  const noteQuantity = note ? noteQuantityText(note) : null;
+  const noteTotal =
+    note && !byValue && pricing === "fixed" && typeof values.quantity === "number" && typeof values.price === "number"
+      ? noteTotalText(note.note, valueOf(values.quantity, values.price), "este contrato")
+      : null;
   const dateLocked = fixedDateLocked(current, { broker: values.broker ?? null, rateKind: values.rateKind ?? "per_sack" });
 
   const numberField = (
@@ -881,7 +907,11 @@ function useContractSteps({
         </>
       ) : (
         <>
-          {isFarm ? null : (
+          {isFarm ? null : note ? (
+            <LabeledValueList>
+              <LabeledValue label={CONTRACT_FORM_TEXTS.kind} value={CONTRACT_KIND_TEXTS.purchase.badge} />
+            </LabeledValueList>
+          ) : (
             <RadioField
               control={form.control}
               name="kind"
@@ -900,6 +930,16 @@ function useContractSteps({
               control={form.control}
               name="partner"
               label={partnerLabel}
+              note={
+                note && issuerText ? (
+                  <NoteIssuerLine
+                    noteId={note.note.id}
+                    text={issuerText}
+                    unknown={note.producer === null && values.partner == null}
+                    returnTo={contractFromNotePath(note.note.id)}
+                  />
+                ) : undefined
+              }
               render={({ field, controlProps }) => (
                 <PartnerCombobox
                   {...controlProps}
@@ -918,28 +958,33 @@ function useContractSteps({
                     field.onChange(next);
                   }}
                   onBlur={field.onBlur}
+                  createInNewTab={note !== null}
                 />
               )}
             />
-            <FormField
-              control={form.control}
-              name="product"
-              label={CONTRACT_FORM_TEXTS.product}
-              render={({ field, controlProps }) => (
-                <ProductCombobox
-                  {...controlProps}
-                  ref={field.ref}
-                  category={GRAIN_CATEGORY}
-                  value={field.value}
-                  onChange={(next, record) => {
-                    if (record) queryClient.setQueryData(productKeys.detail(record.id), record);
-                    if (next !== field.value) form.setValue("harvest", null);
-                    field.onChange(next);
-                  }}
-                  onBlur={field.onBlur}
-                />
-              )}
-            />
+            <div className="flex flex-col gap-2">
+              <FormField
+                control={form.control}
+                name="product"
+                label={CONTRACT_FORM_TEXTS.product}
+                note={noteProduct ? <span className="wrap-anywhere">{noteProduct}</span> : undefined}
+                render={({ field, controlProps }) => (
+                  <ProductCombobox
+                    {...controlProps}
+                    ref={field.ref}
+                    category={GRAIN_CATEGORY}
+                    value={field.value}
+                    onChange={(next, record) => {
+                      if (record) queryClient.setQueryData(productKeys.detail(record.id), record);
+                      if (next !== field.value) form.setValue("harvest", null);
+                      field.onChange(next);
+                    }}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+              {note ? <SimilarContractsWarning partnerId={values.partner ?? null} productId={product} /> : null}
+            </div>
             {harvestField}
           </div>
           <ContractBuyersSection form={form} current={current} onAnnounce={onAnnounce} />
@@ -954,6 +999,7 @@ function useContractSteps({
       name="quantity"
       label={CONTRACT_FORM_TEXTS.quantity}
       description={editing && locks.minQuantity > 0 ? `Pelo menos ${sacks(locks.minQuantity)}.` : undefined}
+      note={noteQuantity ? <span className="wrap-anywhere">{noteQuantity}</span> : undefined}
       render={({ field, controlProps }) => (
         <QuantityInput
           {...controlProps}
@@ -1278,6 +1324,12 @@ function useContractSteps({
           ) : null}
           <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">{byValue ? valueField : quantityField}</div>
           {priceSection}
+          {noteTotal ? (
+            <p className="flex items-start gap-1.5 text-sm tabular-nums">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+              {noteTotal}
+            </p>
+          ) : null}
         </>
       ),
     },
@@ -1351,8 +1403,27 @@ function useAnnouncer() {
   return { announcement, announce };
 }
 
+function OpeningFocus({ form, onDone }: { form: ContractForm; onDone: () => void }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const focus = useEffectEvent(() => {
+    const empty = (["partner", "product"] as const).find((name) => form.getValues(name) === null);
+    if (empty) form.setFocus(empty);
+    else mark.current?.closest("section")?.querySelector<HTMLElement>("h2")?.focus();
+    onDone();
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return <span ref={mark} hidden />;
+}
+
 function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPreset: boolean }) {
+  const note = prefill.note ?? null;
+  const appRouter = useRouter();
   const router = useFormRouter();
+  const [nothingSaved, setNothingSaved] = useState(true);
+  const [focused, setFocused] = useState(false);
   const { form, today, locks } = useContractFormModel({ kind: "create", prefill });
   const register = useRegisterContract();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_CONTRACT_PATH);
@@ -1360,6 +1431,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
   const answerLost = useRef(false);
   const canReadContracts = useCan("contract:read");
   const leavePath = canReadContracts ? COMMERCIAL_PATHS.contracts : "/";
+  const cancelPath = note ? invoicePath(note.note.id) : leavePath;
   const refreshPickers = useRefreshPickers();
   const refreshBarter = useRefreshBarter();
   const canReadPartners = useCan("partner:read");
@@ -1368,9 +1440,19 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
   const { announcement, announce } = useAnnouncer();
   const rateKind = useWatch({ control: form.control, name: "rateKind" });
   const basis = useWatch({ control: form.control, name: "basis" });
-  const steps = useContractSteps({ form, current: null, locks, today, onAnnounce: announce }).map((step, index, all) =>
+  const steps = useContractSteps({ form, current: null, locks, today, note, onAnnounce: announce }).map((step, index, all) =>
     index < all.length - 1
-      ? step
+      ? index > 0 || !note
+        ? step
+        : {
+            ...step,
+            render: (context: StepRenderContext) => (
+              <>
+                {step.render(context)}
+                {focused ? null : <OpeningFocus form={form} onDone={() => setFocused(true)} />}
+              </>
+            ),
+          }
       : {
           ...step,
           render: (context: StepRenderContext) => (
@@ -1397,6 +1479,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
   return (
     <div className="flex flex-col gap-6">
       <Announcer text={announcement} />
+      {note ? <NoteNotice draft={note} ticket={null} nothingSaved={nothingSaved} forContract /> : null}
       <InfoNotice messages={blockers} />
       <StepForm
         form={form}
@@ -1410,7 +1493,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
         pendingLabel={CONTRACT_FORM_TEXTS.submitting}
         apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack", basis === "value")}
         submitDisabled={blockers.length > 0}
-        onCancel={() => router.push(leavePath)}
+        onCancel={() => router.push(cancelPath)}
         onSubmit={async (values) => {
           let saved: { contract: Contract; alreadySaved: boolean };
           const body = registerBody(values);
@@ -1419,14 +1502,24 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
           } catch (error) {
             if (needsPickerRefresh(error)) refreshPickers();
             if (body.barter) refreshBarter();
-            if (isFirstAnswerLost(error)) answerLost.current = true;
+            if (isFirstAnswerLost(error)) {
+              answerLost.current = true;
+              setNothingSaved(false);
+            }
             if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
             throw withQualityPath(error);
           }
+          setNothingSaved(false);
           outcome.saved(saved.alreadySaved, registeredText(saved.contract.number));
           const activeCompanyId = getActiveCompanyId();
           const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
-          router.push(canReadContracts && !companyChanged ? contractPath(saved.contract.id) : leavePath);
+          if (companyChanged) {
+            router.push(leavePath);
+            return;
+          }
+          const next = canReadContracts ? contractPath(saved.contract.id) : cancelPath;
+          if (!note) router.push(next);
+          else if (!outcome.hasLeft()) appRouter.replace(next);
         }}
       />
     </div>
@@ -1765,12 +1858,57 @@ const prefillParsers = {
   parceiro: parseAsString,
   produto: parseAsString,
   safra: parseAsString,
+  nota: parseAsString,
+  etapa: parseAsInteger,
 };
+
+function ContractFromNote({ noteId, newPartner }: { noteId: string; newPartner: string | null }) {
+  const note = useQuery({
+    ...purchaseDraftQueryOptions(noteId),
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  if (!note.isFetchedAfterMount) return <LoadingState />;
+  const draft = note.isSuccess ? note.data : null;
+  if (draft?.future_delivery === "invoice") {
+    const prefill: Prefill = {
+      kind: "purchase",
+      partner: draft.producer?.id ?? newPartner,
+      product: draft.product?.id ?? null,
+      harvest: null,
+      note: draft,
+    };
+    return <ContractCreateForm prefill={prefill} hasPreset />;
+  }
+  if (isForbidden(note.error)) return <ForbiddenState headingLevel={2} />;
+  const error = draft
+    ? new ApiError({ status: 422, code: "invalid", message: CONTRACT_FORM_TEXTS.notFutureDelivery })
+    : note.error;
+  return (
+    <NoteNotOpened
+      noteId={noteId}
+      error={error}
+      reading={note.isFetching}
+      otherWay={
+        isApiError(error) && error.code === PERIOD_CLOSED
+          ? { href: COMMERCIAL_PATHS.newContract, label: CONTRACT_FORM_TEXTS.blank }
+          : null
+      }
+      focused
+      onRetry={() => void note.refetch()}
+    />
+  );
+}
 
 function ContractCreate() {
   const canReadContracts = useCan("contract:read");
-  const [url] = useQueryStates(prefillParsers);
+  const canCreatePurchases = useCan("purchase:create");
+  const canReadNotes = useCan("invoice:read");
+  const [url, setUrl] = useQueryStates(prefillParsers);
   const isFarm = useActiveCompany()?.company.kind === "farm";
+  const noteId = isFarm ? null : url.nota;
   const [prefill] = useState<Prefill>(() => ({
     kind: isFarm ? "sale" : url.tipo,
     partner: url.parceiro,
@@ -1778,13 +1916,22 @@ function ContractCreate() {
     harvest: url.produto ? url.safra : null,
   }));
   const hasPreset = Boolean(prefill.kind || prefill.partner || prefill.product || prefill.harvest);
+  const opensOnFirstStep = noteId !== null && url.etapa === null;
+  useEffect(() => {
+    if (opensOnFirstStep) void setUrl({ etapa: 1 });
+  }, [opensOnFirstStep, setUrl]);
+  if (noteId !== null && !(canCreatePurchases && canReadNotes)) return <ForbiddenState />;
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
         title={CONTRACT_FORM_TEXTS.newTitle}
         breadcrumb={<PageBreadcrumb trail={[canReadContracts ? LIST_STEP : { label: LIST_STEP.label }]} current={CONTRACT_FORM_TEXTS.newTitle} />}
       />
-      <ContractCreateForm prefill={prefill} hasPreset={hasPreset} />
+      {noteId !== null ? (
+        <ContractFromNote key={noteId} noteId={noteId} newPartner={url.parceiro} />
+      ) : (
+        <ContractCreateForm prefill={prefill} hasPreset={hasPreset} />
+      )}
     </div>
   );
 }

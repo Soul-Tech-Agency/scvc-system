@@ -38,9 +38,14 @@ export function noteMoment(note: DraftNote): { date: string | null; time: string
   return { date, time: time ?? (note.issued_at ? LAST_MINUTE : null) };
 }
 
-export function filledByNoteText({ number }: DraftNote, ticket: PurchaseTicket | null, nothingSaved: boolean): string {
+export function filledByNoteText(
+  { number }: DraftNote,
+  ticket: PurchaseTicket | null,
+  nothingSaved: boolean,
+  action: "registrar" | "salvar" = "registrar",
+): string {
   const filled = `Preenchido pela nota ${number}${ticket ? ` e pelo ticket ${ticket.code}` : ""}.`;
-  return nothingSaved ? `${filled} Confira antes de registrar: nada foi salvo ainda.` : filled;
+  return nothingSaved ? `${filled} Confira antes de ${action}: nada foi salvo ainda.` : filled;
 }
 
 function amountText({ quantity, unit, unit_price }: DraftItem): string {
@@ -125,8 +130,12 @@ export function lateNoteText(note: DraftNote, datedToday: boolean): string | nul
   return datedToday ? `${closed}: a compra sai com a data de hoje.` : `${closed}.`;
 }
 
-export function noteTotalText({ total }: DraftNote, value: number | null): string | null {
+export function noteTotalText(
+  { total }: DraftNote,
+  value: number | null,
+  record: "esta compra" | "este contrato" = "esta compra",
+): string | null {
   if (value === null || value === total) return null;
   const difference = `${formatMoney(Math.abs(total - value))} a ${total > value ? "mais" : "menos"}`;
-  return `O total da nota é ${formatMoney(total)}: ${difference} que esta compra.`;
+  return `O total da nota é ${formatMoney(total)}: ${difference} que ${record}.`;
 }
