@@ -14,6 +14,7 @@ import { todayInBrasilia } from "@/lib/period";
 import type { CardAccountPreview, UndecidedMovement } from "../api/card-accounts";
 import { CARD_PREVIEW_TEXTS as TEXTS, firstMovementsText, undecidedReasonText } from "../lib/card-preview-texts";
 import { statementPeriodPath } from "../lib/paths";
+import { shortText } from "../lib/text-limits";
 
 const helper = createDataTableColumnHelper<UndecidedMovement>();
 const COLUMNS = helper.columns([
@@ -26,7 +27,7 @@ const COLUMNS = helper.columns([
     id: "description",
     header: TEXTS.description,
     meta: { className: "whitespace-normal wrap-anywhere" },
-    cell: (info) => info.row.original.description,
+    cell: (info) => shortText(info.row.original.description),
   }),
   helper.display({
     id: "reason",
@@ -83,7 +84,7 @@ export function UndecidedMovements({
           empty={null}
           mobileRow={(movement) => (
             <div className="flex flex-col gap-1 text-sm">
-              <span className="font-medium wrap-anywhere">{movement.description}</span>
+              <span className="font-medium wrap-anywhere">{shortText(movement.description)}</span>
               <span className="text-muted-foreground">
                 {`${formatCalendarDate(movement.occurred_on)} · ${undecidedReasonText(movement.reason)}`}
               </span>

@@ -49,6 +49,7 @@ import {
 } from "../lib/customer-credit-texts";
 import { titleHref } from "../lib/paths";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
+import { shortText } from "../lib/text-limits";
 import {
   returnCreditSchema,
   spendCreditSchema,
@@ -304,7 +305,7 @@ function CreditMove({
       {move.title_id ? (
         <>
           {" na conta a receber "}
-          <TextLink href={titleHref(move.title_id, "receivable")}>{move.title_description ?? "Ver a conta"}</TextLink>
+          <TextLink href={titleHref(move.title_id, "receivable")}>{shortText(move.title_description ?? "Ver a conta")}</TextLink>
         </>
       ) : null}
       {move.created_by_name ? ` por ${move.created_by_name}` : null}
@@ -352,7 +353,7 @@ export function CustomerCreditNotice({
           {credits.map((credit) => (
             <li key={credit.id} className="wrap-anywhere whitespace-pre-line">
               {`${formatMoney(credit.amount)}, recebido em ${formatCalendarDate(credit.settled_on)}, da conta a receber `}
-              <TextLink href={titleHref(credit.title_id, "receivable")}>{credit.title_description}</TextLink>
+              <TextLink href={titleHref(credit.title_id, "receivable")}>{shortText(credit.title_description)}</TextLink>
               {`. ${credit.created_by_name ? `Deixado como crédito por ${credit.created_by_name}. ` : ""}${credit.reason ? `Motivo: ${credit.reason}` : ""}`}
               {credit.balance !== credit.amount ? <p>{`Resta ${formatMoney(credit.balance)}.`}</p> : null}
               {credit.moves.length > 0 ? (

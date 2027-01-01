@@ -26,6 +26,7 @@ import type {
 } from "../api/shareholder-positions";
 import { byEncontro } from "../lib/encontro-texts";
 import { contractPath } from "../lib/paths";
+import { shortText } from "../lib/text-limits";
 import {
   SHAREHOLDER_TEXTS,
   advanceLineName,
@@ -104,10 +105,10 @@ function TitleName({
     <span className="flex min-w-0 flex-col">
       {href ? (
         <Link href={href} className="font-medium underline underline-offset-4 wrap-anywhere">
-          {description}
+          {shortText(description)}
         </Link>
       ) : (
-        <span className="font-medium wrap-anywhere">{description}</span>
+        <span className="font-medium wrap-anywhere">{shortText(description)}</span>
       )}
       <span className="text-sm text-muted-foreground wrap-anywhere">{sub}</span>
     </span>
@@ -329,7 +330,7 @@ export function PaidBillsTable({
         type="button"
         variant="outline"
         size="sm"
-        aria-label={`${t.unmark} ${line.description}`}
+        aria-label={`${t.unmark} ${shortText(line.description)}`}
         className={wide ? "h-11 w-full print:hidden" : "print:hidden"}
         onClick={() => onUnmark(line)}
       >

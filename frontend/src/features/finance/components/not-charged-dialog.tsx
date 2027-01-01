@@ -56,6 +56,7 @@ import {
 } from "../api/not-charged";
 import { useTitle, type TitleDetail } from "../api/titles";
 import { isTitleKind, type TitleKind } from "../lib/labels";
+import { shortText } from "../lib/text-limits";
 import {
   NOT_CHARGED_KIND_TEXTS,
   NOT_CHARGED_PAIR_TEXTS,
@@ -94,7 +95,7 @@ const FIELD_OF: Readonly<Record<string, keyof NotChargedFormInput>> = {
 };
 
 export function notChargedDescription(title: Pick<TitleDetail, "description" | "partner_name" | "open_amount">) {
-  return [title.description, title.partner_name, `em aberto ${formatMoney(title.open_amount)}`]
+  return [shortText(title.description), title.partner_name, `em aberto ${formatMoney(title.open_amount)}`]
     .filter((part): part is string => Boolean(part))
     .join(" · ");
 }
@@ -197,7 +198,7 @@ function PairPreviewView({ preview, id }: { preview: PairPreview; id: string }) 
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <PairSide place={PAIR_TEXTS.here} name={here.company_name} kind={here.title_kind}>
-          <p className="wrap-anywhere">{here.description}</p>
+          <p className="wrap-anywhere">{shortText(here.description)}</p>
           <dl className="grid w-full grid-cols-[1fr_auto] gap-x-4 gap-y-1 tabular-nums">
             <dt className="text-muted-foreground">{NOT_CHARGED_TEXTS.rowTitleAmount}</dt>
             <dd className="text-right">{formatMoney(here.amount)}</dd>
@@ -242,7 +243,7 @@ function PreviewView({
       <dl className="flex flex-col gap-2 text-sm">
         {row(
           NOT_CHARGED_TEXTS.rowTitle,
-          [title.description, title.partner_name, formatCalendarDate(title.issued_on)]
+          [shortText(title.description), title.partner_name, formatCalendarDate(title.issued_on)]
             .filter((part): part is string => Boolean(part))
             .join(" · "),
         )}

@@ -89,6 +89,7 @@ import { useSettlementAdvice } from "../lib/settlement-advice";
 import { sameInstallments } from "../schemas/installments-schema";
 import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../schemas/title-schema";
 import { TITLE_TEXTS } from "../shared-accounts/texts";
+import { shortText } from "../lib/text-limits";
 import { CategorySelect } from "./category-select";
 import { DoubleCountWarning } from "./double-count-warning";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
@@ -768,16 +769,17 @@ function TitleEdit({ id, kind }: { id: string; kind: TitleKind }) {
     );
   }
   const data = title.data;
+  const name = shortText(data.description);
   return (
     <div className="mx-auto w-full max-w-3xl">
-      <DocumentTitle title={data.description} />
+      <DocumentTitle title={name} />
       <PageHeader
-        title={data.description}
+        title={name}
         breadcrumb={
           <PageBreadcrumb
             trail={[
               { label: texts.list, href: listPath },
-              { label: data.description, href: titleHref(data.id, kind) },
+              { label: name, href: titleHref(data.id, kind) },
             ]}
             current="Editar"
           />

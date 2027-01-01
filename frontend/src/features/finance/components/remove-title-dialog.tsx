@@ -5,6 +5,7 @@ import { notify } from "@/lib/notify";
 
 import { useRemoveTitle, type Title } from "../api/titles";
 import { isNotFound } from "../lib/page-errors";
+import { shortText } from "../lib/text-limits";
 import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 
 export const REMOVE_TITLE_TEXTS = {
@@ -18,7 +19,7 @@ export const REMOVE_TITLE_TEXTS = {
 };
 
 export function removeTitleTitle(title: Pick<Title, "description">): string {
-  return `Remover a conta ${title.description}?`;
+  return `Remover a conta ${shortText(title.description)}?`;
 }
 
 export function RemoveTitleDialog({

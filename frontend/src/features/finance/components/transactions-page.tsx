@@ -66,6 +66,7 @@ import {
   type RefundRef,
 } from "../shared-accounts/intercompany";
 import { ReverseIntercompanyRefundDialog } from "../shared-accounts/components/intercompany-refund-dialogs";
+import { shortText } from "../lib/text-limits";
 import {
   REFUND_TEXTS,
   REVERSE_TEXTS,
@@ -435,7 +436,7 @@ function TransactionsList() {
     setConfirming(true);
   };
 
-  const menuLabel = (transaction: Transaction) => `Ações do lançamento ${transaction.description}`;
+  const menuLabel = (transaction: Transaction) => `Ações do lançamento ${shortText(transaction.description)}`;
   const newHref = filters.conta
     ? `${FINANCE_PATHS.newTransaction}?conta=${filters.conta}`
     : FINANCE_PATHS.newTransaction;
@@ -466,7 +467,7 @@ function TransactionsList() {
           ) : (
             <>
               <span>{transactionDescription(
-                info.row.original.description,
+                shortText(info.row.original.description),
                 intercompanyTransactionOf(info.row.original),
                 directionOf(info.row.original),
               )}</span>
@@ -691,7 +692,7 @@ function TransactionsList() {
                   <PayrollLine text={transaction.description} />
                 ) : (
                   transactionDescription(
-                    transaction.description,
+                    shortText(transaction.description),
                     intercompanyTransactionOf(transaction),
                     directionOf(transaction),
                   )

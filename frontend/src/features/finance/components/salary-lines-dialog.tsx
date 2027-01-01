@@ -24,6 +24,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { fetchEmployeePayment, useSetSalaryLines, type EmployeePayment } from "../api/employee-payments";
 import { REMOVED_EMPLOYEE_LABEL } from "../lib/employee-payments";
+import { shortText } from "../lib/text-limits";
 import {
   SALARY_LINE_KINDS,
   SALARY_LINE_KIND_LABELS,
@@ -143,7 +144,7 @@ function SalaryLinesForm({
           <ul aria-label={SALARY_LINES_TEXTS.repeating} className="flex flex-col gap-1">
             {repeating.map((line, index) => (
               <li key={index} className="flex justify-between gap-2">
-                <span className="wrap-anywhere">{salaryLineLabel(line, gross)}</span>
+                <span className="wrap-anywhere">{shortText(salaryLineLabel(line, gross))}</span>
                 <Money value={signedAmount(line)} />
               </li>
             ))}

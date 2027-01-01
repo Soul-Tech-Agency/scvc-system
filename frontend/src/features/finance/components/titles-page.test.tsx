@@ -74,6 +74,14 @@ async function openMenu(description: string) {
 }
 
 describe("TitlesPage", () => {
+  it("cuts a long description in the list and in the name of the menu", async () => {
+    setup([aTitle({ description: "a".repeat(300) })]);
+    renderPage(<TitlesPage kind="payable" />);
+    const cut = `${"a".repeat(200)}…`;
+    expect(await screen.findByRole("link", { name: cut })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Ações da conta ${cut}` })).toBeInTheDocument();
+  });
+
   it("lists what is not settled yet, most urgent first, with the totals and the strip", async () => {
     const titles = setup();
     renderPage(<TitlesPage kind="payable" />);

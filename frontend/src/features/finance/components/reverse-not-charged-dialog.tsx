@@ -27,6 +27,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { refreshAfterNotCharged, refreshAfterPair, useReverseNotCharged, type NotChargedEntry } from "../api/not-charged";
 import type { PaymentLoad } from "../api/titles";
 import { NOT_CHARGED_REVERSE_TEXTS, NOT_CHARGED_TEXTS, OTHER_COMPANY, reverseKindOf } from "../lib/not-charged-texts";
+import { shortText } from "../lib/text-limits";
 import {
   reverseNotChargedSchema,
   type ReverseNotChargedFormInput,
@@ -269,7 +270,7 @@ export function ReverseNotChargedDialog({
               {target ? (
                 <>
                   <span>
-                    {texts.summary(target.description, target.entry.settled_on, target.entry.amount)}
+                    {texts.summary(shortText(target.description), target.entry.settled_on, target.entry.amount)}
                   </span>
                   <span>{texts.effect(target.entry.amount, target.company ?? OTHER_COMPANY)}</span>
                   {target.entry.commission_reversed ? <span>{NOT_CHARGED_TEXTS.commissionStays}</span> : null}

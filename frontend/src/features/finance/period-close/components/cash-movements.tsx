@@ -15,6 +15,7 @@ import { PayrollLine } from "@/features/finance/components/payroll-line";
 import { useMonthMovements } from "../api/period-close";
 import { monthTransactionsPath } from "../lib/paths";
 import { RECONCILIATION_TEXTS, formatShortDate } from "../lib/texts";
+import { shortText } from "../../lib/text-limits";
 import { Signed } from "./reconciliation-lists";
 
 function signedAmount(transaction: Transaction): number {
@@ -64,7 +65,7 @@ export function CashMovements({ accountId, month }: { accountId: string; month: 
                 <TableRow key={transaction.id}>
                   <TableCell className="tabular-nums max-md:order-2">{formatShortDate(transaction.occurred_on)}</TableCell>
                   <TableCell className="whitespace-normal wrap-anywhere max-md:order-1 max-md:w-full">
-                    {transaction.payroll_hidden ? <PayrollLine text={transaction.description} /> : transaction.description}
+                    {transaction.payroll_hidden ? <PayrollLine text={transaction.description} /> : shortText(transaction.description)}
                   </TableCell>
                   <TableCell className="text-right max-md:order-3 max-md:ml-auto">
                     <Signed value={signedAmount(transaction)} />

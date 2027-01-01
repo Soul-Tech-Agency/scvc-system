@@ -11,6 +11,7 @@ import { titlePath } from "../lib/paths";
 import { EXPLAINED_REVERSAL_REASON } from "../lib/reversal-reason";
 import { useSettlementAdvice } from "../lib/settlement-advice";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
+import { shortText } from "../lib/text-limits";
 import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_TRANSACTION_TEXTS = {
@@ -24,7 +25,7 @@ export const REMOVE_TRANSACTION_TEXTS = {
 
 export function removeTransactionTitle(transaction: Transaction): string {
   if (transaction.origin === "transfer") return REMOVE_TRANSACTION_TEXTS.transferTitle;
-  return `Estornar o lançamento “${transaction.description}”?`;
+  return `Estornar o lançamento “${shortText(transaction.description)}”?`;
 }
 
 export function transferSides(transaction: Transaction): { from: string; to: string } {

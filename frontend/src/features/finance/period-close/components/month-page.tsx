@@ -375,7 +375,7 @@ function History({ detail }: { detail: MonthDetail }) {
                 {entry.by_name ? `${entry.by_name} · ` : null}
                 <DateTime value={entry.at} />
               </span>
-              {entry.reason ? <span>{MONTH_TEXTS.reasonLine(entry.reason)}</span> : null}
+              {entry.reason ? <span className="wrap-anywhere">{MONTH_TEXTS.reasonLine(entry.reason)}</span> : null}
             </li>
           ))}
         </ol>

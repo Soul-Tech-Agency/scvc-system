@@ -147,3 +147,7 @@ Two blocks for a state the person must not miss, drawn from a live figure. The p
 - **Contrast:** `destructive-foreground` on `destructive` is about 6:1 (light) and 7:1 (dark), 2.1.
 - **A live figure** shows the time of its last read ("Atualizado às 14:32"), reads again by itself every 60 seconds while the tab is visible and on window focus, and when a read fails keeps the old figures with their time under an `Alert` `warning` "Não foi possível atualizar", never half-hidden. A change of state is announced once, politely ("Atenção: agora a capacidade está abaixo de zero. SEM CAIXA — NÃO RECEBA." / "A capacidade voltou a ser positiva."); the time itself is not a live region.
 - **A page of blocks:** a page that will grow in figures is a stack of independent `section`s, each with an `h2`, its own empty and `null` text, and no dependence on its neighbors; a new figure is a new block (`receiving-capacity.md`, "The blocks").
+
+## Long descriptions in a line
+
+A description goes up to 10,000 characters (`docs/product/features/texts-without-limit.md`). In lists, dialogs, page titles, breadcrumbs, options, and accessible names it goes through `shortText` (`features/finance/lib/text-limits.ts`): 200 characters, then "…". The record's page and the form show it whole.
