@@ -182,7 +182,7 @@ async fn refused(world: &World, purchase: &Value, note: &str) -> [Value; 2] {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
     let saved: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM finance.input_purchases WHERE fiscal_invoice_id = $1::uuid",
+        "SELECT count(*) FROM finance.input_purchase_fiscal_notes WHERE invoice_id = $1::uuid",
     )
     .bind(note)
     .fetch_one(&world.api.pool)
