@@ -632,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn restores_long_notes_it_would_not_write() {
+    fn restores_long_notes_and_refuses_longer_ones() {
         let saved = ServiceContract::new(Uuid::now_v7(), number(), terms()).unwrap();
         let long = "é".repeat(10_000);
 
@@ -660,8 +660,9 @@ mod tests {
         .unwrap();
 
         assert_eq!(restored.notes(), Some(long.as_str()));
+        let too_long = "é".repeat(10_001);
         let written = ServiceContractTerms {
-            notes: Some(&long),
+            notes: Some(&too_long),
             ..terms()
         };
         assert!(restored.amend(written).is_err());

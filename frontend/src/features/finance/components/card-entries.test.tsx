@@ -157,6 +157,19 @@ async function setDate(dialog: HTMLElement, name: string, date: string) {
   await userEvent.type(field, date);
 }
 
+describe("a long description in a line", () => {
+  it("shows whole without a conta, and cut in the link to the conta", async () => {
+    const charge = "a".repeat(300);
+    lines = [
+      aCardBillLine({ kind: "charge", description: charge }),
+      aCardBillLine({ entry_id: EXPENSE_ID, description: "b".repeat(300), title_id: EXPENSE_ID }),
+    ];
+    renderPage(<CardBillPage id={CARD_BILL_ID} />);
+    expect(await screen.findByText(charge)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: `${"b".repeat(200)}…` })).toBeInTheDocument();
+  });
+});
+
 describe("adding a charge", () => {
   async function openCharge() {
     renderPage(<CardBillPage id={CARD_BILL_ID} />);

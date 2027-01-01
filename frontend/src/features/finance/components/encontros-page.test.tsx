@@ -31,6 +31,15 @@ const reversed: EncontroRowData = {
 };
 
 describe("EncontrosPage", () => {
+  it("cuts a long description in the link to the account", async () => {
+    servePartners([]);
+    serveEncontros(() => [{ ...reversed, payable: { ...reversed.payable, description: "a".repeat(300) } }]);
+    renderPage(<EncontrosPage />);
+    expect(
+      await screen.findByRole("link", { name: `A pagar: ${"a".repeat(200)}… · parcela 1` }),
+    ).toBeInTheDocument();
+  });
+
   it("links both accounts and marks a reversed encontro", async () => {
     servePartners([]);
     serveEncontros(() => [reversed]);

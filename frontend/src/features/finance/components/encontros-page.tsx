@@ -35,6 +35,7 @@ import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { memberName } from "../lib/not-charged-texts";
 import { isForbidden } from "../lib/page-errors";
 import { partnerPath, titleHref } from "../lib/paths";
+import { shortText } from "../lib/text-limits";
 
 export const ENCONTRO_CSV_ROWS = 10_000;
 
@@ -91,7 +92,7 @@ function Accounts({ row }: { row: EncontroRow }) {
           href={titleHref(row[kind].title_id, kind)}
           className="flex min-h-6 items-center wrap-anywhere max-md:min-h-11"
         >
-          {TEXTS.account(kind, row[kind].description, row[kind].installment_number)}
+          {TEXTS.account(kind, shortText(row[kind].description), row[kind].installment_number)}
         </TextLink>
       ))}
       {row.reason ? <span className="text-muted-foreground wrap-anywhere">{TEXTS.reason(row.reason)}</span> : null}

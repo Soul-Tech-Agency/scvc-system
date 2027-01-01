@@ -518,7 +518,7 @@ function EncontroContent({
       <DialogHeader>
         <DialogTitle className="wrap-anywhere">{partner ? TEXTS.title(partner) : ENCONTRO_LABEL}</DialogTitle>
         <DialogDescription className="wrap-anywhere">
-          {chosen && chosen.open > 0 ? TEXTS.thisTitle(title.description, chosen.number, chosen.open) : title.description}
+          {chosen && chosen.open > 0 ? TEXTS.thisTitle(shortText(title.description), chosen.number, chosen.open) : shortText(title.description)}
         </DialogDescription>
       </DialogHeader>
       {failed ? <ErrorAlert message={errorMessage(candidates.error)} onRetry={() => void candidates.refetch()} /> : null}
