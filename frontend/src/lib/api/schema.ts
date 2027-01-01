@@ -14969,6 +14969,11 @@ export interface components {
             scope?: components["schemas"]["PeriodScope"] | null;
             /**
              * Format: uuid
+             * @description The scale ticket of `invoice_has_ticket`, for who may read it; omitted otherwise.
+             */
+            ticket_id?: string | null;
+            /**
+             * Format: uuid
              * @description ADR 0037: the title that blocks `title_has_settlements` and `sale_split_locked`; omitted
              *     otherwise.
              */
@@ -17213,6 +17218,8 @@ export interface components {
             corrections: components["schemas"]["InvoiceCorrectionItemData"][];
             duplicatas: components["schemas"]["InvoiceDuplicatasData"] | null;
             input_purchase?: components["schemas"]["InvoicePurchaseData"] | null;
+            /** @description Whether its XML is of its issuer's own entry (`tpNF` 0), which opens no purchase; `null` when no XML of it can be read */
+            is_entry?: boolean | null;
             link_suggestion: components["schemas"]["LinkSuggestionData"] | null;
             protocol: components["schemas"]["InvoiceProtocolData"] | null;
             purchase?: components["schemas"]["InvoicePurchaseData"] | null;
@@ -57787,7 +57794,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), a link to a purchase of supplies of a note whose scale ticket puts the load in the stock (`invoice_has_ticket`), or invalid data (`invalid`, with `field`) */
+            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), a link to a purchase of supplies of a note whose scale ticket puts the load in the stock (`invoice_has_ticket`, with `ticket_id` for who may read it), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58343,7 +58350,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The note has a purchase in force (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), is tied to a scale ticket (`invoice_has_ticket`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), it is a trip of a sale whose note is in a purchase in force (`invoice_sale_has_purchase`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            /** @description The note has a purchase in force (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), is tied to a scale ticket (`invoice_has_ticket`, with `ticket_id` for who may read it), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), it is a trip of a sale whose note is in a purchase in force (`invoice_sale_has_purchase`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;

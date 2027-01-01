@@ -1578,6 +1578,9 @@ impl InvoiceRepository for PgInvoiceRepository {
         lock_title_link(&mut tx, invoice.id()).await?;
         if let Some(guard) = guard {
             let tied = ticket_writes::of_note(&mut *tx, invoice.company_id(), invoice.id()).await?;
+            if let Some(ticket) = &tied {
+                ticket_writes::hold_ticket(&mut tx, ticket.id).await?;
+            }
             guard
                 .check_link(invoice.id(), invoice.operation(), tied.as_ref())
                 .await?;
@@ -1820,7 +1823,7 @@ mod tests {
             Ok(())
         }
 
-        async fn check_tie(&self, _: Uuid, _: Option<Uuid>) -> Result<(), UseCaseError> {
+        async fn check_tie(&self, _: Uuid, _: Uuid, _: Option<Uuid>) -> Result<(), UseCaseError> {
             Ok(())
         }
     }
@@ -1917,7 +1920,12 @@ mod tests {
             }
         }
 
-        async fn check_tie(&self, invoice_id: Uuid, _: Option<Uuid>) -> Result<(), UseCaseError> {
+        async fn check_tie(
+            &self,
+            invoice_id: Uuid,
+            _: Uuid,
+            _: Option<Uuid>,
+        ) -> Result<(), UseCaseError> {
             self.check_link(invoice_id, None, None).await
         }
     }
@@ -2402,9 +2410,8 @@ mod tests {
                 None,
                 purchase(supplies, "registered", false),
             )),
+            tickets: None,
             actor: &actor,
-            idle_ticket: None,
-            removed_ticket: None,
         };
         let to_supplies = |note: &Invoice| {
             let mut note = note.clone();
@@ -2437,10 +2444,7 @@ mod tests {
 
         assert!(matches!(
             second_link,
-            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
-                code: "invoice_has_ticket",
-                ..
-            }))
+            Err(UseCaseError::Detailed(refusal)) if refusal.code == "invoice_has_ticket"
         ));
         assert!(matches!(
             second_tie,

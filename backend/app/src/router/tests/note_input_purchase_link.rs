@@ -4,6 +4,10 @@
 //! AC-9, AC-12 and AC-14 to AC-17).
 #![allow(clippy::unwrap_used)]
 
+use std::time::Duration;
+
+use sqlx::{Postgres, Transaction};
+
 use super::fix_invoice_detail_matching::{World, access_key, note_xml_of};
 use super::note_tickets::ticket;
 use super::titles_from_notes::{attach, remove};
@@ -191,7 +195,7 @@ async fn refused(world: &World, purchase: &Value, note: &str) -> [Value; 2] {
     assert_eq!(saved, 0);
     [draft, answer].map(|body| {
         let error = &body["error"];
-        json!([error["code"], error["message"]])
+        json!([error["code"], error["message"], error["ticket_id"]])
     })
 }
 
@@ -206,7 +210,143 @@ async fn a_note_tied_to_a_ticket_registers_no_purchase_of_supplies(pool: PgPool)
     let [draft, register] = refused(&world, &purchase, &note).await;
 
     assert_eq!(register[0], "invoice_has_ticket");
+    assert_eq!(register[2], ticket.to_string());
     assert_eq!(register, draft);
+}
+
+/// A transaction that holds the ticket's lock, as tying it, linking its note and sending it to the
+/// stock do.
+async fn holding(world: &World, ticket: Uuid) -> Transaction<'static, Postgres> {
+    let mut tx = world.api.pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(fiscal::invoice_ticket_key(ticket))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+
+/// Commits `first` only once `second`, running at the same time, waits for its lock.
+async fn in_turn<T>(
+    world: &World,
+    first: Transaction<'static, Postgres>,
+    second: impl Future<Output = T>,
+) -> T {
+    let committed = async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks
+                 WHERE locktype = 'advisory' AND NOT granted
+                   AND database = (SELECT oid FROM pg_database
+                                   WHERE datname = current_database()))",
+            )
+            .fetch_one(&world.api.pool)
+            .await
+            .unwrap()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("nobody waited for the ticket's lock");
+        first.commit().await.unwrap();
+    };
+    tokio::join!(second, committed).0
+}
+
+async fn link_supplies(world: &World, note: &str, purchase: &str) -> (StatusCode, Value) {
+    let link = json!({ "operation": "input_purchase", "operation_id": purchase });
+    world
+        .call("PATCH", &format!("/invoices/{note}"), Some(link))
+        .await
+}
+
+/// The ticket undone in the stock, and a transaction that holds its lock and sends it there again.
+async fn sent_again(world: &World, ticket: Uuid) -> Transaction<'static, Postgres> {
+    let status = "UPDATE weighing.ticket_stock SET stock_status = $2 WHERE ticket_id = $1";
+    sqlx::query(status)
+        .bind(ticket)
+        .bind("reverted")
+        .execute(&world.api.pool)
+        .await
+        .unwrap();
+    let mut tx = holding(world, ticket).await;
+    sqlx::query(status)
+        .bind(ticket)
+        .bind("requested")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+
+#[sqlx::test]
+async fn a_link_waits_for_the_ticket_sent_to_the_stock_and_is_refused(pool: PgPool) {
+    let (world, purchase) = start(pool).await;
+    let note = import(&world, NOTE).await;
+    let ticket = ticket(&world, world.company_id()).await;
+    let (tied, body) = tie(&world, &note, ticket).await;
+    assert_eq!(tied, StatusCode::OK, "{body}");
+    let id = created(&world, "/input-purchases", purchase).await;
+    let sending = sent_again(&world, ticket).await;
+
+    let (status, refused) = in_turn(&world, sending, link_supplies(&world, &note, &id)).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "invoice_has_ticket");
+    assert_eq!(refused["error"]["ticket_id"], ticket.to_string());
+    assert_eq!(page_of(&world, &note).await["operation"], Value::Null);
+}
+
+#[sqlx::test]
+async fn a_tie_waits_for_the_ticket_sent_to_the_stock_and_is_refused(pool: PgPool) {
+    let (world, purchase) = start(pool).await;
+    let note = import(&world, NOTE).await;
+    let ticket = ticket(&world, world.company_id()).await;
+    let id = created(&world, "/input-purchases", from_note(&purchase, &note)).await;
+    let sending = sent_again(&world, ticket).await;
+
+    let (status, refused) = in_turn(&world, sending, tie(&world, &note, ticket)).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "invoice_has_purchase");
+    assert_eq!(refused["error"]["input_purchase_id"], id);
+    assert_eq!(page_of(&world, &note).await["ticket"], Value::Null);
+}
+
+#[sqlx::test]
+async fn a_ticket_waits_for_the_link_of_its_note_and_stays_out_of_the_stock(pool: PgPool) {
+    let (world, purchase) = start(pool).await;
+    let note = import(&world, NOTE).await;
+    let scale =
+        NegativeStockWorld::of(&world.api, world.token.clone(), world.company.clone()).await;
+    let joao = scale
+        .producer("João", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    let id = scale
+        .ticket("9301", "inbound", 30_000, ("15", "João", &joao))
+        .await;
+    let ticket: Uuid = id.parse().unwrap();
+    let (tied, body) = tie(&world, &note, ticket).await;
+    assert_eq!(tied, StatusCode::OK, "{body}");
+    let supplies = created(&world, "/input-purchases", purchase).await;
+    let mut link = holding(&world, ticket).await;
+    sqlx::query(
+        "INSERT INTO fiscal.invoice_operations (invoice_id, operation, operation_id)
+         VALUES ($1::uuid, 'input_purchase', $2::uuid)",
+    )
+    .bind(&note)
+    .bind(&supplies)
+    .execute(&mut *link)
+    .await
+    .unwrap();
+
+    in_turn(&world, link, scale.to_stock()).await;
+
+    let kept = scale.get(&format!("/tickets/{id}")).await;
+    assert_eq!(kept["data"]["stock_status"], "rejected", "{kept}");
+    assert_eq!(kept["data"]["stock_rejection"], "ticket_note_has_purchase");
+    assert_eq!(scale.balance_of(Some(&joao)).await, 0);
 }
 
 #[sqlx::test]

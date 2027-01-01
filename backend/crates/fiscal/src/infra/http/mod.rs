@@ -428,6 +428,7 @@ fn router_with(
             ports.partners.clone(),
             ports.members.clone(),
             ports.tickets.clone(),
+            file_storage.clone(),
             retention_purge,
         ),
         list_invoices: ListInvoicesUseCase::new(

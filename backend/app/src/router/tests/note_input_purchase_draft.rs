@@ -200,6 +200,13 @@ async fn a_note_with_a_ticket_says_where_to_take_it_out(pool: PgPool) {
     let error = refused(&world, &note).await;
 
     assert_eq!(error["code"], "invoice_has_ticket");
+    assert_eq!(error["ticket_id"], ticket.to_string());
+    let key = world.key(&["input_purchase:create", "invoice:read"]).await;
+    let (_, untold) = world.call_with_key(&key, "GET", &draft_of(&note)).await;
+    assert_eq!(
+        untold,
+        json!({ "error": { "code": "invoice_has_ticket", "message": "Esta nota está ligada a um ticket da balança, que já dá entrada da carga no estoque. Para registrar a compra, tire o ticket do estoque (na página dele, “Desfazer lançamento”) e desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)." } })
+    );
     assert_eq!(
         error["message"],
         "Esta nota está ligada ao ticket 48213, que já dá entrada da carga no estoque. Para registrar a compra, tire o ticket do estoque (na página dele, “Desfazer lançamento”) e desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."

@@ -140,6 +140,7 @@ pub struct Detailed {
     pub contract_id: Option<uuid::Uuid>,
     pub purchase_id: Option<uuid::Uuid>,
     pub input_purchase_id: Option<uuid::Uuid>,
+    pub ticket_id: Option<uuid::Uuid>,
     pub over_contract: Vec<ErrorOverContract>,
 }
 
@@ -162,6 +163,7 @@ impl Detailed {
             contract_id: None,
             purchase_id: None,
             input_purchase_id: None,
+            ticket_id: None,
             over_contract: Vec::new(),
         }
     }
@@ -198,6 +200,11 @@ impl Detailed {
 
     pub fn with_input_purchase(mut self, input_purchase_id: uuid::Uuid) -> Self {
         self.input_purchase_id = Some(input_purchase_id);
+        self
+    }
+
+    pub fn with_ticket(mut self, ticket_id: uuid::Uuid) -> Self {
+        self.ticket_id = Some(ticket_id);
         self
     }
 

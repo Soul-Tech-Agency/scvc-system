@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use shared_kernel::nfe::{Duplicata, FutureDelivery, NoteItem, NoteItems};
 use shared_kernel::storage::FileStorage;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, UseCaseError};
 use uuid::Uuid;
 
 use super::InvoiceLabels;
@@ -17,7 +17,7 @@ use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::partner_directory::PartnerRef;
 use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::ports::ticket_directory::TicketDirectory;
-use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+use crate::application::repositories::traits::invoice_repository::{InvoiceRepository, NoteTicket};
 use crate::application::usecases::import::confirm::duplicatas_of;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
@@ -225,12 +225,7 @@ pub async fn refuse_tied_note(
         return Ok(());
     };
     let removed = tickets.weighed(company_id, ticket.id).await?.is_none();
-    Err(has_ticket(
-        actor,
-        &ticket.code,
-        removed,
-        "registrar a compra",
-    ))
+    Err(has_ticket(actor, &ticket, removed, "registrar a compra"))
 }
 
 /// The value of a trip note is in the purchase of its sale's note (AC-14).
@@ -261,10 +256,16 @@ async fn refuse_bought(
     ))
 }
 
-/// Its number is for who reads tickets. One removed has no posting left to undo.
-pub(super) fn has_ticket(actor: &Actor, code: &str, removed: bool, purpose: &str) -> UseCaseError {
-    let ticket = if actor.has("ticket:read") {
-        format!("ao ticket {code}")
+/// Its number and its id are for who reads tickets. One removed has no posting left to undo.
+pub(super) fn has_ticket(
+    actor: &Actor,
+    ticket: &NoteTicket,
+    removed: bool,
+    purpose: &str,
+) -> UseCaseError {
+    let reads = actor.has("ticket:read");
+    let named = if reads {
+        format!("ao ticket {}", ticket.code)
     } else {
         "a um ticket da balança".to_string()
     };
@@ -276,12 +277,19 @@ pub(super) fn has_ticket(actor: &Actor, code: &str, removed: bool, purpose: &str
             "tire o ticket do estoque (na página dele, “Desfazer lançamento”) e ",
         )
     };
-    rule(
+    let refusal = Detailed::new(
+        DetailedStatus::UnprocessableEntity,
         "invoice_has_ticket",
-        &format!(
-            "Esta nota está ligada {ticket}, que {state}. Para {purpose}, {undo}desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
+        format!(
+            "Esta nota está ligada {named}, que {state}. Para {purpose}, {undo}desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
         ),
-    )
+    );
+    if reads {
+        refusal.with_ticket(ticket.id)
+    } else {
+        refusal
+    }
+    .into()
 }
 
 #[cfg(test)]
@@ -303,7 +311,6 @@ mod tests {
     use crate::application::ports::ticket_directory::WeighedTicket;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::repositories::fakes::product_tax_repository::FakeProductTaxRepository;
-    use crate::application::repositories::traits::invoice_repository::NoteTicket;
     use crate::application::usecases::fixtures::{
         COMPANY_CNPJ, date, document, member, product_tax, purchase, received_data,
     };
@@ -443,6 +450,9 @@ mod tests {
         result: Result<InputPurchaseDraft, UseCaseError>,
     ) -> (&'static str, String, Option<Uuid>) {
         match result {
+            Err(UseCaseError::Detailed(refusal)) if refusal.code == "invoice_has_ticket" => {
+                (refusal.code, refusal.message, refusal.ticket_id)
+            }
             Err(UseCaseError::Detailed(detailed)) => {
                 let named = detailed.purchase_id.or(detailed.input_purchase_id);
                 (detailed.code, String::new(), named)
@@ -774,9 +784,10 @@ mod tests {
             let granted: Vec<&str> = BOTH.into_iter().chain(granted).collect();
             let actor = member(world.note.company_id(), &granted);
 
-            let (code, message, _) = refusal(world.open_as(&actor).await);
+            let (code, message, id) = refusal(world.open_as(&actor).await);
 
             assert_eq!(code, "invoice_has_ticket");
+            assert_eq!(id, named.then_some(ticket));
             assert_eq!(message.contains("48250"), named, "{message}");
             assert_eq!(message.contains("foi excluído"), removed, "{message}");
             assert_eq!(message.contains("“Desfazer lançamento”"), !removed);
@@ -886,13 +897,9 @@ mod tests {
             world.with_finance(finance)
         };
         for (world, draft) in [(tied(), tied()), (bought(), bought())] {
-            let Err(UseCaseError::Domain(DomainError::Rule { code, message })) =
-                told_to_finance(world, &BOTH).await
-            else {
-                panic!("not refused");
-            };
+            let told = told_to_finance(world, &BOTH).await.unwrap_err();
 
-            assert_eq!((code, message, None), refusal(draft.open().await));
+            assert_eq!(refusal(Err(told)), refusal(draft.open().await));
         }
         for free in [
             World::new(note(None), &note_xml(NOTE, &supplies())),

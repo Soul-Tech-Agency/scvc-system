@@ -51,6 +51,21 @@ pub async fn untie(conn: &mut PgConnection, invoice_id: Uuid) -> Result<(), Repo
     Ok(())
 }
 
+/// The advisory lock of a scale ticket, taken after the note's (`lock_title_link`) and held until the
+/// commit: who ties the ticket to a note, who links its note to a purchase and, in `weighing`, who
+/// sends it to the stock read what the others saved (#184, AC-12).
+pub fn invoice_ticket_key(ticket_id: Uuid) -> String {
+    format!("invoice-ticket:{ticket_id}")
+}
+
+pub async fn hold_ticket(conn: &mut PgConnection, ticket_id: Uuid) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(invoice_ticket_key(ticket_id))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// The number of the other note that has the ticket, read under the ticket's key: of two notes tied
 /// to it at once, the second finds the first.
 async fn other_note(
@@ -58,10 +73,7 @@ async fn other_note(
     invoice: &Invoice,
     ticket_id: Uuid,
 ) -> Result<Option<String>, RepositoryError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('invoice-ticket:' || $1::text, 0))")
-        .bind(ticket_id)
-        .execute(&mut *conn)
-        .await?;
+    hold_ticket(conn, ticket_id).await?;
     Ok(sqlx::query_scalar(
         "SELECT i.number FROM fiscal.invoice_tickets t
          JOIN fiscal.invoices i ON i.id = t.invoice_id
@@ -135,10 +147,11 @@ pub async fn save(
         None,
     )
     .await?;
-    if let (Some(_), Some(guard)) = (ticket, guard) {
+    if let (Some(ticket), Some(guard)) = (ticket, guard) {
         lock_title_link(&mut tx, invoice.id()).await?;
+        hold_ticket(&mut tx, ticket.id).await?;
         let linked = linked_supplies(&mut tx, invoice.id()).await?;
-        guard.check_tie(invoice.id(), linked).await?;
+        guard.check_tie(invoice.id(), ticket.id, linked).await?;
     }
     if held(&mut tx, invoice).await? != previous {
         return Err(conflict(TABLE).into());

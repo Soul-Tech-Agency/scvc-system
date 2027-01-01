@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -32,10 +33,12 @@ pub struct GetInvoiceUseCase {
     partners: Arc<dyn PartnerDirectory>,
     members: Arc<dyn MemberDirectory>,
     tickets: Arc<dyn TicketDirectory>,
+    storage: Arc<dyn FileStorage>,
     retention_purge: bool,
 }
 
 impl GetInvoiceUseCase {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         invoice_repository: Arc<dyn InvoiceRepository>,
         tax_rule_repository: Arc<dyn TaxRuleRepository>,
@@ -43,6 +46,7 @@ impl GetInvoiceUseCase {
         partners: Arc<dyn PartnerDirectory>,
         members: Arc<dyn MemberDirectory>,
         tickets: Arc<dyn TicketDirectory>,
+        storage: Arc<dyn FileStorage>,
         retention_purge: bool,
     ) -> Self {
         Self {
@@ -52,6 +56,7 @@ impl GetInvoiceUseCase {
             partners,
             members,
             tickets,
+            storage,
             retention_purge,
         }
     }
@@ -77,6 +82,7 @@ impl GetInvoiceUseCase {
                 partners: self.partners.as_ref(),
                 members: self.members.as_ref(),
                 tickets: self.tickets.as_ref(),
+                storage: self.storage.as_ref(),
                 retention_purge: self.retention_purge,
             },
             actor,
@@ -118,6 +124,8 @@ impl GetInvoiceUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::storage::InMemoryFileStorage;
+
     use super::*;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
@@ -137,6 +145,7 @@ mod tests {
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeMemberDirectory::default()),
             Arc::new(FakeTicketDirectory::default()),
+            Arc::new(InMemoryFileStorage::default()),
             false,
         )
     }
@@ -170,6 +179,7 @@ mod tests {
             world.deps.partners.clone(),
             Arc::new(FakeMemberDirectory::default()),
             world.deps.tickets.clone(),
+            Arc::new(InMemoryFileStorage::default()),
             false,
         )
         .handle(
@@ -202,7 +212,6 @@ mod tests {
             DownloadFormat, DownloadInvoiceRequest, DownloadInvoiceUseCase,
         };
         use crate::application::usecases::invoice::issue::tests::buyer;
-        use shared_kernel::storage::InMemoryFileStorage;
 
         let ids = ids();
         let world = world(ids, |_| Options::default());
@@ -231,6 +240,7 @@ mod tests {
             world.deps.partners.clone(),
             Arc::new(FakeMemberDirectory::default()),
             world.deps.tickets.clone(),
+            Arc::new(InMemoryFileStorage::default()),
             false,
         );
         let download = DownloadInvoiceUseCase::new(
@@ -402,6 +412,7 @@ mod tests {
                 Arc::new(self.partners),
                 Arc::new(self.members),
                 Arc::new(self.tickets),
+                Arc::new(InMemoryFileStorage::default()),
                 self.retention_purge,
             )
         }
@@ -870,6 +881,44 @@ mod tests {
 
         assert!(matches!(hidden, Err(UseCaseError::NotFound("invoice"))));
         assert!(shown.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_note_says_whether_its_xml_is_of_an_entry_and_nothing_without_one() {
+        use crate::application::usecases::fixtures::COMPANY_CNPJ;
+        use crate::application::usecases::import::tests::{SUPPLIER_CNPJ, nfe_key, xml};
+
+        let company_id = Uuid::now_v7();
+        let key = nfe_key(SUPPLIER_CNPJ, 5120);
+        let exit = xml(&key, SUPPLIER_CNPJ, COMPANY_CNPJ, "31500.00", 1, "");
+        let entry = String::from_utf8(exit.clone())
+            .unwrap()
+            .replace("<tpNF>1</tpNF>", "<tpNF>0</tpNF>")
+            .into_bytes();
+        for (kept, expected) in [
+            (Some(entry), Some(true)),
+            (Some(exit), Some(false)),
+            (Some(b"<NFe/>".to_vec()), None),
+            (None, None),
+        ] {
+            let note = received(company_id, None);
+            let mut invoices = FakeInvoiceRepository::with(vec![note.clone()]);
+            if let Some(bytes) = &kept {
+                invoices = invoices.with_file(note.id(), FileKind::ReceivedXml, bytes);
+            }
+
+            let detail = Setup::new(invoices)
+                .usecase()
+                .handle(
+                    &member(company_id, &["invoice:read"]),
+                    GetInvoiceRequest { id: note.id() },
+                )
+                .await
+                .unwrap()
+                .detail;
+
+            assert_eq!(detail.is_entry, expected);
+        }
     }
 
     #[tokio::test]

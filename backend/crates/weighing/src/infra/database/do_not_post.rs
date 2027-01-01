@@ -163,7 +163,8 @@ pub(super) async fn hold_possible_duplicate(
 }
 
 /// Keeps an entry just written as `Requested` out of the stock when the purchase of supplies of
-/// its note puts the goods there.
+/// its note puts the goods there. The ticket's lock comes after the ticket's own rows: whoever else
+/// takes it waits for nothing of `weighing`.
 pub(super) async fn hold_note_with_supplies(
     conn: &mut PgConnection,
     ticket: &Ticket,
@@ -172,6 +173,10 @@ pub(super) async fn hold_note_with_supplies(
     let Some(supplies) = supplies.filter(|_| ticket.direction() == Direction::Inbound) else {
         return Ok(None);
     };
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(supplies.lock_key(ticket.id()))
+        .execute(&mut *conn)
+        .await?;
     let Some(note) = supplies.note_of(ticket.company_id(), ticket.id()).await? else {
         return Ok(None);
     };

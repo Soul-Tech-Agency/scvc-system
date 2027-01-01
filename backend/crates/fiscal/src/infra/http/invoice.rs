@@ -669,6 +669,8 @@ pub struct InvoiceDetailData {
     purchase: Option<InvoicePurchaseData>,
     /// Of supplies, as `purchase`.
     input_purchase: Option<InvoicePurchaseData>,
+    /// Whether its XML is of its issuer's own entry (`tpNF` 0), which opens no purchase; `null` when no XML of it can be read
+    is_entry: Option<bool>,
     #[schema(required = true)]
     link_suggestion: Option<LinkSuggestionData>,
     #[schema(required = true)]
@@ -713,6 +715,7 @@ impl InvoiceDetailData {
             }),
             purchase: detail.purchase.map(InvoicePurchaseData::from),
             input_purchase: detail.input_purchase.map(InvoicePurchaseData::from),
+            is_entry: detail.is_entry,
             link_suggestion: detail.link_suggestion.map(|operation| LinkSuggestionData {
                 kind: operation.kind.as_str().to_string(),
                 id: operation.id,
@@ -1170,7 +1173,7 @@ pub async fn get(
         (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or the linked operation does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another kept note has this access key, or the note or its link was changed by somebody else (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), a link to a purchase of supplies of a note whose scale ticket puts the load in the stock (`invoice_has_ticket`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), a link to a purchase of supplies of a note whose scale ticket puts the load in the stock (`invoice_has_ticket`, with `ticket_id` for who may read it), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
