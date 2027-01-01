@@ -95,6 +95,8 @@ mod manual_tickets;
 mod mark_tests;
 #[cfg(test)]
 mod migration_tests;
+#[cfg(test)]
+mod note_supplies_tests;
 pub mod open_ticket_repository;
 pub mod participant_alias_repository;
 #[cfg(test)]
@@ -159,6 +161,8 @@ pub(crate) mod testing {
     use uuid::Uuid;
 
     use crate::application::ports::fakes::closed_months::FakeClosedMonths;
+    use crate::application::ports::fakes::note_supplies::FakeNoteSupplies;
+    use crate::application::ports::note_supplies::TicketNote;
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
         Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
@@ -191,6 +195,10 @@ pub(crate) mod testing {
     }
 
     pub fn open_months() -> Arc<FakeClosedMonths> {
+        Arc::default()
+    }
+
+    pub fn no_supplies() -> Arc<FakeNoteSupplies> {
         Arc::default()
     }
 
@@ -239,6 +247,7 @@ pub(crate) mod testing {
         pub pool: PgPool,
         pub world: World,
         pub closed_months: Arc<FakeClosedMonths>,
+        pub supplies: Arc<FakeNoteSupplies>,
     }
 
     impl PgWorld {
@@ -253,6 +262,7 @@ pub(crate) mod testing {
                 pool,
                 world,
                 closed_months: Arc::default(),
+                supplies: Arc::default(),
             }
         }
 
@@ -272,7 +282,10 @@ pub(crate) mod testing {
         }
 
         pub fn tickets(&self) -> Arc<PgTicketRepository> {
-            Arc::new(PgTicketRepository::new(self.pool.clone()))
+            Arc::new(
+                PgTicketRepository::new(self.pool.clone())
+                    .with_note_supplies(self.supplies.clone()),
+            )
         }
 
         pub fn company_id(&self) -> Uuid {
@@ -448,6 +461,14 @@ pub(crate) mod testing {
             id: Uuid,
         ) -> Result<Option<(Uuid, String)>, RepositoryError> {
             self.inner.covered_ticket(company_id, id).await
+        }
+
+        async fn note_with_supplies(
+            &self,
+            company_id: Uuid,
+            id: Uuid,
+        ) -> Result<Option<TicketNote>, RepositoryError> {
+            self.inner.note_with_supplies(company_id, id).await
         }
 
         async fn begin_alert_dispatch(

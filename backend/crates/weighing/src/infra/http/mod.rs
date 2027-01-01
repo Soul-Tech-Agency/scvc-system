@@ -22,6 +22,7 @@ use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::note_supplies::NoteSupplies;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::scale_program_source::ScaleProgramSource;
@@ -156,6 +157,7 @@ pub fn router(
     closed_harvests: Arc<dyn ClosedHarvests>,
     manual_exits: Arc<dyn ManualExits>,
     closed_months: Arc<dyn ClosedMonths>,
+    note_supplies: Arc<dyn NoteSupplies>,
     linked_undo: LinkedUndo,
 ) -> Router {
     let sources = ticket_sources(
@@ -168,8 +170,11 @@ pub fn router(
         closed_months,
     );
     let scales: Arc<dyn ScaleRepository> = Arc::new(PgScaleRepository::new(pool.clone()));
-    let tickets: Arc<dyn TicketRepository> =
-        Arc::new(PgTicketRepository::new(pool.clone()).with_manual_exits(manual_exits));
+    let tickets: Arc<dyn TicketRepository> = Arc::new(
+        PgTicketRepository::new(pool.clone())
+            .with_manual_exits(manual_exits)
+            .with_note_supplies(note_supplies),
+    );
     let open_tickets: Arc<dyn OpenTicketRepository> =
         Arc::new(PgOpenTicketRepository::new(pool.clone()));
     let participant_aliases: Arc<dyn ParticipantAliasRepository> =
@@ -363,6 +368,7 @@ pub fn router(
 
 /// The manual tickets' routes (ADR 0049): creating, checking the duplicates, approving and
 /// refusing, on their own router because they need the `ClosedHarvests` port.
+#[allow(clippy::too_many_arguments)]
 pub fn manual_ticket_router(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
@@ -371,6 +377,7 @@ pub fn manual_ticket_router(
     memberships: Arc<dyn MembershipDirectory>,
     closed_harvests: Arc<dyn ClosedHarvests>,
     closed_months: Arc<dyn ClosedMonths>,
+    note_supplies: Arc<dyn NoteSupplies>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -381,7 +388,8 @@ pub fn manual_ticket_router(
         closed_harvests,
         closed_months,
     );
-    let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
+    let tickets: Arc<dyn TicketRepository> =
+        Arc::new(PgTicketRepository::new(pool).with_note_supplies(note_supplies));
     let usecases = manual_ticket::ManualTicketUseCases {
         register: RegisterManualTicketUseCase::new(tickets.clone(), sources.clone()),
         check_duplicates: CheckManualDuplicatesUseCase::new(tickets.clone()),
@@ -666,6 +674,7 @@ mod tests {
                 ),
                 Arc::new(FakeManualExits::default()),
                 world.closed_months.clone(),
+                crate::infra::database::testing::no_supplies(),
                 linked_undo,
             )
             .merge(manual_ticket_router(
@@ -679,6 +688,7 @@ mod tests {
                     ),
                 ),
                 world.closed_months.clone(),
+                crate::infra::database::testing::no_supplies(),
             )),
             user_id: Uuid::now_v7(),
             world,
@@ -708,6 +718,7 @@ mod tests {
                 ),
                 Arc::new(FakeManualExits::default()),
                 world.closed_months.clone(),
+                crate::infra::database::testing::no_supplies(),
                 nothing_linked(),
             ),
             user_id: Uuid::now_v7(),
@@ -922,6 +933,7 @@ mod tests {
             ),
             Arc::new(FakeManualExits::default()),
             world.closed_months.clone(),
+            crate::infra::database::testing::no_supplies(),
             nothing_linked(),
         );
         let mut request = Request::builder()
@@ -1140,6 +1152,7 @@ mod tests {
         crate::infra::jobs::request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -1941,6 +1954,7 @@ mod tests {
                 ),
                 exits.clone(),
                 api.world.closed_months.clone(),
+                crate::infra::database::testing::no_supplies(),
                 nothing_linked(),
             ),
             ..api
@@ -2027,6 +2041,7 @@ mod tests {
         crate::infra::jobs::request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -2035,6 +2050,7 @@ mod tests {
         let subscribers = crate::infra::events::subscribers(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
         );
         let deliver = |event: EventEnvelope| {
             let subscriber = subscribers
@@ -2129,6 +2145,7 @@ mod tests {
         crate::infra::jobs::request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -2140,6 +2157,7 @@ mod tests {
         let subscriber = crate::infra::events::subscribers(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
         )
         .into_iter()
         .find(|subscriber| subscriber.event_type() == "TicketStockPosted")
@@ -2229,9 +2247,14 @@ mod tests {
         let (_, sent) = api.send(&scale["id"], ticket).await;
         api.link(&sent).await;
         let months = crate::infra::database::testing::open_months;
-        crate::infra::jobs::request_ticket_stock(pool.clone(), months(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            pool.clone(),
+            months(),
+            crate::infra::database::testing::no_supplies(),
+            None,
+        )
+        .await
+        .unwrap();
         let id: Uuid = sent["data"]["id"].as_str().unwrap().parse().unwrap();
         let mut answer = EventEnvelope::new(
             &Caller::system(None),
@@ -2248,13 +2271,17 @@ mod tests {
         if harvest_id.is_none() {
             answer.payload.as_object_mut().unwrap().remove("harvest_id");
         }
-        crate::infra::events::subscribers(pool.clone(), months())
-            .into_iter()
-            .find(|subscriber| subscriber.event_type() == answer.event_type)
-            .unwrap()
-            .handle(&answer)
-            .await
-            .unwrap();
+        crate::infra::events::subscribers(
+            pool.clone(),
+            months(),
+            crate::infra::database::testing::no_supplies(),
+        )
+        .into_iter()
+        .find(|subscriber| subscriber.event_type() == answer.event_type)
+        .unwrap()
+        .handle(&answer)
+        .await
+        .unwrap();
         let (_, read) = api
             .owner(Method::GET, &format!("/tickets/{id}"), None)
             .await;
@@ -3978,6 +4005,7 @@ mod tests {
         crate::infra::jobs::request_ticket_stock(
             pool.clone(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
         )
         .await
@@ -5114,6 +5142,7 @@ mod tests {
             pool.clone(),
             Arc::new(FakeTicketLinkDirectory::default()),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
             None,
             Arc::default(),
         )

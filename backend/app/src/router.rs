@@ -25,10 +25,10 @@ use crate::adapters::{
     FinanceCostDirectory, FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory,
     FinanceHarvestClosingDirectory, FinancePayDirectory, FinancePayrollDirectory,
     FinancePlantingExpenses, FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard,
-    FiscalNoteDirectory, FiscalNoteReader, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
-    InventoryManualExits, InventoryProductCatalog, InventoryStockDirectory,
-    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
-    PartyCompanyLinkDirectory, PartyEmployeeHistory, PartyMemberDirectory,
+    FiscalNoteDirectory, FiscalNoteReader, FiscalNoteSupplies, InventoryFinanceClosedHarvests,
+    InventoryHarvestCatalog, InventoryManualExits, InventoryProductCatalog,
+    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
+    PartyCompanyDirectory, PartyCompanyLinkDirectory, PartyEmployeeHistory, PartyMemberDirectory,
     PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory,
     PartyUserDirectory, PayrollCostCenterDirectory, ProcurementPurchaseRequestDirectory,
     StaffEmployeeDirectory, StaffPayrollEmployeeDirectory, StaffSalaryLaunchDirectory,
@@ -349,6 +349,7 @@ fn api_routes(
     let closed_months_of_writes = Arc::new(FinanceClosedMonths::apart(&pool));
     let apart = connections_apart(&pool);
     let note_reader = Arc::new(FiscalNoteReader::new(&pool, gateways.file_storage.clone()));
+    let note_supplies = Arc::new(FiscalNoteSupplies::new(&pool));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
     let linked_undo =
@@ -483,6 +484,7 @@ fn api_routes(
                 closed_harvests.clone(),
                 Arc::new(InventoryManualExits::new(pool.clone())),
                 closed_months.clone(),
+                note_supplies.clone(),
                 linked_undo.clone(),
             ),
             weighing::COMPANY_KINDS,
@@ -496,6 +498,7 @@ fn api_routes(
                 memberships.clone(),
                 closed_harvests,
                 closed_months,
+                note_supplies,
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -958,6 +961,10 @@ mod tests {
 
     fn closed_months(pool: &sqlx::PgPool) -> Arc<dyn weighing::ClosedMonths> {
         Arc::new(FinanceClosedMonths::new(pool.clone()))
+    }
+
+    fn note_supplies(pool: &sqlx::PgPool) -> Arc<dyn weighing::NoteSupplies> {
+        Arc::new(FiscalNoteSupplies::new(pool))
     }
 
     fn config(environment: Environment) -> Config {
@@ -4589,9 +4596,14 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
-                .await
-                .unwrap(),
+            weighing::request_ticket_stock(
+                api.pool.clone(),
+                closed_months(&api.pool),
+                note_supplies(&api.pool),
+                None
+            )
+            .await
+            .unwrap(),
             1
         );
         api.dispatcher.deliver_pending().await;
@@ -4675,9 +4687,14 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
-                .await
-                .unwrap(),
+            weighing::request_ticket_stock(
+                api.pool.clone(),
+                closed_months(&api.pool),
+                note_supplies(&api.pool),
+                None
+            )
+            .await
+            .unwrap(),
             1
         );
         api.dispatcher.deliver_pending().await;
@@ -4911,6 +4928,7 @@ mod tests {
             weighing::request_ticket_stock(
                 self.api.pool.clone(),
                 closed_months(&self.api.pool),
+                note_supplies(&self.api.pool),
                 None,
             )
             .await
@@ -5177,20 +5195,34 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
-                .await
-                .unwrap(),
+            weighing::request_ticket_stock(
+                api.pool.clone(),
+                closed_months(&api.pool),
+                note_supplies(&api.pool),
+                None
+            )
+            .await
+            .unwrap(),
             0
         );
 
-        let reposted =
-            weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
-                .await
-                .unwrap();
+        let reposted = weighing::repost_due_tickets(
+            api.pool.clone(),
+            closed_months(&api.pool),
+            note_supplies(&api.pool),
+            None,
+        )
+        .await
+        .unwrap();
         api.dispatcher.deliver_pending().await;
-        let again = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
-            .await
-            .unwrap();
+        let again = weighing::repost_due_tickets(
+            api.pool.clone(),
+            closed_months(&api.pool),
+            note_supplies(&api.pool),
+            None,
+        )
+        .await
+        .unwrap();
         api.dispatcher.deliver_pending().await;
 
         assert_eq!((reposted, again), (1, 0));

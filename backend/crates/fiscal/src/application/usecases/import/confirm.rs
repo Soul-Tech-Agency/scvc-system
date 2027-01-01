@@ -375,6 +375,7 @@ async fn commit(
         finance: deps.finance.clone(),
         actor,
         idle_ticket: None,
+        removed_ticket: None,
     };
     for _ in 0..2 {
         let outcome = deps

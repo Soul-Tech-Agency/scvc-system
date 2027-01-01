@@ -16,6 +16,7 @@ use super::purchase_draft::{
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::partner_directory::PartnerRef;
 use crate::application::ports::product_catalog::ProductInfo;
+use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::import::confirm::duplicatas_of;
 use crate::application::usecases::rule;
@@ -77,7 +78,7 @@ impl InputPurchaseDraftUseCase {
         let invoice = note_of_another_issuer(&self.deps, actor, request.id).await?;
         let finance = self.deps.finance.as_ref();
         refuse_used(finance, actor, &invoice).await?;
-        refuse_tied_note(invoices, actor, invoice.id()).await?;
+        refuse_tied_note(invoices, self.deps.tickets.as_ref(), actor, invoice.id()).await?;
         invoices.check_month(company_id, invoice.id()).await?;
 
         let (xml, installments, invoice_note) =
@@ -189,6 +190,7 @@ pub async fn refuse_supplies(
     invoices: &dyn InvoiceRepository,
     storage: &dyn FileStorage,
     finance: &dyn FinanceDirectory,
+    tickets: &dyn TicketDirectory,
     actor: &Actor,
     invoice_id: Uuid,
 ) -> Result<(), UseCaseError> {
@@ -198,7 +200,7 @@ pub async fn refuse_supplies(
         .await?
         .ok_or(UseCaseError::NotFound("invoice"))?;
     ensure_visible(finance, actor, &invoice).await?;
-    refuse_tied_note(invoices, actor, invoice_id).await?;
+    refuse_tied_note(invoices, tickets, actor, invoice_id).await?;
     let Some((note, xml)) = kept_note(invoices, storage, company_id, invoice_id).await? else {
         return Ok(());
     };
@@ -214,13 +216,21 @@ pub async fn refuse_supplies(
 /// The ticket already puts the load in the stock (AC-12).
 pub async fn refuse_tied_note(
     invoices: &dyn InvoiceRepository,
+    tickets: &dyn TicketDirectory,
     actor: &Actor,
     invoice_id: Uuid,
 ) -> Result<(), UseCaseError> {
-    match invoices.ticket(actor.company_id(), invoice_id).await? {
-        Some(ticket) => Err(has_ticket(actor, &ticket.code, "registrar a compra")),
-        None => Ok(()),
-    }
+    let company_id = actor.company_id();
+    let Some(ticket) = invoices.ticket(company_id, invoice_id).await? else {
+        return Ok(());
+    };
+    let removed = tickets.weighed(company_id, ticket.id).await?.is_none();
+    Err(has_ticket(
+        actor,
+        &ticket.code,
+        removed,
+        "registrar a compra",
+    ))
 }
 
 /// The value of a trip note is in the purchase of its sale's note (AC-14).
@@ -251,17 +261,25 @@ async fn refuse_bought(
     ))
 }
 
-/// Its number is for who reads tickets.
-pub(super) fn has_ticket(actor: &Actor, code: &str, purpose: &str) -> UseCaseError {
+/// Its number is for who reads tickets. One removed has no posting left to undo.
+pub(super) fn has_ticket(actor: &Actor, code: &str, removed: bool, purpose: &str) -> UseCaseError {
     let ticket = if actor.has("ticket:read") {
         format!("ao ticket {code}")
     } else {
         "a um ticket da balança".to_string()
     };
+    let (state, undo) = if removed {
+        ("foi excluído", "")
+    } else {
+        (
+            "já dá entrada da carga no estoque",
+            "tire o ticket do estoque (na página dele, “Desfazer lançamento”) e ",
+        )
+    };
     rule(
         "invoice_has_ticket",
         &format!(
-            "Esta nota está ligada {ticket}, que já dá entrada da carga no estoque. Para {purpose}, tire o ticket do estoque (na página dele, “Desfazer lançamento”) e desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
+            "Esta nota está ligada {ticket}, que {state}. Para {purpose}, {undo}desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
         ),
     )
 }
@@ -282,6 +300,7 @@ mod tests {
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
     use crate::application::ports::finance_directory::{TitleKind, TitleRef};
+    use crate::application::ports::ticket_directory::WeighedTicket;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::repositories::fakes::product_tax_repository::FakeProductTaxRepository;
     use crate::application::repositories::traits::invoice_repository::NoteTicket;
@@ -724,13 +743,30 @@ mod tests {
 
     #[tokio::test]
     async fn a_note_tied_to_a_ticket_is_refused_and_the_number_is_for_who_reads_tickets() {
-        for (granted, named) in [(None, false), (Some("ticket:read"), true)] {
+        for (granted, named, removed) in [
+            (None, false, false),
+            (Some("ticket:read"), true, false),
+            (Some("ticket:read"), true, true),
+        ] {
             let mut world = World::new(note(None), b"");
+            let ticket = Uuid::now_v7();
+            if !removed {
+                world.deps.tickets = Arc::new(FakeTicketDirectory::default().with_weighed(
+                    world.note.company_id(),
+                    WeighedTicket {
+                        id: ticket,
+                        code: "48250".to_string(),
+                        inbound: true,
+                        weighed_at: "2026-10-29T01:30:00Z".parse().unwrap(),
+                        final_weight_grams: Some(29_700_000),
+                    },
+                ));
+            }
             world.deps.invoices = Arc::new(
                 FakeInvoiceRepository::with(vec![world.note.clone()]).with_ticket(
                     world.note.id(),
                     NoteTicket {
-                        id: Uuid::now_v7(),
+                        id: ticket,
                         code: "48250".to_string(),
                     },
                 ),
@@ -742,10 +778,9 @@ mod tests {
 
             assert_eq!(code, "invoice_has_ticket");
             assert_eq!(message.contains("48250"), named, "{message}");
-            assert!(
-                message.contains("“Desfazer lançamento”")
-                    && message.contains("“Desligar do ticket”")
-            );
+            assert_eq!(message.contains("foi excluído"), removed, "{message}");
+            assert_eq!(message.contains("“Desfazer lançamento”"), !removed);
+            assert!(message.contains("“Desligar do ticket”"));
         }
     }
 
@@ -818,6 +853,7 @@ mod tests {
             deps.invoices.as_ref(),
             deps.storage.as_ref(),
             deps.finance.as_ref(),
+            deps.tickets.as_ref(),
             &member(world.note.company_id(), granted),
             world.note.id(),
         )

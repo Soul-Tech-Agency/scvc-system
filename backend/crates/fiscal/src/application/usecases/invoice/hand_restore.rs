@@ -251,6 +251,7 @@ pub async fn restore_removed(
         finance: sources.finance.clone(),
         actor,
         idle_ticket: None,
+        removed_ticket: None,
     };
     match sources
         .invoices

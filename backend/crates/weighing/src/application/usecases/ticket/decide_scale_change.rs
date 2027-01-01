@@ -7,8 +7,9 @@ use uuid::Uuid;
 
 use super::linked_undo::LinkedUndo;
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, apply_scale_change, ensure_old_one_reviewed,
-    month_closed, reversal_requested, scale_change_action, stock_json, undone_json,
+    TicketAliasMap, TicketLabels, TicketSources, apply_scale_change, ensure_note_without_supplies,
+    ensure_old_one_reviewed, month_closed, reversal_requested, scale_change_action, stock_json,
+    undone_json,
 };
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
@@ -118,7 +119,12 @@ impl DecideScaleChangeUseCase {
             _ => "weighing.ticket.scale_change_applied",
         };
         if after.status() == ScaleChangeStatus::Applied {
-            records.push(apply_scale_change(actor, &mut ticket, &after, &aliases)?);
+            let applied = apply_scale_change(actor, &mut ticket, &after, &aliases)?;
+            if !applied.events.is_empty() {
+                let tickets = self.ticket_repository.as_ref();
+                ensure_note_without_supplies(tickets, actor, &ticket).await?;
+            }
+            records.push(applied);
         } else {
             records.insert(
                 0,

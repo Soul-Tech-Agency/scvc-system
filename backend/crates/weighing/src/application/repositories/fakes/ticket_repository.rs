@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::paginate;
 use super::store::{FakeAlert, FakeStore};
+use crate::application::ports::note_supplies::TicketNote;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, ApprovalFilter,
@@ -1053,6 +1054,14 @@ impl TicketRepository for FakeStore {
         id: Uuid,
     ) -> Result<Option<(Uuid, String)>, RepositoryError> {
         Ok(self.covered.lock().unwrap().get(&id).cloned())
+    }
+
+    async fn note_with_supplies(
+        &self,
+        _company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TicketNote>, RepositoryError> {
+        Ok(self.supplies.lock().unwrap().get(&id).cloned())
     }
 
     async fn covering_exits(
