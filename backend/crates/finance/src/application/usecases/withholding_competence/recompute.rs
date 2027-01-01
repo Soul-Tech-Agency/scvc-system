@@ -151,10 +151,10 @@ pub fn guide_notice(guide: &GuideFigures) -> Option<String> {
             "Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador."
         }
         HeldBy::Payment => {
-            "Esta guia já tem pagamento, então o imposto fica nela. Para tirar, o dono precisa informar o motivo."
+            "Esta guia já tem pagamento. Sem o motivo do dono, o imposto fica nela. Simule com o motivo para ver se sai."
         }
         HeldBy::NewerGuide => {
-            "Esta guia já tem pagamento e o mês já tem outra guia mais nova. O imposto fica nesta. Confira com o contador."
+            "Esta guia já tem pagamento e o mês já tem outra guia. O imposto fica nesta. Confira com o contador."
         }
         HeldBy::Installments => {
             "As parcelas desta guia, ou de outra guia da mesma compra, não deixam tirar o valor. Acerte as parcelas e simule de novo."
@@ -618,7 +618,7 @@ mod tests {
                 20_000,
                 28_900,
                 Some(
-                    "Esta guia já tem pagamento, então o imposto fica nela. Para tirar, o dono precisa informar o motivo.",
+                    "Esta guia já tem pagamento. Sem o motivo do dono, o imposto fica nela. Simule com o motivo para ver se sai.",
                 ),
             ),
             (
@@ -637,7 +637,7 @@ mod tests {
             assert_eq!(guide_notice(&guide(paid, held)).as_deref(), expected);
         }
         for (by, paid, text) in [
-            (HeldBy::NewerGuide, 20_000, "outra guia mais nova"),
+            (HeldBy::NewerGuide, 20_000, "o mês já tem outra guia"),
             (HeldBy::Installments, 0, "As parcelas desta guia"),
             (HeldBy::OtherGuide, 0, "imposto em outra guia"),
         ] {
