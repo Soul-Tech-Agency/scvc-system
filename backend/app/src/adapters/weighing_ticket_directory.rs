@@ -240,6 +240,14 @@ impl fiscal::TicketDirectory for WeighingTicketDirectory {
                 }),
         )
     }
+
+    async fn puts_in_stock(&self, company_id: Uuid, id: Uuid) -> Result<bool, UseCaseError> {
+        let found = weighing::find_service_tickets(&self.pool, company_id, &[id]).await?;
+        Ok(found.first().is_none_or(|ticket| {
+            ticket.direction != "outbound"
+                && !matches!(ticket.stock_status.as_str(), "skipped" | "reverted")
+        }))
+    }
 }
 
 #[async_trait]
@@ -953,6 +961,49 @@ mod tests {
         );
         assert_eq!(theirs, None);
         assert_eq!(removed, None);
+    }
+
+    #[sqlx::test]
+    async fn only_a_ticket_known_to_stay_out_of_the_stock_puts_nothing_in_it_for_fiscal(
+        pool: PgPool,
+    ) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let directory = WeighingTicketDirectory::new(pool.clone());
+        let asked =
+            |company_id, id| fiscal::TicketDirectory::puts_in_stock(&directory, company_id, id);
+
+        for (status, expected) in [
+            ("posted", true),
+            ("requested", true),
+            ("awaiting_links", true),
+            ("skipped", false),
+            ("reverted", false),
+        ] {
+            let id = posted_service_ticket(&pool, company_id, status)
+                .await
+                .ticket_id;
+            assert_eq!(asked(company_id, id).await.unwrap(), expected, "{status}");
+            assert!(asked(Uuid::now_v7(), id).await.unwrap(), "{status}");
+
+            for (change, expected) in [
+                ("direction = 'outbound'", false),
+                ("deleted_at = now()", true),
+            ] {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE weighing.tickets SET {change} WHERE id = $1"
+                )))
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+                assert_eq!(asked(company_id, id).await.unwrap(), expected, "{change}");
+            }
+        }
+
+        assert!(asked(company_id, Uuid::now_v7()).await.unwrap());
+        pool.close().await;
+        assert!(asked(company_id, Uuid::now_v7()).await.is_err());
     }
 
     #[sqlx::test]

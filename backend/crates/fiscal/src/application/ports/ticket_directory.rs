@@ -45,13 +45,9 @@ pub trait TicketDirectory: Send + Sync {
         id: Uuid,
     ) -> Result<Option<WeighedTicket>, UseCaseError>;
 
-    /// Whether the ticket puts its load in the stock, now or later: not one removed, of an exit,
-    /// undone in the stock, or that never goes there. This default can't tell the last two, and
-    /// counts them as putting it.
-    async fn puts_in_stock(&self, company_id: Uuid, id: Uuid) -> Result<bool, UseCaseError> {
-        let ticket = self.weighed(company_id, id).await?;
-        Ok(ticket.is_some_and(|ticket| ticket.inbound))
-    }
+    /// Whether the ticket puts its load in the stock, now or later: not one of an exit, undone in
+    /// the stock, or that never goes there. One not found counts as putting it.
+    async fn puts_in_stock(&self, company_id: Uuid, id: Uuid) -> Result<bool, UseCaseError>;
 
     async fn vehicles(
         &self,
