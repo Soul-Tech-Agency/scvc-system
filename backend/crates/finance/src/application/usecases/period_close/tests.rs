@@ -672,15 +672,15 @@ async fn reopens_the_month_every_later_close_and_the_month_closes_that_needed_th
 }
 
 #[tokio::test]
-async fn refuses_a_reason_outside_10_to_200_characters_or_with_control_characters() {
+async fn refuses_a_reason_outside_10_to_5_000_characters_or_with_control_characters() {
     let bench = Bench::new();
     bench.closed_month(bench.account.id(), JULY);
 
     for (reason, text) in [
-        ("curto", "O motivo precisa ter de 10 a 200 caracteres."),
+        ("curto", "O motivo precisa ter pelo menos 10 caracteres."),
         (
-            &"a".repeat(201) as &str,
-            "O motivo precisa ter de 10 a 200 caracteres.",
+            &"a".repeat(5_001) as &str,
+            "O motivo é grande demais para guardar.",
         ),
         (
             "Nota de julho\nchegou atrasada",

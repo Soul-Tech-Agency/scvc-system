@@ -1307,7 +1307,7 @@ async fn the_reopen_route_refuses_a_repeat_a_bad_reason_and_a_bad_month(pool: Pg
         "curto",
         "",
         "          ",
-        &"x".repeat(201),
+        &"x".repeat(5_001),
         "linha um\nlinha dois",
     ] {
         let (status, body) = api.reopen_month(&owner, JUNE, reason).await;

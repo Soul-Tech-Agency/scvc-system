@@ -102,10 +102,10 @@ impl AccountPeriodCloseBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReopenAccountPeriodBody {
-    /// Trimmed, 10 to 200 characters, no line breaks or control characters
+    /// Trimmed, 10 to 5,000 characters, no line breaks or control characters
     #[schema(
         min_length = 10,
-        max_length = 200,
+        max_length = 5000,
         example = "Nota de compra de outubro chegou atrasada."
     )]
     reason: String,
@@ -241,7 +241,7 @@ pub async fn close(
         (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such live account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`period_not_closed` (already reopened, or never closed); `conflict` (the closes changed before the lock, a lock timeout or a deadlock)", body = ErrorBody),
-        (status = 422, description = "`invalid` (`reason`: 10 to 200 characters, no control characters)", body = ErrorBody),
+        (status = 422, description = "`invalid` (`reason`: 10 to 5,000 characters, no control characters)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

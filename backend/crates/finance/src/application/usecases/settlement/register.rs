@@ -801,4 +801,21 @@ mod tests {
         assert_text_is_absent(action, &["Conta manual", "Caixa"]);
         assert_text_is_absent(action, &PARTNER_NAMES);
     }
+
+    #[tokio::test]
+    async fn paying_a_bill_with_a_long_description_makes_an_entry_with_all_of_it() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let mut title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let long = "ã".repeat(10_000);
+        title.describe(&long).unwrap();
+        kit.store_title(&title);
+
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(title.id(), account.id(), 400))
+            .await
+            .unwrap();
+
+        assert_eq!(kit.store.state().transactions[0].description(), long);
+    }
 }

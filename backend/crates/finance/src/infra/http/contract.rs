@@ -72,7 +72,7 @@ pub struct ContractTolerancePercentBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ContractReopenBody {
-    /// Why it is opened again, 10 to 200 characters.
+    /// Why it is opened again, 10 to 5,000 characters.
     reason: String,
 }
 
@@ -1227,7 +1227,7 @@ pub async fn tolerance_percent(
         (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A reason out of 10 to 200 characters (`invalid`, `reason`), or the account of the difference has a payment or a write-off (`contract_shortfall_paid`); the account of the difference is due in a closed month (`period_closed`)", body = ErrorBody),
+        (status = 422, description = "A reason out of 10 to 5,000 characters (`invalid`, `reason`), or the account of the difference has a payment or a write-off (`contract_shortfall_paid`); the account of the difference is due in a closed month (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

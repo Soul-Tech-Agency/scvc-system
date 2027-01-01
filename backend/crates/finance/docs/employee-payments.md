@@ -30,7 +30,7 @@ What the company pays each employee, recorded as it is paid. Decided by the user
     - The answers of get, list, `deduct-advances` and `salary-lines` show it (`advance_carries.rs`; Routes), only with `employee_payment:read`. `register` and `cancel` never do: read the payment again.
     - An employee who leaves: nothing is deducted by itself in the rescisão and nothing is forgiven (open with the user).
   - A salary launched before this rule isn't rewritten: it shows `undeducted_advances`, and `deduct-advances` takes them off, one salary at a time.
-- **Salary lines (FOL F3, FOL-23, user 2026-12-29).** A `scheduled_salary` Salário carries up to 30 `SalaryLine`s (`salary_lines`): a name, `add` or `deduct`, an amount in cents and an optional remark, the texts of up to 200 characters. The system suggests no line, rate or tax:
+- **Salary lines (FOL F3, FOL-23, user 2026-12-29).** A `scheduled_salary` Salário carries up to 30 `SalaryLine`s (`salary_lines`): a name, `add` or `deduct`, an amount in cents and an optional remark, the name of up to 200 characters and the remark of up to 10,000. The system suggests no line, rate or tax:
   - What is paid is the gross, plus and minus the lines, minus the advances; the gross is kept in `gross_amount` while there is any line.
   - Deductions that, with the whole of the advances that don't go on to other months, leave less than one cent are refused (`salary_deductions_exceed`), with how much they pass. An advance recorded later keeps the one-cent floor above.
   - A raise keeps the lines and computes again; one that wouldn't leave a cent is refused to `staff` with the same code, and the month keeps its amount.
