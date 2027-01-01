@@ -249,6 +249,12 @@ While the settings are being read, a submit waits for them; if the question appe
 
 **A note for future delivery:** a second `Alert` (`warning`) under the notice. The note of the whole value: "A mercadoria desta nota vem depois, em outras notas." and, while "O insumo já chegou?" is off, "Registrada agora, ela entra inteira no estoque." The note of a trip that may still open a purchase: the text of `future-delivery-note.md`, AC-2.
 
+**A whole sale with a delivery already in a purchase** (`trips_in_purchases` not empty): one more `Alert` (`warning`) under it, before anything is filled. It never blocks (*proposed* texts):
+
+- "Esta é a nota da venda inteira, e parte dela já está em uma compra. Se você registrar a venda inteira, essa parte conta duas vezes."
+- one line for each delivery, "Nota 1301: compra de insumos de 02/10/2026" ("compra de…" for grain), a link in another tab when `purchase_id` comes;
+- "Não ligue esta nota a uma compra de entrega: ela é só uma parte da venda. Para nada entrar duas vezes, registre cada entrega que falta pela nota dela, ou registre a venda inteira só depois que as compras de entrega forem estornadas."
+
 **Items that can't be read, or no XML:** one empty line, and the notice says "Os itens desta nota não puderam ser lidos. Total da nota: R$ 31.500,00." (and, when there is an XML that can't be read, "Confira se é uma venda para você antes de registrar.", as in the grain purchase). The difference shows once the line has a cost.
 
 - The focus starts on "Fornecedor" when it is empty, else on "Categoria".
@@ -272,6 +278,13 @@ The server answers the register with the question and saves nothing. Dialog "Est
 
 A record the person may read is a link, in another tab; any other is "Um registro que você não pode ver". Without `invoice:update`, the last sentence is "Se for a mesma compra, não registre de novo: peça a quem edita as notas para ligar esta a esse registro." The focus starts on "Voltar", and so does `Esc`: the form is as it was, with the focus on "Fornecedor". "Registrar mesmo assim" sends the same form with the yes. It is asked again when anything of the form changed since.
 
+**When `registered` has a `sale_trip`** (AC-14), the note is of the whole sale and the purchase is of one delivery, so linking them would leave the rest without a bill and out of the stock (*proposed* texts):
+
+- The title is "Parte desta venda já está em uma compra". The API's message says that the delivery would count twice.
+- Under the deliveries comes the last sentence of the notice on opening ("Não ligue esta nota a uma compra de entrega…"), in the place of "Se for a mesma compra…".
+- With records of the same amount too (`same_amount`), they come after it, under "Este parceiro também tem um registro com o valor da nota ou desta compra, perto da data da nota:", and keep "Se for a mesma compra…".
+- A delivery's purchase the person may not read is "Compra de uma entrega, de 02/10/2026". A record with `amount` `null` shows its name without a value, never "R$ 0,00".
+
 ### States
 
 | State | What the user sees |
@@ -286,6 +299,7 @@ A record the person may read is a link, in another tab; any other is "Um registr
 | Any of these on "Registrar compra de insumos" (somebody was faster, or a ticket was tied meanwhile) | the form's `Alert`, focused, with the API's message; under it, the way this person has, as above, and, in another tab, "Voltar para a nota", "Ver a compra" and "Ver o ticket"; everything typed stays, and the notes are read again |
 | A date typed in a closed month | under "Data da compra", the API's message; the closed month of a parcela or of the note, in the form's `Alert` |
 | Lost answer, sent again | as in "Sending again" |
+| 502 on "Registrar compra de insumos": the notes of the sale couldn't all be read, and nothing was saved | as a lost answer: everything typed stays, and the same button sends it again with the same key |
 
 **Phone:** one block for each item: product, "Na nota: …", quantity, cost, "Remover" (44 px). The sticky bar has "Cancelar" and the primary button; the difference stays in its place, above "Como foi pago", and isn't repeated in the bar. The dialog comes from the bottom with stacked buttons, "Voltar" last. **Keyboard:** Tab crosses product, quantity, packages and cost, then the next line, as today; the "Na nota" line isn't a stop.
 

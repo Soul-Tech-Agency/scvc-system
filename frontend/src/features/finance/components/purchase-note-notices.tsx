@@ -11,11 +11,17 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { formatCalendarDate } from "@/lib/formatters";
 
 import type { InputPurchaseDraft } from "../api/input-purchases";
 import type { PurchaseDraft } from "../api/purchases";
 import { INVOICES_PATH, invoicePath } from "../documents/lib/paths";
-import { NOTE_HAS_TICKET, NOTE_SALE_HAS_PURCHASE, suppliesFutureText } from "../lib/input-purchase-from-note";
+import {
+  NOTE_HAS_TICKET,
+  NOTE_SALE_HAS_PURCHASE,
+  SALE_TRIPS_TEXTS,
+  suppliesFutureText,
+} from "../lib/input-purchase-from-note";
 import { isNotFound } from "../lib/page-errors";
 import { inputPurchasePath, purchaseFromNotePath, purchasePath, ticketPath } from "../lib/paths";
 import {
@@ -215,6 +221,36 @@ export function NoteNotice({
   );
 }
 
+type Trip = NonNullable<InputPurchaseDraft["trips_in_purchases"]>[number];
+
+function TripPurchase({ trip }: { trip: Trip }) {
+  const isGrain = trip.purchase_kind === "purchase";
+  const text = `Nota ${trip.note_number}: compra ${isGrain ? "" : "de insumos "}de ${formatCalendarDate(trip.purchased_on)}`;
+  if (trip.purchase_id === null) return text;
+  const path = isGrain ? purchasePath : inputPurchasePath;
+  return <OtherTabLink href={path(trip.purchase_id)}>{text}</OtherTabLink>;
+}
+
+function TripsInPurchasesAlert({ trips }: { trips: readonly Trip[] }) {
+  if (trips.length === 0) return null;
+  return (
+    <Alert variant="warning" role="status">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription className="flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
+        <span>{SALE_TRIPS_TEXTS.opening}</span>
+        <ul className="list-disc pl-5">
+          {trips.map((trip, index) => (
+            <li key={index}>
+              <TripPurchase trip={trip} />
+            </li>
+          ))}
+        </ul>
+        <span>{SALE_TRIPS_TEXTS.advice}</span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export function SuppliesNoteNotice({
   draft,
   nothingSaved,
@@ -240,6 +276,7 @@ export function SuppliesNoteNotice({
         </AlertDescription>
       </Alert>
       <FutureDeliveryAlert text={suppliesFutureText(draft, entersWhole)} />
+      <TripsInPurchasesAlert trips={draft.trips_in_purchases ?? []} />
     </>
   );
 }

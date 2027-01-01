@@ -551,6 +551,164 @@ describe("The same value already registered (AC-13)", () => {
   });
 });
 
+describe("The note of a whole sale with a delivery already in a purchase (AC-13, AC-14)", () => {
+  const SALE =
+    "Esta é a nota da venda inteira, e uma entrega dela já está em uma compra. Se você registrar a venda inteira, o valor dessa entrega entra duas vezes. Confira antes de salvar.";
+  const OPENING =
+    "Esta é a nota da venda inteira, e parte dela já está em uma compra. Se você registrar a venda inteira, essa parte conta duas vezes.";
+  const ADVICE =
+    "Não ligue esta nota a uma compra de entrega: ela é só uma parte da venda. Para nada entrar duas vezes, registre cada entrega que falta pela nota dela, ou registre a venda inteira só depois que as compras de entrega forem estornadas.";
+  const TITLE = "Parte desta venda já está em uma compra";
+  const trip = {
+    kind: "input_purchase",
+    id: INPUT_PURCHASE_ID,
+    label: "Compra de insumos de 02/03/2026",
+    date: "2026-03-02",
+    amount: 500_000,
+    reason: "sale_trip",
+  };
+  const hiddenTrip = { ...trip, id: null, label: null, amount: null };
+  const unpricedTrip = { ...trip, kind: "purchase", id: PURCHASE_ID, label: "Compra de 02/03/2026", amount: null };
+  const same = {
+    ...trip,
+    id: OTHER_PARTNER_ID,
+    label: "Compra de insumos de 10/03/2026",
+    amount: 3_150_000,
+    reason: "same_amount",
+  };
+
+  async function asked(registered: Record<string, unknown>[], message = SALE) {
+    setup();
+    refuseRegister({ status: 409, code: "possible_duplicate_title", message, registered });
+    open();
+    await readyToRegister();
+    await press(SUBMIT);
+    return screen.findByRole("alertdialog");
+  }
+
+  it("never tells to link the whole sale to the purchase of a delivery", async () => {
+    const dialog = await asked([trip]);
+    expect(dialog).toHaveAccessibleName(TITLE);
+    expect(within(dialog).getByText(SALE)).toBeInTheDocument();
+    expect(within(dialog).getByText(ADVICE)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: /^Compra de insumos de 02\/03\/2026: R\$\s5\.000,00/ })).toHaveAttribute(
+      "href",
+      SAVED_PAGE,
+    );
+    expect(dialog).not.toHaveTextContent("Se for a mesma compra");
+    expect(dialog).not.toHaveTextContent("Editar");
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+  });
+
+  it("registers the whole sale only after the yes", async () => {
+    const dialog = await asked([trip]);
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/input-purchases", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(201).json({ data: anInputPurchase() });
+      }),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar mesmo assim" }));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(SAVED_PAGE));
+    expect(bodies).toEqual([expect.objectContaining({ confirm_duplicate: true, fiscal_invoice_id: NOTE_ID })]);
+  });
+
+  it("gives each kind its own advice when both come", async () => {
+    const dialog = await asked([trip, same]);
+    expect(dialog).toHaveAccessibleName(TITLE);
+    const text = plain(dialog);
+    const order = [
+      "Compra de insumos de 02/03/2026: R$ 5.000,00",
+      ADVICE,
+      "Este parceiro também tem um registro com o valor da nota ou desta compra, perto da data da nota:",
+      "Compra de insumos de 10/03/2026: R$ 31.500,00",
+      "Se for a mesma compra, não registre de novo: volte para a nota e use Editar para ligá-la a esse registro.",
+    ].map((part) => text.indexOf(part));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("keeps today's words for a record with the same amount", async () => {
+    const dialog = await asked([same], REPEATED);
+    expect(dialog).toHaveAccessibleName("Esta compra parece repetida");
+    expect(within(dialog).getByText(/ligá-la a esse registro\.$/)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(ADVICE);
+  });
+
+  it.each([
+    ["who can't read it sees only the day", hiddenTrip, "Compra de uma entrega, de 02/03/2026"],
+    ["one of grain has no price yet", unpricedTrip, "Compra de 02/03/2026"],
+  ])("never shows a value that the server doesn't give: %s", async (_case, record, text) => {
+    const dialog = await asked([record]);
+    expect(within(dialog).getByText(text)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("R$");
+  });
+
+  it("says it on opening, before anything is filled, with the way to each purchase that may be read", async () => {
+    setup(
+      anInputPurchaseDraft({
+        future_delivery: "invoice",
+        trips_in_purchases: [
+          { note_number: "1301", purchase_id: INPUT_PURCHASE_ID, purchase_kind: "input_purchase", purchased_on: "2026-03-02" },
+          { note_number: "1302", purchase_id: PURCHASE_ID, purchase_kind: "purchase", purchased_on: "2026-03-03" },
+          { note_number: "1303", purchase_id: null, purchase_kind: "input_purchase", purchased_on: "2026-03-04" },
+        ],
+      }),
+    );
+    open();
+    await filled();
+    const notice = screen.getByText(OPENING).closest<HTMLElement>("[role=status]")!;
+    expect(within(notice).getByText(ADVICE)).toBeInTheDocument();
+    expect(
+      within(notice).getByRole("link", { name: "Nota 1301: compra de insumos de 02/03/2026 (abre em outra aba)" }),
+    ).toHaveAttribute("href", SAVED_PAGE);
+    expect(
+      within(notice).getByRole("link", { name: "Nota 1302: compra de 03/03/2026 (abre em outra aba)" }),
+    ).toHaveAttribute("href", `/comercial/compras/${PURCHASE_ID}`);
+    expect(within(notice).getByText("Nota 1303: compra de insumos de 04/03/2026")).toBeInTheDocument();
+    expect(within(notice).getAllByRole("link")).toHaveLength(2);
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it.each([[undefined], [[]]])("says nothing on opening when no delivery is in a purchase: %s", async (trips) => {
+    setup(anInputPurchaseDraft({ future_delivery: "invoice", trips_in_purchases: trips }));
+    open();
+    await filled();
+    expect(screen.queryByText(OPENING)).not.toBeInTheDocument();
+  });
+
+  it("keeps what was typed when the register answers 502, and the same button sends it again", async () => {
+    const world = setup();
+    let down = true;
+    server.use(
+      http.post("/input-purchases", async ({ request, response }) => {
+        world.bodies.push((await request.json()) as unknown as Record<string, unknown>);
+        return down
+          ? response.untyped(
+              refusalJson({
+                status: 502,
+                code: "gateway_error",
+                message: "Serviço externo indisponível. Tente novamente em instantes.",
+              }),
+            )
+          : response(201).json({ data: anInputPurchase() });
+      }),
+    );
+    open();
+    await readyToRegister();
+    await press(SUBMIT);
+    await waitFor(() => expect(formAlert()).toHaveTextContent(LOST));
+    expect(box("Valor do frete")).toHaveValue("500,00");
+    expect(picker("Categoria")).toHaveTextContent("Insumos");
+    expect(router.replace).not.toHaveBeenCalled();
+    down = false;
+    await press(SUBMIT);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(SAVED_PAGE));
+    expect(world.bodies[1]).toEqual(world.bodies[0]);
+  });
+});
+
 describe("A note that can't open a purchase of supplies", () => {
   const TICKET =
     "Esta nota está ligada ao ticket 48250, que já dá entrada da carga no estoque. Para registrar a compra, tire o ticket do estoque (na página dele, “Desfazer lançamento”) e desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”).";
