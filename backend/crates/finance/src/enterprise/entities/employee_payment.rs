@@ -625,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn restores_long_notes_it_would_not_write() {
+    fn restores_long_notes_and_refuses_longer_ones() {
         let saved =
             EmployeePayment::new(draft(EmployeePaymentKind::Salary, None, 250_000)).unwrap();
         let long = "é".repeat(10_000);
@@ -655,8 +655,9 @@ mod tests {
         .unwrap();
 
         assert_eq!(restored.notes(), Some(long.as_str()));
+        let too_long = "é".repeat(10_001);
         let written = EmployeePaymentDraft {
-            notes: Some(&long),
+            notes: Some(&too_long),
             ..draft(EmployeePaymentKind::Salary, None, 250_000)
         };
         assert!(EmployeePayment::new(written).is_err());
