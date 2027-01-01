@@ -20,7 +20,7 @@ The page decides the face from the request's status, whether it has quotes, and 
 
 ## The bill in the same window (#181, slice 1)
 
-- **Where:** the three buying faces ("Marcar compra", "loja aprovada", "sem cotação"), from the list, the request's page and a task alike. Not in the two "Escolher loja" faces, and not for a request of a stock product (slice 2).
+- **Where:** the three buying faces ("Marcar compra", "loja aprovada", "sem cotação"), from the list, the request's page and a task alike. Not in the two "Escolher loja" faces, and, for a request of a stock product, only as in the next section.
 - **Who:** `title:create`, with `purchase_request:read`, `partner:read` and `category:read` (the fields and the reread need them). Without one of them the window is the one above, without the block.
 - **What:** the group "Conta a pagar (opcional)", after the other fields, with "Fornecedor", "Categoria" and "Vencimento" empty. The three are optional together: all or none. Nothing is guessed from the store, which is a name typed by hand; "Fornecedor" only opens searching it. The block is the one exception to the four fields of a dialog (6.4).
 - **It creates** one conta a pagar of one installment, of the value bought, with the description of "Lançar despesa" (`expense-from-request.md`). Several installments, card, or already paid: "Lançar despesa".
@@ -53,6 +53,17 @@ The page decides the face from the request's status, whether it has quotes, and 
 On a farm: "Se o item entra no estoque, ou a despesa é só de um talhão, deixe os três em branco e, depois de marcar, use “Lançar despesa”."
 
 The last sentence is the one of today until the three are filled with a valid date and the value is known. "Deixar os três em branco" is there while one of them is filled: a chosen category can't be emptied in its own field.
+
+## The purchase of inputs in the same window (#181, slice 2)
+
+- **Hidden until receiving is on:** the three routes read `input_receipts_active` from `GET /finance/settings`, the signal of the purchase form, and hand it over (`receiptsActive`). Off, absent or unread: a request of a stock product has the window without any block.
+- **Who:** `input_purchase:create`, with `purchase_request:read`, `partner:read`, `category:read` and `product:read` (for the unit). Without one of them, or when the product can't be read or was removed: no block. While the product loads, a skeleton is in its place.
+- **What:** the group "Compra de insumos (opcional)", with the three fields above, then "Quantidade", in the product's unit, and "O insumo já chegou?", with nothing filled or marked. All or none. The helper of "Quantidade" says what was ordered: "O pedido foi de 2.000 quilos. Digite a quantidade na unidade do estoque: quilos."
+- **Its text:** "Com tudo preenchido, a compra de insumos é registrada junto, com a conta a pagar. Sem nada, o financeiro é avisado para lançar. Se o item não vai para o estoque, como um combustível posto direto em um carro, deixe tudo em branco e, depois de marcar, use “Lançar despesa”."
+- **The two answers** have the words of the purchase form: "Já chegou" (everything enters the stock now, with the date of the purchase) and "Ainda não chegou" (the bill now, the stock in "Receber").
+- **It creates** one purchase of inputs of one item, costing the value bought, with one installment, by `POST /input-purchases` in place of `POST /titles`. The two calls, the rereads and the old window are those of slice 1.
+- **The last sentence**, with everything filled: "Ao marcar, o pedido passa para Comprado e a conta a pagar de R$ 410,00 é criada junto." and then "O insumo entra no estoque com a data da compra." or "O estoque só aumenta quando a chegada for registrada em “Receber”."
+- **The other texts:** "Preencha, ou deixe tudo em branco."; "Deixar tudo em branco"; "Compra marcada e compra de insumos registrada."; in the failures, "a compra de insumos não foi registrada" and "não foi possível saber se a compra de insumos foi registrada" in the place of the bill's, and "Lançar despesa" opens `/financeiro/compras-de-insumos/nova?pedido={id}`.
 
 ## The contract (`choosing-and-buying.md`, Choosing the store and Buying)
 
@@ -148,7 +159,7 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 
 ## Components
 
-`Dialog` (`sm:max-w-lg`), `Alert`, `Field`, `FieldSet`, `Textarea`, `NameInput`, `MoneyInput`, `DateInput`, `PartnerCombobox`, `Money`, `Button`, `Spinner`. The `CategorySelect` belongs to `finance`: the three routes hand it over (`renderCategory`).
+`Dialog` (`sm:max-w-lg`), `Alert`, `Field`, `FieldSet`, `Textarea`, `NameInput`, `MoneyInput`, `DateInput`, `PartnerCombobox`, `QuantityInput`, `RadioField`, `Skeleton`, `Money`, `Button`, `Spinner`. The `CategorySelect` belongs to `finance`: the three routes hand it over (`renderCategory`).
 
 ## Fields
 
@@ -162,6 +173,8 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 | Fornecedor | `PartnerCombobox`, suppliers first, opening with the store's name in the search; "Cadastrar parceiro" opens in another tab, with nothing of the request in the address | the group "Conta a pagar (opcional)" | empty | "Preencha, ou deixe os três em branco." | `partner_id` of the bill |
 | Categoria | `CategorySelect`, expense categories | the same | empty | the same | `category_id` of the bill |
 | Vencimento | `DateInput`; a past date is accepted | the same | empty | the same · "Data inválida. Use dd/mm/aaaa." | the installment's `due_on` |
+
+- **For a request of a stock product** the group is "Compra de insumos (opcional)", and two fields follow "Vencimento": "Quantidade" (`QuantityInput` in the product's unit; "A quantidade deve ser maior que zero."; the item's `quantity`) and "O insumo já chegou?" (`RadioField`; `awaits_delivery`). The message of an empty one is "Preencha, ou deixe tudo em branco."
 
 - **The reason is asked when the store's total is above `lowest_total`** (`quotes[].lowest` is false) among two quotes or more, and only then: the cheapest store needs no explanation, so the dialog has no field for it. A tie marks each cheapest store, and each of them is a "menor preço". With a single quote, or without a quote, there is nothing to compare and the dialog never asks for a reason.
 - **Focus** goes to the reason when it is there, to "Loja" in the "sem cotação" faces, otherwise to "Data da compra" (for "Escolher loja" with the cheapest store there is no field, and focus goes to the confirm button).
@@ -229,6 +242,7 @@ As under Layout. The footer stacks below 640 px (6.4). The date field opens the 
 | #181 AC-6, AC-7 (a refused bill leaves the purchase; the connection falls; pressed twice; never the bill of another purchase) | the bill's states; the rereads |
 | #181 AC-8 (undoing a purchase with a bill) | as today: `cancel-and-undo-dialogs.md` |
 | #181 AC-9 (the list, the request's page and a task; never when only choosing) | "Where" |
+| #181 AC-10, AC-11 (a stock product: the quantity and the arrival; today's window for who can't register the purchase) | "The purchase of inputs in the same window" |
 
 ## Open points
 

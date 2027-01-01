@@ -12,7 +12,7 @@ A request that was bought has to become an expense in the finance module. The cl
 
 **There are two kinds of expense and either is valid for any request** (the user's decision; `finance` checks nothing against the item): an **input purchase** puts the items into the stock, a **plain payable** does not. Gasoline poured into the farm's tank is an input purchase, because it enters the stock; gasoline put straight into a car is a plain payable, because it does not. The screen **suggests the input purchase when the request names a stock product and the payable when it does not**, says in its own words when each fits, and lets the clerk switch.
 
-**A bill may be born with the purchase** (#181, `choose-buy-dialog.md`): who buys gives the supplier, the category and the due date there. This hand-off is for what is still missing, for several installments, card or already paid, and for the inputs.
+**A bill may be born with the purchase** (#181, `choose-buy-dialog.md`): who buys gives the supplier, the category and the due date there. This hand-off is for what is still missing, for several installments, card or already paid, and for the inputs while receiving is off (`choose-buy-dialog.md`, slice 2).
 
 Why the finance forms and not a new one: the expense follows `finance`'s rules and permissions exactly as today (AC-26). Nothing in the finance forms changes except what a request fills and shows.
 

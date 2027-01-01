@@ -19,10 +19,12 @@ export type OpenedRowAction = RowAction & { seq: number };
 function LoadedDialogs({
   action,
   renderCategory,
+  receiptsActive,
   onClose,
 }: {
   action: RowAction;
   renderCategory: RenderCategory | undefined;
+  receiptsActive: boolean;
   onClose: () => void;
 }) {
   const request = usePurchaseRequest(action.id);
@@ -44,6 +46,7 @@ function LoadedDialogs({
           approvalFrom={action.purchase.approvalFrom}
           open={shown}
           renderCategory={renderCategory}
+          receiptsActive={receiptsActive}
           onOpenChange={changeOpen}
           onRefresh={refresh}
           onCloseAutoFocus={closed}
@@ -62,12 +65,22 @@ function LoadedDialogs({
 export function RowDialogs({
   action,
   renderCategory,
+  receiptsActive,
   onClose,
 }: {
   action: OpenedRowAction | null;
   renderCategory: RenderCategory | undefined;
+  receiptsActive: boolean;
   onClose: () => void;
 }) {
   if (!action) return null;
-  return <LoadedDialogs key={action.seq} action={action} renderCategory={renderCategory} onClose={onClose} />;
+  return (
+    <LoadedDialogs
+      key={action.seq}
+      action={action}
+      renderCategory={renderCategory}
+      receiptsActive={receiptsActive}
+      onClose={onClose}
+    />
+  );
 }

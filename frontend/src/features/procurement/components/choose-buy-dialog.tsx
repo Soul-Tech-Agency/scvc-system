@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -16,15 +17,18 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { errorMessage } from "@/lib/api/api-error";
-import type { NumberFieldValue } from "@/lib/form-schemas";
+import { QUANTITY_MESSAGES, isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDateTimeText, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { productQueryOptions } from "@/lib/records/products";
+import { productUnitSymbol } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -38,11 +42,28 @@ import {
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
-import { boughtText, launchHref, suggestedKind } from "../lib/expense";
+import { boughtText, launchHref, suggestedKind, type ExpenseKind } from "../lib/expense";
 import { approvalFromLine } from "../lib/status-block";
-import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, LONG_TEXT_MAX, TEXT_MAX } from "../lib/labels";
+import {
+  cheaperText,
+  cheapestQuotes,
+  joinNames,
+  perUnit,
+  quantityText,
+  requestSummary,
+  LONG_TEXT_MAX,
+  TEXT_MAX,
+} from "../lib/labels";
 import { useFrozenRequest } from "../lib/use-frozen-request";
-import { BILL_FIELDS, MESSAGES, pastDate, type BillValues } from "../schemas/procurement-schemas";
+import {
+  BILL_FIELDS,
+  MESSAGES,
+  STOCK_BILL_FIELDS,
+  isBlank,
+  pastDate,
+  type BillField,
+  type BillValues,
+} from "../schemas/procurement-schemas";
 import { BillFields, type RenderCategory } from "./bill-fields";
 import { useExpenseRights } from "./request-expense";
 import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
@@ -69,7 +90,15 @@ function faceFor(face: BuyFace, approvalFrom: number | null, amount: NumberField
   return amount >= approvalFrom ? "choose-free" : face;
 }
 
-function schemaFor(faceOf: (amount: NumberFieldValue) => BuyFace, reason: boolean, billable: boolean, today: string) {
+function schemaFor(
+  faceOf: (amount: NumberFieldValue) => BuyFace,
+  reason: boolean,
+  billKind: ExpenseKind | null,
+  today: string,
+) {
+  const billFields: readonly BillField[] =
+    billKind === "input_purchase" ? STOCK_BILL_FIELDS : billKind ? BILL_FIELDS : [];
+  const fillIn = billKind === "input_purchase" ? MESSAGES.stockBill : MESSAGES.bill;
   const boughtOn = pastDate(today, MESSAGES.futureBought, MESSAGES.boughtOnRequired);
   return z
     .object({
@@ -81,6 +110,8 @@ function schemaFor(faceOf: (amount: NumberFieldValue) => BuyFace, reason: boolea
       partner_id: z.string(),
       category_id: z.string(),
       due_on: z.string(),
+      quantity: z.custom<NumberFieldValue>(),
+      arrival: z.string(),
     })
     .superRefine((values, context) => {
       const face = faceOf(values.amount);
@@ -98,9 +129,12 @@ function schemaFor(faceOf: (amount: NumberFieldValue) => BuyFace, reason: boolea
         const date = boughtOn.safeParse(values.bought_on);
         if (!date.success) check("bought_on", false, date.error.issues[0]?.message ?? MESSAGES.invalidDate);
         check("bought_by", values.bought_by.trim() !== "", MESSAGES.boughtBy);
-        if (billable && BILL_FIELDS.some((field) => values[field] !== "")) {
-          for (const field of BILL_FIELDS) check(field, values[field] !== "", MESSAGES.bill);
+        if (billFields.some((field) => !isBlank(values[field]))) {
+          for (const field of billFields) check(field, !isBlank(values[field]), fillIn);
           check("due_on", values.due_on === "" || isCalendarDate(values.due_on), MESSAGES.invalidDate);
+          const { quantity } = values;
+          if (isInvalidNumber(quantity)) check("quantity", false, quantity.invalid);
+          else check("quantity", quantity === null || quantity > 0, QUANTITY_MESSAGES.positive);
         }
       }
     });
@@ -118,16 +152,26 @@ function amountOf(request: PurchaseRequest, quote: Quote | null, face: BuyFace):
   return quote?.total ?? null;
 }
 
-const BILL_FAILURES = {
-  missing: "a conta não foi criada",
-  unknown: "não foi possível saber se a conta foi criada",
+const BILL_TEXTS: Record<ExpenseKind, { created: string; missing: string; unknown: string; other: string }> = {
+  title: {
+    created: "Compra marcada e conta criada.",
+    missing: "a conta não foi criada",
+    unknown: "não foi possível saber se a conta foi criada",
+    other: "A conta não foi criada",
+  },
+  input_purchase: {
+    created: "Compra marcada e compra de insumos registrada.",
+    missing: "a compra de insumos não foi registrada",
+    unknown: "não foi possível saber se a compra de insumos foi registrada",
+    other: "A compra de insumos não foi registrada",
+  },
 };
 const ALREADY_LAUNCHED = "Compra marcada. O pedido já tem despesa lançada, e nenhuma conta nova foi criada.";
 const SEND_LABEL = "Enviar para aprovação";
 const FREE_TITLE = "Compra sem cotação";
 
-function otherPurchaseText(request: PurchaseRequest): string {
-  const reason = "A conta não foi criada, porque a compra marcada no pedido é outra";
+function otherPurchaseText(request: PurchaseRequest, kind: ExpenseKind): string {
+  const reason = `${BILL_TEXTS[kind].other}, porque a compra marcada no pedido é outra`;
   return `${[reason, boughtText(request)].filter(Boolean).join(": ")}.`;
 }
 
@@ -181,12 +225,21 @@ export function notCheapestText(quotes: readonly Quote[], quote: Quote): string 
   return `Esta não é a loja de menor preço. A de menor preço é a ${cheapest[0]?.store_name ?? ""}, com ${formatMoney(total)} (${formatMoney(quote.total - total)} a menos).`;
 }
 
-function useCanCreateBill(): boolean {
-  const { title } = useExpenseRights();
+function useCanCreateBill(kind: ExpenseKind): boolean {
+  const rights = useExpenseRights();
+  const canReadProducts = useCan("product:read");
   const canReadRequest = useCan("purchase_request:read");
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
-  return title && canReadRequest && canReadPartners && canReadCategories;
+  return (
+    rights[kind] && canReadRequest && canReadPartners && canReadCategories && (kind === "title" || canReadProducts)
+  );
+}
+
+function useStockUnit(productId: string | null, enabled: boolean) {
+  const product = useQuery({ ...productQueryOptions(productId ?? ""), enabled });
+  const unit = enabled && product.data && !product.data.deleted_at ? productUnitSymbol(product.data.unit) : null;
+  return { unit, isLoading: product.isLoading };
 }
 
 function BuyForm({
@@ -196,6 +249,7 @@ function BuyForm({
   approvalFrom,
   defaultBuyer,
   renderCategory,
+  receiptsActive,
   onDone,
   onClose,
   onRefresh,
@@ -206,6 +260,7 @@ function BuyForm({
   approvalFrom: number | null;
   defaultBuyer: string;
   renderCategory: RenderCategory | undefined;
+  receiptsActive: boolean;
   onDone: (saved: PurchaseRequest, bill: Bought["bill"]) => void;
   onClose: () => void;
   onRefresh: () => void;
@@ -220,9 +275,14 @@ function BuyForm({
   const submitRef = useRef<HTMLButtonElement>(null);
   const reason = asksReason(request, quote, openedFace);
   const valueKnown = isFree(openedFace) || amountOf(request, quote, openedFace) !== null;
-  const billable = useCanCreateBill() && renderCategory !== undefined && suggestedKind(request) === "title" && valueKnown;
+  const kind = suggestedKind(request);
+  const canBill = useCanCreateBill(kind) && renderCategory !== undefined && valueKnown;
+  const stock = useStockUnit(request.product_id, canBill && receiptsActive && isBuy(openedFace) && kind === "input_purchase");
+  const billable = canBill && (kind === "title" || stock.unit !== null);
   const form = useForm<Values>({
-    resolver: zodResolver(schemaFor((amount) => faceFor(openedFace, approvalFrom, amount), reason, billable, today)),
+    resolver: zodResolver(
+      schemaFor((amount) => faceFor(openedFace, approvalFrom, amount), reason, billable ? kind : null, today),
+    ),
     mode: "onTouched",
     defaultValues: {
       reason: quote && request.mark?.quote_id === quote.id ? (request.mark.reason ?? "") : "",
@@ -233,12 +293,14 @@ function BuyForm({
       partner_id: "",
       category_id: "",
       due_on: "",
+      quantity: null,
+      arrival: "",
     },
   });
 
-  const [typedAmount, typedStore, supplier, category, dueOn] = useWatch({
+  const [typedAmount, typedStore, supplier, category, dueOn, quantity, arrival] = useWatch({
     control: form.control,
-    name: ["amount", "store_name", ...BILL_FIELDS],
+    name: ["amount", "store_name", ...STOCK_BILL_FIELDS],
   });
   const face = faceFor(openedFace, approvalFrom, typedAmount);
   const value = isFree(face) ? (typeof typedAmount === "number" ? typedAmount : null) : amountOf(request, quote, face);
@@ -269,18 +331,32 @@ function BuyForm({
           version: request.version,
           bill:
             billable && value !== null && partner_id !== ""
-              ? { partner_id, category_id, due_on, amount: value, store_name: store }
+              ? {
+                  partner_id,
+                  category_id,
+                  due_on,
+                  amount: value,
+                  store_name: store,
+                  stock:
+                    request.product_id !== null && typeof values.quantity === "number"
+                      ? {
+                          product_id: request.product_id,
+                          quantity: values.quantity,
+                          awaits_delivery: values.arrival === "waiting",
+                        }
+                      : null,
+                }
               : null,
         });
-        const launch = { action: { label: "Lançar despesa", onClick: () => router.push(launchHref("title", request.id)) } };
+        const launch = { action: { label: "Lançar despesa", onClick: () => router.push(launchHref(kind, request.id)) } };
         if (bought.bill === "missing" || bought.bill === "unknown") {
-          notify.error(`A compra foi marcada, mas ${BILL_FAILURES[bought.bill]}: ${errorMessage(bought.refusal)}`, launch);
+          notify.error(`A compra foi marcada, mas ${BILL_TEXTS[kind][bought.bill]}: ${errorMessage(bought.refusal)}`, launch);
         } else if (bought.bill === "other_purchase") {
-          notify.error(otherPurchaseText(bought.request), bought.request.pending_expense ? launch : {});
+          notify.error(otherPurchaseText(bought.request, kind), bought.request.pending_expense ? launch : {});
         } else if (bought.bill === "launched") {
           notify.info(ALREADY_LAUNCHED);
         } else {
-          notify.success(bought.bill ? "Compra marcada e conta criada." : "Compra marcada.");
+          notify.success(bought.bill ? BILL_TEXTS[kind].created : "Compra marcada.");
         }
         onDone(bought.request, bought.bill);
         return;
@@ -291,9 +367,15 @@ function BuyForm({
     });
   };
 
-  const createsBill = Boolean(billable && value && supplier && category) && isCalendarDate(dueOn);
+  const stockFilled = typeof quantity === "number" && quantity > 0 && arrival !== "";
+  const createsBill =
+    Boolean(billable && value && supplier && category) && isCalendarDate(dueOn) && (kind === "title" || stockFilled);
+  const stockEffect =
+    arrival === "waiting"
+      ? " O estoque só aumenta quando a chegada for registrada em “Receber”."
+      : " O insumo entra no estoque com a data da compra.";
   const afterBuying = createsBill
-    ? `a conta a pagar de ${formatMoney(value)} é criada junto.`
+    ? `a conta a pagar de ${formatMoney(value)} é criada junto.${kind === "title" ? "" : stockEffect}`
     : "fica em “Falta lançar” até o financeiro lançar a despesa.";
   const consequence = isBuy(face)
     ? `Ao marcar, o pedido passa para Comprado e ${afterBuying}`
@@ -398,7 +480,17 @@ function BuyForm({
         </div>
       ) : null}
       {renderCategory && billable && isBuy(face) ? (
-        <BillFields storeName={store} renderCategory={renderCategory} />
+        <BillFields
+          storeName={store}
+          stock={stock.unit ? { unit: stock.unit, ordered: quantityText(request) } : null}
+          renderCategory={renderCategory}
+        />
+      ) : null}
+      {stock.isLoading && isBuy(face) ? (
+        <div role="status" aria-busy="true">
+          <span className="sr-only">Carregando…</span>
+          <Skeleton className="h-64" />
+        </div>
       ) : null}
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         {isFree(face) && isBuy(face) ? <p>Sem cotação: não há preço de outras lojas para comparar.</p> : null}
@@ -425,6 +517,7 @@ export function ChooseBuyDialog({
   approvalFrom = null,
   open,
   renderCategory,
+  receiptsActive = false,
   onOpenChange,
   onDone,
   onRefresh,
@@ -436,6 +529,7 @@ export function ChooseBuyDialog({
   approvalFrom?: number | null;
   open: boolean;
   renderCategory?: RenderCategory;
+  receiptsActive?: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: (saved: PurchaseRequest, bill: Bought["bill"]) => void;
   onRefresh: () => void;
@@ -465,6 +559,7 @@ export function ChooseBuyDialog({
             approvalFrom={approvalFrom}
             defaultBuyer={me.data?.name ?? ""}
             renderCategory={renderCategory}
+            receiptsActive={receiptsActive}
             onClose={close}
             onRefresh={() => {
               close();

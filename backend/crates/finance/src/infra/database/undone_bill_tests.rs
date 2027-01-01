@@ -207,7 +207,8 @@ async fn settled_by_offset(docs: &Docs, bill: Uuid, purpose: &str, amount: i64) 
             settled_on, created_at, kind, offset_id)
          SELECT gen_random_uuid(), '{company_id}', '{bill}', 1, {amount}, 0, 0, '2026-10-20', now(),
                 'offset', id FROM forgiven;
-         UPDATE finance.installments SET settled = settled + {amount} WHERE title_id = '{bill}';
+         UPDATE finance.installments SET settled = settled + {amount}
+         WHERE title_id = '{bill}' AND number = 1;
          SET session_replication_role = origin;"
     )))
     .execute(&docs.pool)
@@ -314,11 +315,13 @@ async fn a_fixations_bill_is_undone_only_when_every_load_it_priced_is(pool: PgPo
         undone_among(&docs, docs.company_id(), &[bill]).await,
         [bill]
     );
-    sqlx::query("UPDATE finance.installments SET settled = 2000 WHERE title_id = $1")
-        .bind(bill)
-        .execute(&docs.pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE finance.installments SET settled = 2000 WHERE title_id = $1 AND number = 1",
+    )
+    .bind(bill)
+    .execute(&docs.pool)
+    .await
+    .unwrap();
     assert!(
         undone_among(&docs, docs.company_id(), &[bill])
             .await
