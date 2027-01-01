@@ -226,6 +226,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     isGrainMerchant &&
     canCreateContract &&
     canCreatePurchase &&
+    !noteImportFields(invoice).isEntry &&
     canStartPurchase(invoice, readablePurchases);
   const { sale: futureSale } = useFutureDelivery(id, { enabled: mayOpenContract });
   const retry = useRetryInvoice(id);

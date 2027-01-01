@@ -27,9 +27,11 @@ export function duplicatasOf(invoice: Invoice): NoteDuplicatas {
 }
 
 export function canCreateFromDuplicatas(invoice: Invoice): boolean {
+  const { title, isEntry } = noteImportFields(invoice);
   return (
     duplicatasOf(invoice).state === "read" &&
-    noteImportFields(invoice).title === null &&
+    title === null &&
+    !isEntry &&
     livePurchaseOf(invoice) === null
   );
 }

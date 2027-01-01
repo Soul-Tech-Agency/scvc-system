@@ -159,7 +159,7 @@ describe("Registrar compra de insumos a partir da nota (#184, AC-1)", () => {
   });
 
   it.each<[string, Record<string, unknown>, string[]]>([
-    ["an entry its issuer issued, which opens no purchase", { is_entry: true }, [BILL, LINK]],
+    ["an entry its issuer issued, which opens no purchase and no bill", { is_entry: true }, [LINK]],
     ["a note tied to a ticket, which only the supplies refuse", { ticket }, [GRAIN, BILL, LINK]],
     ["an exit", { is_entry: false }, [GRAIN, SUPPLIES, BILL, LINK]],
     ["a note whose XML can't be read", { is_entry: null }, [GRAIN, SUPPLIES, BILL, LINK]],
@@ -172,6 +172,18 @@ describe("Registrar compra de insumos a partir da nota (#184, AC-1)", () => {
     const menu = await openMenu();
     expect(menu.queryAllByRole("menuitem", { name: GRAIN })).toHaveLength(expected.includes(GRAIN) ? 1 : 0);
     expect(menu.queryAllByRole("menuitem", { name: SUPPLIES })).toHaveLength(expected.includes(SUPPLIES) ? 1 : 0);
+    expect(menu.queryAllByRole("menuitem", { name: BILL })).toHaveLength(expected.includes(BILL) ? 1 : 0);
+  });
+
+  it("keeps the count of the duplicatas of an entry its issuer issued, without the bill", async () => {
+    serve(received({ duplicatas, is_entry: true }));
+    renderPage(<InvoicePage id={ID} />, farm);
+
+    await loaded();
+    expect(options()).toBeNull();
+    const section = screen.getByRole("region", { name: "Duplicatas" });
+    expect(section).toHaveTextContent("2 duplicatas");
+    expect(within(section).queryByRole("button")).toBeNull();
   });
 
   it("completes the sentence of the contract on a note for future delivery", async () => {
