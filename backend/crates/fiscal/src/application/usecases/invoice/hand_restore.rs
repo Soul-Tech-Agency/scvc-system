@@ -8,10 +8,11 @@ use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use super::detail::holding_purchase;
 use super::file_content::file_bytes;
 use super::update::{FinanceTitleGuard, has_purchase};
 use crate::application::gateways::note_reader::NoteReader;
-use crate::application::ports::finance_directory::{FinanceDirectory, PurchaseRef};
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::import_repository::{
     FilePlace, KeyedNote, NoteFile, NoteOutcome, NoteWrite, XmlChange,
 };
@@ -130,17 +131,14 @@ async fn stored_digest(
 }
 
 /// The purchase a removed note comes back linked to: the one opened from it, or the one it had
-/// when it was removed, while that one isn't canceled (#154, AC-47).
+/// when it was removed, while that one isn't canceled (#154, AC-47; #184, AC-17).
 pub async fn kept_purchase(
     finance: &dyn FinanceDirectory,
     company_id: Uuid,
     note: &KeyedNote,
-) -> Result<Option<Uuid>, UseCaseError> {
-    Ok(finance
-        .purchase_of_note(company_id, note.invoice_id, note.purchase_id)
-        .await?
-        .filter(PurchaseRef::holds_its_note)
-        .map(|purchase| purchase.id))
+) -> Result<Option<InvoiceOperation>, UseCaseError> {
+    let linked = note.purchase_id.map(InvoiceOperation::Purchase);
+    holding_purchase(finance, company_id, note.invoice_id, linked).await
 }
 
 pub async fn restore_removed(
@@ -212,11 +210,11 @@ pub async fn restore_removed(
     };
     let kept = kept_purchase(sources.finance.as_ref(), company_id, note).await?;
     if let (Some(kept), Some(asked)) = (kept, input.link)
-        && asked != InvoiceOperation::Purchase(kept)
+        && asked != kept
     {
         return Err(has_purchase(actor, kept));
     }
-    let link = kept.map(InvoiceOperation::Purchase).or(input.link);
+    let link = kept.or(input.link);
     let write = NoteWrite::Change {
         invoice_id: note.invoice_id,
         restore: true,

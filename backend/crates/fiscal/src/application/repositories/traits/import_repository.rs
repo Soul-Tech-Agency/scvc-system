@@ -130,6 +130,9 @@ pub trait TitleGuard: Send + Sync {
         invoice_id: Uuid,
         operation: Option<InvoiceOperation>,
     ) -> Result<(), UseCaseError>;
+
+    /// Refuses a scale ticket when the note's purchase already puts its goods in the stock.
+    async fn check_tie(&self, invoice_id: Uuid) -> Result<(), UseCaseError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

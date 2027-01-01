@@ -4,6 +4,7 @@ pub mod events;
 pub mod gateways;
 pub mod http;
 pub mod jobs;
+pub mod note_refusals;
 
 use std::sync::Arc;
 

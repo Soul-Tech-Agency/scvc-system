@@ -11,6 +11,25 @@ use crate::application::ports::finance_directory::{
 };
 use crate::enterprise::value_objects::invoice::OperationKind;
 
+/// The company, the note the purchase was opened from, and the purchase.
+type NotePurchase = (Uuid, Option<Uuid>, PurchaseRef);
+
+fn purchase_in(
+    purchases: &[NotePurchase],
+    company_id: Uuid,
+    invoice_id: Uuid,
+    linked: Option<Uuid>,
+) -> Option<PurchaseRef> {
+    let mut own = purchases
+        .iter()
+        .filter(|(company, _, _)| *company == company_id);
+    let opened = own
+        .clone()
+        .find(|(_, note, purchase)| *note == Some(invoice_id) && purchase.holds_its_note());
+    let found = opened.or_else(|| own.find(|(_, _, purchase)| Some(purchase.id) == linked));
+    found.map(|(_, _, purchase)| purchase.clone())
+}
+
 #[derive(Default)]
 pub struct FakeFinanceDirectory {
     sales: Mutex<Vec<(Uuid, SaleInfo)>>,
@@ -18,7 +37,8 @@ pub struct FakeFinanceDirectory {
     operations: Vec<(Uuid, OperationKind, Uuid)>,
     candidates: Vec<(Uuid, Uuid, i64, OperationRef, bool)>,
     titles: Vec<(Uuid, Uuid, TitleRef)>,
-    purchases: Vec<(Uuid, Option<Uuid>, PurchaseRef)>,
+    purchases: Vec<NotePurchase>,
+    input_purchases: Vec<NotePurchase>,
     failing_to_match: bool,
 }
 
@@ -90,6 +110,18 @@ impl FakeFinanceDirectory {
         purchase: PurchaseRef,
     ) -> Self {
         self.purchases.push((company_id, opened_from, purchase));
+        self
+    }
+
+    /// `with_purchase`, of supplies.
+    pub fn with_input_purchase(
+        mut self,
+        company_id: Uuid,
+        opened_from: Option<Uuid>,
+        purchase: PurchaseRef,
+    ) -> Self {
+        self.input_purchases
+            .push((company_id, opened_from, purchase));
         self
     }
 
@@ -208,15 +240,21 @@ impl FinanceDirectory for FakeFinanceDirectory {
         invoice_id: Uuid,
         linked: Option<Uuid>,
     ) -> Result<Option<PurchaseRef>, UseCaseError> {
-        let mut own = self
-            .purchases
-            .iter()
-            .filter(|(company, _, _)| *company == company_id);
-        let opened = own
-            .clone()
-            .find(|(_, note, purchase)| *note == Some(invoice_id) && purchase.holds_its_note());
-        let found = opened.or_else(|| own.find(|(_, _, purchase)| Some(purchase.id) == linked));
-        Ok(found.map(|(_, _, purchase)| purchase.clone()))
+        Ok(purchase_in(&self.purchases, company_id, invoice_id, linked))
+    }
+
+    async fn input_purchase_of_note(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<PurchaseRef>, UseCaseError> {
+        Ok(purchase_in(
+            &self.input_purchases,
+            company_id,
+            invoice_id,
+            linked,
+        ))
     }
 
     async fn payroll_titles(

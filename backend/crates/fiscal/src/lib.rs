@@ -58,6 +58,7 @@ pub use infra::jobs::{
     expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,
     publish_fiscal_note_snapshots, purge_expired_fiscal_notes,
 };
+pub use infra::note_refusals::{refuse_supplies, refuse_tied_note};
 pub use infra::{FiscalGateways, FiscalPorts};
 
 pub const PERMISSIONS: &[&str] = &[

@@ -3,11 +3,12 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use shared_kernel::nfe::{FutureDelivery, NfeData, NoteDirection, NoteItem, NoteItems};
 use shared_kernel::storage::FileStorage;
+use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::InvoiceLabels;
-use super::detail::purchase_of;
+use super::detail::holding_purchase;
 use super::file_content::file_bytes;
 use super::future_delivery::sale_note_kind;
 use super::payroll::ensure_visible;
@@ -15,7 +16,7 @@ use super::ticket::ticket_of;
 use super::update::{HAS_TITLE, has_purchase};
 use crate::application::gateways::note_reader::NoteReader;
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::ports::finance_directory::{FinanceDirectory, PurchaseRef};
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::partner_directory::{PartnerDirectory, PartnerRef};
 use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
 use crate::application::ports::ticket_directory::TicketDirectory;
@@ -127,7 +128,7 @@ impl PurchaseDraftUseCase {
         let company_id = actor.company_id();
         let invoices = self.deps.invoices.as_ref();
         let invoice = note_of_another_issuer(&self.deps, actor, request.id).await?;
-        self.refuse_used(actor, &invoice).await?;
+        refuse_used(self.deps.finance.as_ref(), actor, &invoice).await?;
         invoices.check_month(company_id, invoice.id()).await?;
         let xml = self.xml_facts(company_id, invoice.id()).await?;
         refuse_entry(&xml)?;
@@ -161,19 +162,6 @@ impl PurchaseDraftUseCase {
                 xml,
             },
         })
-    }
-
-    /// A note opens one purchase at a time, and none while it has a bill (AC-41 and AC-43).
-    async fn refuse_used(&self, actor: &Actor, invoice: &Invoice) -> Result<(), UseCaseError> {
-        let finance = self.deps.finance.as_ref();
-        let purchase = purchase_of(finance, invoice).await?;
-        if let Some(purchase) = purchase.filter(PurchaseRef::holds_its_note) {
-            return Err(has_purchase(actor, purchase.id));
-        }
-        refuse_billed(finance, invoice, |operation| {
-            matches!(operation, InvoiceOperation::Purchase(_))
-        })
-        .await
     }
 
     async fn xml_facts(
@@ -249,28 +237,44 @@ pub(super) async fn note_of_another_issuer(
     Ok(invoice)
 }
 
-/// Refuses a note that made a bill, or is linked to an operation that isn't one of `own`.
-pub(super) async fn refuse_billed(
+/// A note opens one purchase at a time, of grain or of supplies, and none while it has a bill or
+/// another link (#154, AC-41 and AC-43; #184, AC-10 and AC-15). A link to a purchase that no longer
+/// holds the note refuses nothing, and a payroll bill hides its note, as `ensure_visible` does.
+pub(super) async fn refuse_used(
     finance: &dyn FinanceDirectory,
+    actor: &Actor,
     invoice: &Invoice,
-    own: fn(InvoiceOperation) -> bool,
 ) -> Result<(), UseCaseError> {
+    let purchase = holding_purchase(
+        finance,
+        invoice.company_id(),
+        invoice.id(),
+        invoice.operation(),
+    )
+    .await?;
+    if let Some(purchase) = purchase {
+        return Err(has_purchase(actor, purchase));
+    }
     let title = finance
         .title_by_fiscal_invoice(invoice.company_id(), invoice.id())
         .await?;
-    if title.is_some() {
-        return Err(rule("invoice_has_title", HAS_TITLE));
+    if let Some(title) = title {
+        return Err(if title.payroll && !actor.has(PAYROLL_READ) {
+            UseCaseError::NotFound("invoice")
+        } else {
+            rule("invoice_has_title", HAS_TITLE)
+        });
     }
     match invoice.operation() {
+        None | Some(InvoiceOperation::Purchase(_) | InvoiceOperation::InputPurchase(_)) => Ok(()),
         Some(InvoiceOperation::Title(_)) => Err(rule(
             "invoice_linked_to_title",
             "Esta nota já está ligada a uma conta.",
         )),
-        Some(operation) if !own(operation) => Err(rule(
+        Some(InvoiceOperation::Sale(_) | InvoiceOperation::Freight(_)) => Err(rule(
             "invoice_operation_has_title",
             "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.",
         )),
-        _ => Ok(()),
     }
 }
 
@@ -338,7 +342,6 @@ pub(super) async fn issuer_partner(
 mod tests {
     use shared_kernel::DomainError;
     use shared_kernel::storage::InMemoryFileStorage;
-    use shared_kernel::value_objects::PAYROLL_READ;
 
     use super::*;
     use crate::application::gateways::fakes::note_reader::FakeNoteReader;
@@ -630,11 +633,6 @@ mod tests {
                 false,
                 "invoice_operation_has_title",
             ),
-            (
-                Some(InvoiceOperation::InputPurchase(id)),
-                false,
-                "invoice_operation_has_title",
-            ),
         ] {
             let mut world = World::new(note(operation), &note_xml(CORN));
             if has_title {
@@ -652,6 +650,62 @@ mod tests {
             }
 
             assert_eq!(refusal(world.open().await), (code, None));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_purchase_of_supplies_holds_the_note_until_it_is_canceled() {
+        let id = Uuid::now_v7();
+        let linked = Some(InvoiceOperation::InputPurchase(id));
+        for (operation, opened, status, refused) in [
+            (None, true, "registered", true),
+            (linked, false, "registered", true),
+            (linked, true, "reverted", true),
+            (linked, true, "canceled", false),
+        ] {
+            let mut world = World::new(note(operation), &note_xml(CORN));
+            let company_id = world.note.company_id();
+            world.deps.finance = Arc::new(FakeFinanceDirectory::default().with_input_purchase(
+                company_id,
+                opened.then_some(world.note.id()),
+                purchase(id, status, opened),
+            ));
+
+            let answer = world.open().await;
+
+            if refused {
+                assert_eq!(refusal(answer), ("invoice_has_purchase", None), "{status}");
+            } else {
+                assert_eq!(answer.unwrap().quantity_grams, Some(30_000_000));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_payroll_bill_of_a_note_is_told_only_to_who_reads_payroll() {
+        for (granted, hidden) in [(None, true), (Some(PAYROLL_READ), false)] {
+            let mut world = World::new(note(None), &note_xml(CORN));
+            let company_id = world.note.company_id();
+            let bill = TitleRef {
+                id: Uuid::now_v7(),
+                kind: TitleKind::Payable,
+                description: "NF-e 123".to_string(),
+                payroll: true,
+            };
+            world.deps.finance = Arc::new(FakeFinanceDirectory::default().with_title_from_note(
+                company_id,
+                world.note.id(),
+                bill,
+            ));
+            let granted: Vec<&str> = BOTH.into_iter().chain(granted).collect();
+
+            let refused = world.open_as(&member(company_id, &granted)).await;
+
+            if hidden {
+                assert!(matches!(refused, Err(UseCaseError::NotFound("invoice"))));
+            } else {
+                assert_eq!(refusal(refused), ("invoice_has_title", None));
+            }
         }
     }
 

@@ -7,11 +7,11 @@ use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::detail::purchase_of;
+use super::detail::holding_purchase;
 use super::file_content::file_bytes;
 use super::payroll::{ensure_visible, hidden_by_payroll};
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::ports::finance_directory::{FinanceDirectory, PurchaseRef};
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::link_suggestion::read_permission;
 use crate::enterprise::entities::invoice::Invoice;
@@ -245,18 +245,18 @@ impl FutureDeliveryUseCase {
         Ok(purchase.filter(|_| title.is_none()))
     }
 
-    /// Of inputs, or of grain while it holds the note.
+    /// The one that holds the note.
     async fn purchase_with(
         &self,
         note: &Invoice,
     ) -> Result<Option<InvoiceOperation>, UseCaseError> {
-        if let Some(inputs @ InvoiceOperation::InputPurchase(_)) = note.operation() {
-            return Ok(Some(inputs));
-        }
-        Ok(purchase_of(self.finance.as_ref(), note)
-            .await?
-            .filter(PurchaseRef::holds_its_note)
-            .map(|purchase| InvoiceOperation::Purchase(purchase.id)))
+        holding_purchase(
+            self.finance.as_ref(),
+            note.company_id(),
+            note.id(),
+            note.operation(),
+        )
+        .await
     }
 }
 
@@ -361,15 +361,25 @@ mod tests {
             }
         }
 
-        /// T, a trip note by its code that names N, with these links.
+        /// T, a trip note by its code that names N, with these links; the purchases of supplies
+        /// among them are in force.
         fn linked(own: Option<InvoiceOperation>, its: Option<InvoiceOperation>) -> (Self, Uuid) {
             let company_id = Uuid::now_v7();
             let invoice_note = note(company_id, N, its);
-            let world = Self::new(
+            let mut world = Self::new(
                 note(company_id, T, own),
                 &file(T, "5117", &[key(N)]),
                 &[(&invoice_note, Some(file(N, "5922", &[])))],
             );
+            for link in [own, its].into_iter().flatten() {
+                if let InvoiceOperation::InputPurchase(id) = link {
+                    world.finance = world.finance.with_input_purchase(
+                        company_id,
+                        None,
+                        purchase(id, "registered", false),
+                    );
+                }
+            }
             (world, invoice_note.id())
         }
 
@@ -630,6 +640,26 @@ mod tests {
 
             assert_eq!(seen.link_suggestion, suggested, "{its:?}");
             assert_eq!(seen.notes.invoice_note, named(Some(invoice_note)));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_purchase_of_supplies_is_suggested_before_its_link_arrives_and_not_once_canceled() {
+        let id = Uuid::now_v7();
+        let inputs = InvoiceOperation::InputPurchase(id);
+        for (its, status, suggested) in [
+            (None, "registered", Some(inputs)),
+            (Some(inputs), "reverted", Some(inputs)),
+            (Some(inputs), "canceled", None),
+        ] {
+            let (mut world, invoice_note) = World::linked(None, its);
+            world.finance = FakeFinanceDirectory::default().with_input_purchase(
+                world.trip.company_id(),
+                Some(invoice_note),
+                purchase(id, status, true),
+            );
+
+            assert_eq!(world.seen().await.link_suggestion, suggested, "{status}");
         }
     }
 

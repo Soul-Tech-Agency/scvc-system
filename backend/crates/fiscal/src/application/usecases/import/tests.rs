@@ -1727,8 +1727,17 @@ async fn an_imported_row_suggests_nothing_while_its_note_can_not_be_linked(pool:
             Some(note),
             fixtures::purchase(Uuid::now_v7(), "pending", true),
         );
-    let world = with_finance(world, supplier, finance);
+    let world = with_finance(world, supplier.clone(), finance);
     let with_a_purchase = suggestion_in(&world, id).await;
+    let finance = FakeFinanceDirectory::default()
+        .with_candidate(company_id, supplier.id, 150_000, purchase.clone(), false)
+        .with_input_purchase(
+            company_id,
+            Some(note),
+            fixtures::purchase(Uuid::now_v7(), "registered", true),
+        );
+    let world = with_finance(world, supplier, finance);
+    let with_supplies = suggestion_in(&world, id).await;
     let world = matched_by(world, &purchase, None);
     let free = suggestion_in(&world, id).await;
     link(&world, note, InvoiceOperation::Freight(Uuid::now_v7())).await;
@@ -1746,6 +1755,7 @@ async fn an_imported_row_suggests_nothing_while_its_note_can_not_be_linked(pool:
 
     assert_eq!(with_a_bill, Value::Null);
     assert_eq!(with_a_purchase, Value::Null);
+    assert_eq!(with_supplies, Value::Null);
     assert_eq!(free["id"], purchase.id.to_string());
     assert_eq!(linked, Value::Null);
     assert_eq!(removed, Value::Null);
@@ -2060,6 +2070,29 @@ async fn a_note_removed_before_its_purchase_arrived_comes_back_linked_to_it(pool
 
     assert_eq!(restored, note);
     assert_eq!(link_of(&world, note).await, Some(link));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_sent_again_comes_back_linked_to_the_purchase_of_supplies_it_opened(pool: PgPool) {
+    let mut world = world(&pool).await;
+    for (number, status) in [(125, "registered"), (126, "reverted"), (127, "canceled")] {
+        let bytes = received_xml(number).1;
+        let opened = fixtures::purchase(Uuid::now_v7(), status, true);
+        let link = InvoiceOperation::InputPurchase(opened.id);
+        let note = removed_with(&world, bytes.clone(), link).await;
+        let finance = FakeFinanceDirectory::default().with_input_purchase(
+            world.company_id,
+            Some(note),
+            opened,
+        );
+        world = with_finance(world, supplier(), finance);
+
+        let restored = imported(&world, bytes).await;
+
+        assert_eq!(restored, note);
+        let kept = (status != "canceled").then_some(link);
+        assert_eq!(link_of(&world, note).await, kept, "{status}");
+    }
 }
 
 #[sqlx::test(migrations = false)]
