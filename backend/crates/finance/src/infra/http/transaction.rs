@@ -9,7 +9,9 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, PaymentCardData, present};
-use crate::application::repositories::traits::transaction_repository::TransactionEntry;
+use crate::application::repositories::traits::transaction_repository::{
+    EntryAdvance, TransactionEntry,
+};
 use crate::application::usecases::Labels;
 use crate::application::usecases::transaction::get::{
     GetTransactionRequest, GetTransactionUseCase,
@@ -143,9 +145,31 @@ pub struct TransactionData {
     /// Only `true`: money of a reversed payment, kept as the customer's credit
     #[serde(skip_serializing_if = "Option::is_none")]
     customer_credit: Option<bool>,
+    /// The contract it is the live advance of; absent without `contract:read` and `title:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contract_advance: Option<EntryAdvanceData>,
+    /// Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal" and what it pays is `null`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payroll_hidden: Option<bool>,
     /// Only in the list: why a reversed one was reversed; absent without `change_record:read`, and when nobody said
     #[serde(skip_serializing_if = "Option::is_none")]
     reversal_reason: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EntryAdvanceData {
+    contract_id: Uuid,
+    /// The entry already existed: undoing the advance leaves it in the account
+    linked: bool,
+}
+
+impl From<EntryAdvance> for EntryAdvanceData {
+    fn from(advance: EntryAdvance) -> Self {
+        Self {
+            contract_id: advance.contract_id,
+            linked: advance.linked,
+        }
+    }
 }
 
 impl TransactionData {
@@ -174,12 +198,14 @@ impl TransactionData {
             created_at: transaction.created_at(),
             deleted_at: transaction.deleted_at(),
             customer_credit: None,
+            contract_advance: None,
+            payroll_hidden: None,
             reversal_reason: None,
         }
     }
 
     pub fn new(entry: &TransactionEntry, labels: &Labels) -> Self {
-        Self {
+        let data = Self {
             account_name: labels
                 .account(entry.transaction.account_id())
                 .map(str::to_string),
@@ -211,11 +237,35 @@ impl TransactionData {
                 .map(str::to_string),
             balance_after: Some(entry.balance_after),
             customer_credit: entry.customer_credit.then_some(true),
+            contract_advance: entry.advance.map(EntryAdvanceData::from),
             planting_name: entry
                 .transaction
                 .planting_id()
                 .and_then(|id| labels.planting(id)),
             ..Self::base(&entry.transaction)
+        };
+        if entry.payroll_hidden {
+            data.hidden()
+        } else {
+            data
+        }
+    }
+
+    /// Only what the balance needs: the date, the amount and the account.
+    fn hidden(self) -> Self {
+        Self {
+            card: None,
+            origin_id: None,
+            category_id: None,
+            category_name: None,
+            title_id: None,
+            intercompany: None,
+            planting_id: None,
+            planting_name: None,
+            customer_credit: None,
+            contract_advance: None,
+            payroll_hidden: Some(true),
+            ..self
         }
     }
 
@@ -398,7 +448,7 @@ pub async fn list(
                 reversal_reason: entry
                     .transaction
                     .reversal_reason()
-                    .filter(|_| response.reads_reasons)
+                    .filter(|_| response.reads_reasons && !entry.payroll_hidden)
                     .map(str::to_string),
                 ..TransactionData::new(entry, &response.labels)
             })
@@ -497,7 +547,7 @@ pub async fn remove(
         (status = 403, description = "Missing `transaction:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such transaction in the company, or it was removed; or the new category doesn't exist in the company or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "`version` is not the saved one (a transfer: either side's), or a concurrent write won (`conflict`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch`", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id` (a plantio on the entry of a contract's advance or of its return too); `category_kind_mismatch`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

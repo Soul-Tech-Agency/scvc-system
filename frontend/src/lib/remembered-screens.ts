@@ -109,7 +109,14 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   },
   "/financeiro/categorias": { tipo: "option" },
   "/financeiro/comissoes": { ...PERIOD, corretor: "id", situacao: "option" },
-  "/financeiro/compras-de-insumos": { ...PERIOD, fornecedor: "id", produto: "id", situacao: "option" },
+  "/financeiro/comissoes/devolucoes": { corretor: "id", situacao: "option" },
+  "/financeiro/compras-de-insumos": {
+    ...PERIOD,
+    fornecedor: "id",
+    produto: "id",
+    situacao: "option",
+    entrega: "option",
+  },
   "/financeiro/contas-a-pagar": TITLES,
   "/financeiro/contas-a-receber": TITLES,
   "/financeiro/encontros-de-contas": {

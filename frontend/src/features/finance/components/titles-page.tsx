@@ -41,7 +41,16 @@ import {
 import { useCategoryChipName, useMachineChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
-import { cardBillPath, historyPath, newTitlePath, titleEditPath, titleHref, titleOriginPath } from "../lib/paths";
+import {
+  cardBillPath,
+  historyPath,
+  newTitlePath,
+  purchaseRequestPath,
+  titleEditPath,
+  titleHref,
+  titleOriginPath,
+} from "../lib/paths";
+import { takesNothingMore } from "../lib/no-longer-owed";
 import { peopleToReimburse } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { useSettlementAdvice } from "../lib/settlement-advice";
@@ -55,8 +64,10 @@ import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { MACHINE_TEXTS, MachineFilter } from "./machine-field";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
+import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
+import { NoLongerOwedLine } from "./no-longer-owed-line";
 import { canOfferNotCharged, listNotChargedAmount } from "../api/not-charged";
 import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_LIST_TEXTS, notChargedWordsOf } from "../lib/not-charged-texts";
 import { RowActions, type RowAction } from "./row-actions";
@@ -256,6 +267,7 @@ function useTitleActions(kind: TitleKind) {
   const canReadFreight = useCan("freight:read");
   const canReadInputPurchase = useCan("input_purchase:read");
   const canReadCommissions = useCan("commission:read");
+  const canReadRequests = useCan("purchase_request:read");
   const isOwner = useIsOwner();
   const advice = useSettlementAdvice();
   const canReadOrigin: Readonly<Record<string, boolean>> = {
@@ -280,7 +292,7 @@ function useTitleActions(kind: TitleKind) {
           : null;
     return [
       { kind: "link", label: "Ver conta", href: titleHref(title.id, kind) },
-      ...(canSettle && title.status !== "settled" && title.status !== "reversed"
+      ...(canSettle && title.status !== "settled" && title.status !== "reversed" && !takesNothingMore(title)
         ? [
             {
               kind: "select" as const,
@@ -294,6 +306,15 @@ function useTitleActions(kind: TitleKind) {
         ? [{ kind: "link" as const, label: "Editar", href: titleEditPath(title.id, kind) }]
         : []),
       ...(origin && canReadOrigin[title.origin] ? [{ kind: "link" as const, label: "Ver origem", href: origin }] : []),
+      ...(title.purchase_request_id && canReadRequests
+        ? [
+            {
+              kind: "link" as const,
+              label: PURCHASE_REQUEST_TEXTS.see,
+              href: purchaseRequestPath(title.purchase_request_id),
+            },
+          ]
+        : []),
       ...(canSeeHistory
         ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
         : []),
@@ -457,6 +478,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 {title.description}
               </TextLink>
               <SecondLine title={title} />
+              <NoLongerOwedLine bill={title} />
               {notChargedOnly ? (
                 <span className="text-sm tabular-nums text-muted-foreground xl:hidden">
                   {NOT_CHARGED_LIST_TEXTS[notChargedWordsOf(kind, title.origin)].line(listNotChargedAmount(title))}
@@ -892,6 +914,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 <RowActions label={menuLabel(title)} actions={actions(title)} />
               </div>
               <SecondLine title={title} />
+              <NoLongerOwedLine bill={title} />
               {next && title.status !== "settled" ? (
                 <span className={cn("text-sm", title.overdue && "text-destructive")}>
                   {"Vence "}

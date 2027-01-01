@@ -59,6 +59,8 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
 
 ### Errors (the dialog stays open and keeps what was typed)
 
+A refusal that leaves only "Fechar" puts the focus on it; one with an action, on the action.
+
 | Answer | Where | Text |
 |---|---|---|
 | 422 `invalid` on `amount`, `settled_on`, `reason` | under the field, step 1 (a preview error in step 2 sends the person back to step 1 with the message) | the API's message |
@@ -66,6 +68,7 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
 | 422 `period_closed` | under "Data" | the API's message |
 | 422 `not_charged_origin_excluded`, `not_charged_receivable_only`, `title_reversed` | `Alert` destructive at the top | the API's message (the screen never offers these cases: it is a stale screen); "Fechar" |
 | 422 `offset_title_intercompany` | `Alert` destructive | "Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas." (proposed) |
+| 409 `category_name_in_use` (step 2; expense categories have both names of the broker's debit) | `Alert` destructive | the API's message; "Fechar" |
 | 409 `conflict` | `Alert` destructive | "Esta conta mudou desde que você abriu. Atualize e tente de novo." with `Atualizar` (closes the dialog and reads the conta) |
 | 409 `preview_stale` (step 2) | `Alert` warning | "A conta mudou depois da prévia. Confira de novo antes de confirmar." with `Conferir de novo` (asks the preview again and shows the new figures in step 2; nothing was written) |
 | 404 | the dialog closes | toast "Esta conta não existe mais." and the list or page is read again |
@@ -88,7 +91,7 @@ Reversed (the line keeps its text, gains the badge and a second line; never stru
 
 ```
 Não cobrado: R$ 1.240,00 · Combinado com o dono: não será cobrado. · Ana Souza, 14/12/2026   [Estornado]
-Estornado por Carlos Lima em 15/12/2026: Foi lançado na conta errada.
+Estornado por Cassio Lima em 15/12/2026: Foi lançado na conta errada.
 ```
 
 - Text pattern: "Não cobrado: {valor} · {motivo} · {quem}, {data}" and, when reversed, "Estornado por {quem} em {data}: {motivo do estorno}" as a **second line**, never joined to the first with "—" (approved; the PO spec's AC-6 still has the "—" and is to be updated). A payable reads "Perdoado pelo credor: …". Between companies the prefix is "Não cobrado entre companhias: …" and a muted second line gives the other side by name only, never its figures: "Feito junto com a {outra companhia}." (proposed).

@@ -199,10 +199,16 @@ impl RegisterCardUseCase {
                     .entries
                     .extend(opening.iter().cloned().map(Stored::New));
                 changes.credit.cards.push(credit);
-                let from = account.opening_on();
+                let opening_on = account.opening_on();
                 changes.accounts.push(Stored::New(account));
-                period_lock::commit_opening(&self.repositories, actor.company_id(), from, changes)
-                    .await
+                period_lock::commit_opening(
+                    &self.repositories,
+                    actor.company_id(),
+                    None,
+                    opening_on,
+                    changes,
+                )
+                .await
             }
         };
         written.map_err(refused)?;

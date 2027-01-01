@@ -119,7 +119,7 @@ function unitOf(line: MovementLine | null, fallback: QuantityUnit): QuantityUnit
   return productUnitSymbol(line?.unit) ?? fallback;
 }
 
-function grainQuantity(grams: number): string {
+export function grainQuantity(grams: number): string {
   return `${formatQuantity(grams, "sc")} (${formatQuantity(grams, "kg")})`;
 }
 
@@ -142,7 +142,7 @@ export function negativeTitle(line: MovementLine | null): string {
 function negativeQuestion(line: MovementLine | null): string {
   return isCompanyStock(line)
     ? "Estornar assim? Depois, registre a entrada ou a transferência que falta."
-    : "Estornar assim? Depois, faça uma transferência para ele.";
+    : `Estornar assim? Depois, transfira ${isGrain(line?.category) ? "grão" : "o produto"} para ele.`;
 }
 
 export function negativeConfirmText(

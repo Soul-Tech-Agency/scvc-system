@@ -8,6 +8,17 @@ Rules: `backend/crates/finance/docs/intercompany-payments.md`, "Paying the balan
 
 An `outline` button **"Baixar nas duas companhias"** after "Dar baixa", in the conta's header, only when `can_settle_both_sides` is `true` in `GET /titles/{id}` (`settlement:create` and `account:read` in **both** companies, something open). "Dar baixa" stays as it was and settles one side only.
 
+**While the API says what happens to one side alone** (`one_side_settlement` in `GET /titles/{id}`; absent while the server's switch is off, and then nothing here shows):
+
+| Value | On the conta's page | In the dialog "Dar baixa", opened from the page or from the list |
+|---|---|---|
+| `refused` | "Baixar nas duas companhias" is the main button and comes first; "Dar baixa" becomes `outline` | `info`: "Esta conta também existe na outra companhia. Use “Baixar nas duas companhias” para as duas ficarem iguais. “Dar baixa” serve só com juros, multa, desconto ou cartão de crédito, ou quando a data é anterior à abertura das contas de uma das duas.", with the button "Baixar nas duas companhias" (it asks before throwing away what was typed) |
+| `alone`, also when the other company has no account that can pay (none, or only credit cards) | as today | "Esta baixa vale só nesta companhia. O lado da outra não muda." |
+
+The API doesn't know the date yet when it answers `refused`: with a date before every account of one company was opened, it accepts "Dar baixa" on this side. So "Dar baixa" is never hidden, and the notice names the case.
+
+The refusal `settlement_one_side_only` shows the API's message in the dialog, what was filled in stays, and the conta is read again.
+
 ## 2. The dialog
 
 `GET /intercompany-settlements/both-sides?title_id=` fills it; skeletons while loading, `ErrorAlert` with "Tentar de novo" on failure.
@@ -33,6 +44,6 @@ A section after the links on "Contas entre companhias", drawn only when there is
 
 ## Open points
 
-- Whether "Dar baixa" should refuse these contas, since it settles one side only.
+- When `refused` is turned on (the owner's yes to the cases, with these two among them: the other company has no account that can pay, and a date before every account of one company was opened).
 - How to put right a pair that already differs.
 - Whether the estorno should require a new proof that the money went back. Today it keeps the proofs already attached.

@@ -14,7 +14,7 @@ The price is the heart of the screen, and the form offers exactly the three ways
 2. **Por um contrato:** the producer's open purchase contract for this product and this harvest. A fixed price takes the contract's price; a contract a fixar takes the lousa in effect plus the contract's adicional, and the purchase **is** the fixation (AC-4).
 3. **Definir depois:** the purchase is registered without a price and waits (Sem preço); the grain already moves.
 
-The lousa in effect is never typed nor chosen: the purchase's date and time decide it (a fixation closed at 11:00 and registered at 15:00 takes the 08:00 entry).
+The lousa is never chosen: the form takes the last one posted, whatever the purchase's date and time (CVR-05). The sections "Free price" and "The sacks above a fixed-price contract", at the end, win over what the text before them says of the lousa of a moment.
 
 **The taxes withheld** (`docs/product/features/purchase-tax-withholding.md`, `backend/crates/finance/docs/withholdings.md`) come between the price and the payment. The company withholds some taxes from what it pays the producer (the Funrural, today) and pays them to the government itself. Each active tax starts checked or not by the producer's own setting ("retido na nota" or "na folha") or, without one, by the tax's default; the clerk can change it for this purchase. The **gross value stays** what the grain costs; the producer's conta a pagar is the **net value**, the gross minus what was withheld, and the parcelas must add up to it. A company that registered no active tax sees none of this: the block and the extra lines of the "Resumo" are absent.
 
@@ -53,7 +53,7 @@ A spot purchase, desktop:
 | [ João da Silva           v ]      [ Milho                 v ]   |
 | Safra                              Data da compra   Hora da compra |
 | [ Milho 2025 · 600,00 sc  v ]      [ 09/03/2026 ][cal]  [ 11:00 ] |
-|                                               Vale a lousa deste horário. |
+|                                      A compra usa a última lousa lançada. |
 | Quantidade                                  Disponível: 600,00 sc |
 | [ 360,00 ] [ sc v ]  (21.600 kg)                     Usar tudo   |
 |                                                                  |
@@ -137,7 +137,7 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 | Safra | `HarvestSelect` of the product's crop, with "Sem safra" last; each option shows the producer's balance in it ("Milho 2025 · Disponível: 600,00 sc", needs `stock_balance:read`). Disabled until the product is chosen | yes (a harvest or "Sem safra") | the URL's `safra` or the contract's (it counts only together with `produto`; `safra=sem` opens the form on "Sem safra", which is how "Registrar compra" leads here from a refused purchase that had no harvest; any other id the registry does not find clears the field); else the harvest with the producer's largest balance above zero, marked "Sugerida" until the person chooses, the suggested one again too. The suggestion is only ever a harvest: "Sem safra" is never suggested, not even when it holds the producer's largest balance, so the field is never silently "Sem safra" (Q104) | "Escolha a safra ou marque Sem safra." · from the API: `harvest_crop_mismatch` | `harvest_id` (null for sem safra) |
 | Quantidade | `QuantityInput`, `sc` by default (7.2); the kilos are shown beside it | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." · from the API: `purchase_above_balance` | `quantity` (grams) |
 | Data da compra | `DateInput` | yes | today | "Informe a data da compra." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `purchased_on` |
-| Hora da compra | `TimeInput`, hh:mm, 44 px below 768 px; help "Vale a lousa deste horário." | yes | now, in Brasília | "Informe a hora da compra." · "Hora inválida. Use hh:mm." · "A data e a hora da compra não podem estar no futuro." (a moment typed after now) · from the API: `invalid` on `purchased_at` | `purchased_at`, sent for the three ways of pricing, "Definir depois" included |
+| Hora da compra | `TimeInput`, hh:mm, 44 px below 768 px; help "A compra usa a última lousa lançada." | yes | now, in Brasília | "Informe a hora da compra." · "Hora inválida. Use hh:mm." · "A data e a hora da compra não podem estar no futuro." (a moment typed after now) · from the API: `invalid` on `purchased_at` | `purchased_at`, sent for the three ways of pricing, "Definir depois" included |
 | Preço | `RadioGroup`: "Pela lousa do dia", "Por um contrato", "Definir depois" | yes | "Por um contrato" when the URL has `contrato`; else "Pela lousa do dia" | "Escolha como a compra será precificada." | the shape of the price (below) |
 | Lousa usada | read-only text (below) | yes (lousa and contract a fixar) | the entry in effect at the purchase's moment | "Lance a lousa ou mude a data ou a hora." · "A lousa ainda não foi carregada." · from the API: `board_price_missing`, `board_price_not_in_effect` | `spot_price.board_price_id` (the contract case: `contract.board_price_id`); both are optional in the API, but the form always sends the one shown |
 | Adicional por saca | `MoneyInput` with the addon "por saca", zero allowed | yes (lousa) | R$ 0,00 | "Informe o adicional. Use R$ 0,00 se não houver." | `spot_price.premium` (cents; optional in the API, where it defaults to 0) |
@@ -485,7 +485,7 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 | no product found, more than one, or another one chosen, and the note has one item | Produto | "Na nota: MILHO EM GRAOS, NCM 1005.90.10." |
 | another unit | Quantidade | "Na nota: 25 BAG a R$ 1.200,00." |
 | the note's month was closed before the note arrived | Data da compra | "A nota é de 28/10/2026, 09:30. O mês 10/2026 está fechado: a compra sai com a data de hoje." Once another date is typed, it ends in "está fechado." |
-| the value isn't the note's total | Resumo | "O total da nota é R$ 30.000,00: R$ 500,00 a mais que esta compra." (or "a menos"). Never blocks; absent without a price |
+| the value isn't the note's total | Resumo | "O total da nota é R$ 30.000,00: R$ 500,00 a mais que esta compra." (or "a menos"), with the attention icon of "acima da lousa" (`TriangleAlert`, `text-warning`). Never blocks; absent without a price |
 
 - The focus starts on the first field the note couldn't fill; when it filled all, on "Produtor".
 - "Registrar e adicionar outra" is absent: a note has one purchase.

@@ -3,6 +3,7 @@ use chrono::{Duration, NaiveDate};
 
 use super::*;
 use crate::enterprise::value_objects::calendar::today;
+use crate::infra::database::dashboard_chart_queries::find_open_by_due;
 
 const READS: &[&str] = &["title:read", "account:read"];
 
@@ -226,6 +227,65 @@ async fn what_is_left_of_the_freight_of_an_undone_purchase_is_told_apart(pool: P
     assert_eq!(undone["undone"], amounts(0, 6_000));
     assert_eq!(undone["overdue"], amounts(0, 0));
     assert_eq!(undone["lines"], json!([]));
+}
+
+/// AC-7: the forecast, the dashboard, the warning of the same expense, the troca and the attached
+/// nota read a purchase to come as any other.
+#[sqlx::test(migrations = false)]
+async fn nothing_but_the_stock_waits_for_the_goods_of_a_purchase(pool: PgPool) {
+    let api = api(&pool).await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.buyer, "purchased_on": today(),
+                "category_id": api.category("Combustível").await,
+                "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 50_000 }],
+                "installments": [{ "due_on": on(5), "amount": 50_000 }]
+            }),
+        )
+        .await;
+    let purchase_id = Uuid::parse_str(&id(&purchase)).unwrap();
+    let alike = format!("/input-purchases/alike?supplier_id={}", api.buyer);
+    let read = async || {
+        let mut conn = pool.acquire().await.unwrap();
+        (
+            api.forecast(None, 30).await,
+            find_open_by_due(&mut conn, api.company_id, today(), on(60))
+                .await
+                .unwrap(),
+            api.ok(Method::GET, &alike, None).await,
+            find_operation_ids(
+                &pool,
+                api.company_id,
+                OperationKind::InputPurchase,
+                &[purchase_id],
+            )
+            .await
+            .unwrap(),
+        )
+    };
+    let arrived = read().await;
+
+    sqlx::query("UPDATE finance.input_purchases SET awaits_delivery = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let to_come = read().await;
+    api.contract(
+        "sale",
+        1_500,
+        json!({
+            "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "term",
+            "payment_term_days": 30, "barter": { "input_purchase_ids": [purchase["id"]] }
+        }),
+    )
+    .await;
+
+    assert_eq!(arrived.0["lines"][0]["payable"], 50_000);
+    assert_eq!(arrived.2["data"]["total"], 1);
+    assert_eq!(arrived.3, [purchase_id]);
+    assert_eq!(to_come, arrived);
 }
 
 #[sqlx::test(migrations = false)]

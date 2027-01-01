@@ -12,6 +12,7 @@ import {
 } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import { MONTH_CLOSED } from "./closed-month";
+import { SALE_HAS_NOTE } from "./ticket-view";
 
 export const REVIEW_PATH = "/balanca/revisao";
 export const REMOVALS_HREF = `${REVIEW_PATH}?aba=exclusoes`;
@@ -133,6 +134,7 @@ export function reviewReasonText(
   if (code === "stock_rejected" && stockRejection === "title_has_settlements") {
     return { text: "A conta da venda ou da retirada tem baixa. Estorne a baixa antes de estornar o ticket.", known: true };
   }
+  if (code === "stock_rejected" && stockRejection === "sale_invoiced") return { text: SALE_HAS_NOTE, known: true };
   if (code === "stock_rejected") {
     return { text: `O estoque recusou o estorno: ${stockRejection ?? ""}.`, known: true };
   }
@@ -191,9 +193,26 @@ export function linkAmountText(link: TicketLink): string | null {
   const amount = link.detail?.title_amount_cents;
   if (amount === null || amount === undefined) return null;
   const settled = link.detail?.title_settled_cents;
-  return settled === null || settled === undefined
-    ? formatMoney(amount)
-    : `${formatMoney(amount)}, baixado ${formatMoney(settled)}`;
+  if (settled === null || settled === undefined) return formatMoney(amount);
+  const deducted = link.detail?.title_advance_cents ?? 0;
+  return [
+    formatMoney(amount),
+    ...(deducted > 0 ? [`abatido ${formatMoney(deducted)}`] : []),
+    ...(deducted === 0 || settled > deducted ? [`baixado ${formatMoney(settled - deducted)}`] : []),
+  ].join(", ");
+}
+
+export function advanceReturned(links: readonly TicketLink[]): number {
+  const bills = new Map(
+    links.flatMap(({ detail }) => (detail?.title_id ? [[detail.title_id, detail] as const] : [])),
+  );
+  let deducted = 0;
+  let settled = 0;
+  for (const bill of bills.values()) {
+    deducted += bill.title_advance_cents ?? 0;
+    settled += bill.title_settled_cents ?? 0;
+  }
+  return settled === deducted ? deducted : 0;
 }
 
 export function hasNfe(links: readonly TicketLink[]): TicketLink | null {

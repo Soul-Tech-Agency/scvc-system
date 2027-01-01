@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carries::AdvanceCarries;
 use super::{label_ids, month_range};
 use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentFilter;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
@@ -25,6 +26,9 @@ pub struct ListEmployeePaymentsResponse {
     pub amount: i64,
     pub labels: Labels,
     pub undeducted_advances: HashMap<Uuid, i64>,
+    pub carries: AdvanceCarries,
+    /// What the filtered advances still have for the next salaries.
+    pub waiting_advances: i64,
 }
 
 pub struct ListEmployeePaymentsUseCase {
@@ -63,11 +67,14 @@ impl ListEmployeePaymentsUseCase {
             .employee_payments
             .list(actor.company_id(), &filter, &page)
             .await?;
-        let ids: Vec<Uuid> = payments.items.iter().map(EmployeePayment::id).collect();
-        let undeducted_advances = self
-            .repositories
-            .employee_payments
-            .undeducted_advances(actor.company_id(), &ids)
+        let mut employees = payments.waiting_employees;
+        employees.extend(payments.items.iter().map(EmployeePayment::employee_id));
+        employees.sort_unstable();
+        employees.dedup();
+        let carries =
+            AdvanceCarries::load(&self.repositories, actor.company_id(), &employees).await?;
+        let undeducted_advances = carries
+            .undeducted(&self.repositories, actor.company_id(), &payments.items)
             .await?;
         let labels = load_labels(
             &self.repositories,
@@ -83,6 +90,8 @@ impl ListEmployeePaymentsUseCase {
             data: payments.items,
             labels,
             undeducted_advances,
+            waiting_advances: carries.waiting(&filter),
+            carries,
         })
     }
 }

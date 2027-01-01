@@ -4,14 +4,17 @@ use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::Repositories;
+use crate::application::usecases::contract_advance::undo_deduction::only_deducted;
 
 const TITLE_HAS_SETTLEMENTS: &str = "title_has_settlements";
 pub const NOT_CHARGED_LIVE: &str = "Estorne o Não cobrado antes.";
 pub const ENCONTRO_LIVE: &str = "Estorne o encontro de contas antes.";
+pub const DEDUCTION_LIVE: &str = "Desfaça o abatimento do adiantamento antes.";
 
 /// The refusal a path answers: a `title_has_settlements` gets the NC-19 text when any of
 /// `title_ids` has a live `not_charged` or `creditor_forgave`, or says to reverse the encontro when
-/// one has a live `encontro`; any other refusal is kept.
+/// one has a live `encontro`, or to undo the deduction when only a contract's advance settles them;
+/// any other refusal is kept.
 pub async fn settled_refusal(
     repositories: &Repositories,
     company_id: Uuid,
@@ -28,14 +31,20 @@ pub async fn settled_refusal(
         return refusal;
     }
     let settlements = &repositories.settlements;
-    let text = match settlements.has_live_encontro(company_id, title_ids).await {
-        Ok(true) => Ok(Some(ENCONTRO_LIVE)),
-        Ok(false) => settlements
+    let text: Result<Option<&str>, UseCaseError> = async {
+        if settlements.has_live_encontro(company_id, title_ids).await? {
+            return Ok(Some(ENCONTRO_LIVE));
+        }
+        if settlements
             .has_live_not_charged(company_id, title_ids)
-            .await
-            .map(|live| live.then_some(NOT_CHARGED_LIVE)),
-        Err(error) => Err(error),
-    };
+            .await?
+        {
+            return Ok(Some(NOT_CHARGED_LIVE));
+        }
+        let deducted = only_deducted(repositories, company_id, title_ids).await?;
+        Ok(deducted.then_some(DEDUCTION_LIVE))
+    }
+    .await;
     match text {
         Ok(Some(text)) => {
             match &mut refusal {
@@ -50,7 +59,7 @@ pub async fn settled_refusal(
             refusal
         }
         Ok(None) => refusal,
-        Err(error) => error.into(),
+        Err(error) => error,
     }
 }
 

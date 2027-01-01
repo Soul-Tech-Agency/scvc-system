@@ -104,6 +104,41 @@ function refusePreview(code: string, message: string) {
   );
 }
 
+type Recipient = components["schemas"]["IssueRecipientData"];
+
+const CHOOSE = "Escolha o CNPJ do comprador para esta nota.";
+const GONE = "Este CNPJ não está mais no cadastro. Escolha outro.";
+const north: Recipient = { id: "n", unit_name: "Filial Norte", document: "11222333000262", missing: [] };
+const south: Recipient = { id: "s", unit_name: "Filial Sul", document: "11222333000343", missing: ["address"] };
+const unnamed: Recipient = { id: "m", unit_name: null, document: "11222333000181", missing: [] };
+
+function serveRecipients(read: () => Recipient[]) {
+  const asked: string[] = [];
+  server.use(
+    http.get("/invoices/issue/recipients", ({ request, response }) => {
+      asked.push(new URL(request.url).searchParams.get("sale_id") ?? "");
+      return response(200).json({ data: { documents: read() } });
+    }),
+  );
+  return asked;
+}
+
+function previewByRecipient(refusals: Readonly<Record<string, { status: 404 | 422; body: unknown }>> = {}) {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/invoices/issue/preview", async ({ request, response }) => {
+      const body = (await request.json()) as { recipient_document_id?: string };
+      sent.push(body);
+      const id = body.recipient_document_id;
+      if (!id) return response(422).json(errorBody("recipient_document_required", CHOOSE, "recipient_document_id"));
+      const refusal = refusals[id];
+      if (refusal) return response.untyped(Response.json(refusal.body, { status: refusal.status }));
+      return response(200).json({ data: anInvoicePreview({ vehicles: [tractor] }) });
+    }),
+  );
+  return sent;
+}
+
 afterEach(() => {
   toast.dismiss();
 });
@@ -590,5 +625,197 @@ describe("IssueInvoiceDialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     release();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("IssueInvoiceDialog with a buyer's CNPJs", () => {
+  it.each([
+    ["from the stock", sale],
+    ["from a ticket", ticketSale],
+  ])("asks and reads nothing more for a buyer with one CNPJ: %s", async (_origin, value) => {
+    environment("production");
+    answerPreview([]);
+    const asked = serveRecipients(() => [unnamed]);
+    const sent = answerIssue(201, { data: anInvoice() });
+    renderInCompany(<Host value={value} />);
+
+    const dialog = await open();
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled());
+    expect(within(dialog).queryByText("CNPJ do comprador")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+    await waitFor(() => expect(sent).toEqual([{ sale_id: "s1", additional_info: null }]));
+    expect(asked).toEqual([]);
+  });
+
+  it("offers every CNPJ with nothing marked, refuses without a choice, and sends the chosen one", async () => {
+    environment("production");
+    const previews = previewByRecipient();
+    const asked = serveRecipients(() => [north, south, unnamed]);
+    const sent = answerIssue(201, { data: anInvoice() });
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    const first = await within(dialog).findByRole("radio", { name: "Filial Norte" });
+    expect(first).toHaveAccessibleDescription("11.222.333/0002-62");
+    expect(within(dialog).getByRole("radio", { name: "Filial Sul" })).toHaveAccessibleDescription(
+      "11.222.333/0003-43 · Falta endereço",
+    );
+    expect(within(dialog).getByRole("radio", { name: "Sem nome" })).toHaveAccessibleDescription("11.222.333/0001-81");
+    for (const radio of within(dialog).getAllByRole("radio")) expect(radio).not.toBeChecked();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(asked).toEqual(["s1"]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+    await waitFor(() => expect(first).toHaveFocus());
+    expect(first).toHaveAccessibleDescription(`11.222.333/0002-62 ${CHOOSE}`);
+    expect(sent).toEqual([]);
+
+    await userEvent.click(first);
+    expect(first).toHaveAccessibleDescription("11.222.333/0002-62");
+    expect(await within(dialog).findByRole("combobox", { name: "UF da placa ABC1D23" })).toBeInTheDocument();
+    expect(previews).toEqual([{ sale_id: "s1" }, { sale_id: "s1", recipient_document_id: "n" }]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          sale_id: "s1",
+          recipient_document_id: "n",
+          additional_info: null,
+          vehicles: [{ plate: "ABC1D23", uf: "SP" }],
+        },
+      ]),
+    );
+  });
+
+  it("asks when the issue is refused for the choice, on a sale without a preview, and keeps the text", async () => {
+    environment("production");
+    serveRecipients(() => [north, unnamed]);
+    const sent = answerIssue(422, errorBody("recipient_document_required", CHOOSE, "recipient_document_id"));
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    await userEvent.type(within(dialog).getByRole("textbox"), "Pedido 7");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(CHOOSE);
+
+    const first = await within(dialog).findByRole("radio", { name: "Filial Norte" });
+    await waitFor(() => expect(first).toHaveFocus());
+    await userEvent.click(first);
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ sale_id: "s1", recipient_document_id: "n", additional_info: "Pedido 7" });
+  });
+
+  it("shows the refusal of an incomplete branch, and goes on with another one", async () => {
+    const message =
+      "O cadastro da unidade Filial Sul está incompleto: falta o endereço. Complete-o antes de emitir a nota.";
+    environment("production");
+    previewByRecipient({ s: { status: 422, body: errorBody("recipient_incomplete", message) } });
+    serveRecipients(() => [north, south]);
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "Filial Sul" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(within(alert).getByRole("link", { name: "Completar o cadastro de Empresa B" })).toHaveAttribute(
+      "href",
+      "/parceiros/b1",
+    );
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeDisabled();
+
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Filial Norte" }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled());
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("reads the list again when the chosen CNPJ left the registration before the preview", async () => {
+    environment("production");
+    let documents = [north, south, unnamed];
+    previewByRecipient({ s: { status: 404, body: errorBody("not_found", GONE, "recipient_document_id") } });
+    serveRecipients(() => documents);
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    const removed = await within(dialog).findByRole("radio", { name: "Filial Sul" });
+    documents = [north, unnamed];
+    await userEvent.click(removed);
+    expect(await within(dialog).findByText(GONE)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByRole("radio", { name: "Filial Sul" })).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("radio", { name: "Filial Norte" })).not.toBeChecked();
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: "Filial Norte" })).toHaveFocus());
+    expect(within(dialog).queryByRole("button", { name: "Conferir as notas" })).not.toBeInTheDocument();
+  });
+
+  it("reads the list again when the chosen CNPJ left the registration before the issue", async () => {
+    environment("production");
+    let documents = [north, unnamed];
+    previewByRecipient();
+    serveRecipients(() => documents);
+    server.use(
+      http.post("/invoices/issue", ({ response }) =>
+        response(404).json(errorBody("not_found", GONE, "recipient_document_id")),
+      ),
+    );
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "Filial Norte" }));
+    await within(dialog).findByRole("combobox", { name: "UF da placa ABC1D23" });
+    documents = [unnamed];
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+    expect(await within(dialog).findByText(GONE)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(1));
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: "Sem nome" })).toHaveFocus());
+    expect(within(dialog).queryByRole("button", { name: "Conferir as notas" })).not.toBeInTheDocument();
+  });
+
+  it("says that the buyer has no CNPJ left, with the way to fix it", async () => {
+    environment("production");
+    previewByRecipient();
+    serveRecipients(() => []);
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Não é possível emitir NF-e: o destinatário Empresa B está sem CPF/CNPJ.");
+    expect(alert).not.toHaveTextContent("Não foi possível carregar");
+    expect(within(alert).getByRole("link", { name: "Completar o cadastro de Empresa B" })).toHaveAttribute(
+      "href",
+      "/parceiros/b1",
+    );
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeDisabled();
+  });
+
+  it("holds the issue while the CNPJs cannot be read, and reads them again", async () => {
+    environment("production");
+    previewByRecipient();
+    server.use(
+      http.get("/invoices/issue/recipients", ({ response }) => response(502).json(errorBody("gateway_error", "Falhou."))),
+    );
+    renderInCompany(<Host value={ticketSale} />);
+
+    const dialog = await open();
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Não foi possível carregar os CNPJs do comprador.");
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeDisabled();
+    serveRecipients(() => [north, unnamed]);
+    await userEvent.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(dialog).findByRole("radio", { name: "Filial Norte" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled();
+  });
+
+  it("does not send a carrier with several CNPJs to complete the registration", async () => {
+    const message = "O transportador Transportes Exemplo tem mais de um CNPJ, e a nota leva um só.";
+    environment("production");
+    answerIssue(422, errorBody("carrier_incomplete", message));
+    renderInCompany(<Host />, { membership: restrictedTo("invoice:create", "sale:read") });
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).not.toHaveTextContent("completar o CPF/CNPJ do transportador");
   });
 });

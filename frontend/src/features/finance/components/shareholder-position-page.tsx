@@ -39,6 +39,7 @@ import { SHAREHOLDER_TEXTS, partnerNameOf } from "../lib/shareholder-texts";
 import { ReferencePriceDialog, UnmarkBillDialog, type UnmarkTarget } from "./shareholder-dialogs";
 import { netFigureText } from "./shareholder-net";
 import {
+  AdvancesList,
   CompanyOwesTable,
   FarmsSection,
   GrainDebtList,
@@ -47,6 +48,7 @@ import {
   OpenReceivablesTable,
   PaidBillsTable,
   PositionSection,
+  ReturnsSection,
   TruncatedNotice,
   grainLineKey,
 } from "./shareholder-position-sections";
@@ -267,11 +269,17 @@ function PositionView({
           />
           <CompanyOwesTable
             lines={position.company_owes.open_payables}
-            total={position.company_owes.total}
+            total={position.company_owes.total - (position.company_owes.to_return?.total ?? 0)}
             truncated={position.company_owes.open_payables_truncated}
             canReadTitles={access.canReadTitles}
           />
           <p className="text-sm text-muted-foreground">{t.companyOwesFootnote}</p>
+          <ReturnsSection
+            id="devolver-ao-socio"
+            heading={t.returnsToHimHeading}
+            returns={position.company_owes.to_return}
+            titlesPath={access.canReadTitles ? t.receivablesPath : null}
+          />
         </PositionSection>
         <Separator />
         <PositionSection id="socio-deve" heading={t.shareholderOwesHeading} level={2} total={owes.total}>
@@ -323,6 +331,19 @@ function PositionView({
               />
               <p className="text-sm text-muted-foreground">{t.grainFootnote}</p>
             </PositionSection>
+            {owes.advances && owes.advances.total > 0 ? (
+              <PositionSection id="adiantamentos" heading={t.advancesHeading} level={3} total={owes.advances.total}>
+                <TruncatedNotice show={owes.advances.truncated} />
+                <AdvancesList lines={owes.advances.items} />
+                <p className="text-sm text-muted-foreground">{t.advancesFootnote}</p>
+              </PositionSection>
+            ) : null}
+            <ReturnsSection
+              id="socio-devolve"
+              heading={t.returnsFromHimHeading}
+              returns={owes.to_return}
+              titlesPath={access.canReadTitles ? t.payablesPath : null}
+            />
           </div>
         </PositionSection>
         <FarmsSection debts={position.farm_debts ?? []} notLinked={position.farms_not_linked ?? []} />

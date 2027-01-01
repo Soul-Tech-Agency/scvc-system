@@ -698,7 +698,7 @@ mod tests {
                 IMPLIED_PERMISSIONS,
             );
 
-            assert!(permissions.contains("title:read"));
+            assert!(!permissions.contains("title:read"));
             assert!(!permissions.contains("salary:read"));
             assert!(!assistant_actor(permissions).hides_pay());
         }

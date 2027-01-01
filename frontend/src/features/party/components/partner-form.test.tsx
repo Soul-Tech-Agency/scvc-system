@@ -75,6 +75,7 @@ async function fillAddress() {
   await paste("Bairro", "Centro");
   await userEvent.click(screen.getByRole("combobox", { name: "UF" }));
   await userEvent.click(screen.getByRole("option", { name: "SP · São Paulo" }));
+  await userEvent.click(screen.getByRole("button", { name: "Digitar o município e o código" }));
   await paste("Município", "Marília");
   await paste("Código IBGE do município", "3529005");
 }

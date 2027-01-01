@@ -27,7 +27,7 @@ function rows(count: number) {
   );
 }
 
-function serveCash(count: number, total?: number) {
+function serveCash(count: number, total?: number, movements = rows(count)) {
   serveMonth(() => aMonthDetail());
   serveReconciliation(() =>
     aReconciliation({
@@ -38,7 +38,7 @@ function serveCash(count: number, total?: number) {
       missing_in_statement: [],
     }),
   );
-  return serveMovements(rows(count), total);
+  return serveMovements(movements, total);
 }
 
 describe("CashMovements (m6)", () => {
@@ -56,6 +56,15 @@ describe("CashMovements (m6)", () => {
     expect(count.parentElement).toHaveTextContent("Mostrando 50 de 132 · Ver no extrato completo");
     expect(served.queries[0]?.get("per_page")).toBe("50");
     expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("draws a payroll line the member may not see as in the extrato (#158)", async () => {
+    const [plain, hidden] = rows(2);
+    serveCash(2, 2, [plain, { ...hidden, description: "Pagamento de pessoal", payroll_hidden: true }]);
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+
+    expect((await screen.findByText("Pagamento de pessoal")).parentElement).toHaveClass("text-muted-foreground");
+    expect(screen.getByText("Movimento 1").closest("td")).not.toHaveClass("text-muted-foreground");
   });
 
   it("formats a total in the thousands with the pt-BR separator", async () => {

@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
 import { ADVANCE_USE, CREDIT_USE, CUSTOMER_CREDIT_TEXTS } from "../lib/customer-credit-texts";
+import { ADVANCE_TEXTS, deductionOnBill, undoDeductionName } from "../lib/contract-advances";
 import { ENCONTRO_LABEL } from "../lib/encontro-texts";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
@@ -103,6 +104,7 @@ import {
 import { MACHINE_TEXTS } from "./machine-field";
 import { PaidByOtherDialog, UndoPaidByOtherDialog, type UndoTarget } from "./paid-by-other-dialogs";
 import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
+import { PURCHASE_REQUEST_TEXTS, PurchaseRequestValue } from "./purchase-request-value";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
@@ -119,9 +121,11 @@ import { BOTH_SIDES_TEXTS, alsoSettledIn } from "../shared-accounts/texts";
 import { BrokerageContractLink, OriginLink, TitleOrigin, useOriginHref } from "./title-origin";
 import { TitleSalaryLines } from "./salary-advances";
 import { ENCONTRO_SETTLED } from "../lib/encontro-texts";
+import { noLongerOwedText, takesNothingMore } from "../lib/no-longer-owed";
 import { useTitleEncontros } from "./title-encontros";
 import { useTitleNotCharged } from "./title-not-charged";
 import { TitleReversals } from "./title-reversals";
+import { useTitleAdvance } from "./title-advance";
 import {
   installmentMoney,
   installmentNotCharged,
@@ -151,6 +155,8 @@ export const TITLE_PAGE_TEXTS = {
   installmentsCaption: "Parcelas da conta",
   settlementsCaption: "Baixas da conta",
   noSettlements: "Nenhuma baixa nesta conta.",
+  seeSettlements: "Ver as baixas",
+  installmentNoLongerOwed: "Não é mais devida",
   history: "Ver o histórico desta conta",
   settle: "Dar baixa",
   edit: "Editar",
@@ -203,9 +209,33 @@ function SectionHeading({
   );
 }
 
-function OperationNotice({ title }: { title: TitleDetail }) {
+function OperationNotice({ title, onSeeSettlements }: { title: TitleDetail; onSeeSettlements: () => void }) {
   const href = useOriginHref(title);
   const advice = useSettlementAdvice();
+  if (title.no_longer_owed_amount) {
+    const words = originWords(title.origin);
+    return (
+      <Alert variant="warning" role="status">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-1">
+          {title.origin_status === "reverted" ? (
+            <p>{`${capitalizedOrigin(title.origin)} foi desfeita no estoque, mas esta conta já tinha baixa e foi mantida.`}</p>
+          ) : null}
+          <p>{advice(noLongerOwedText(title.no_longer_owed_amount))}</p>
+          {title.settlements.length > 0 ? (
+            <Button type="button" variant="outline" size="sm" className="text-foreground max-md:h-11" onClick={onSeeSettlements}>
+              {TITLE_PAGE_TEXTS.seeSettlements}
+            </Button>
+          ) : null}
+          {href ? (
+            <Link href={href} className="font-medium">
+              {`Ver ${words.definite}`}
+            </Link>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    );
+  }
   if (title.origin_status === "reverted") {
     const words = originWords(title.origin);
     return (
@@ -322,11 +352,12 @@ function CreatedByNotice({ title }: { title: TitleDetail }) {
 
 const SELF_EXPLAINED_ORIGINS: readonly string[] = ["manual", BROKERAGE_ORIGIN, WITHHELD_TAX_ORIGIN];
 
-function OriginNotices({ title }: { title: TitleWithPaymentAccount }) {
-  const isUndone = title.origin_status === "reverted" || title.origin_status === "canceled";
+function OriginNotices({ title, onSeeSettlements }: { title: TitleWithPaymentAccount; onSeeSettlements: () => void }) {
+  const isUndone =
+    title.origin_status === "reverted" || title.origin_status === "canceled" || takesNothingMore(title);
   return (
     <>
-      <OperationNotice title={title} />
+      <OperationNotice title={title} onSeeSettlements={onSeeSettlements} />
       {title.origin === BROKERAGE_ORIGIN ? <BrokerageNotice brokerageId={title.origin_id} /> : null}
       {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice title={title} /> : null}
       <WaitingForNoteNotice title={title} />
@@ -402,15 +433,21 @@ function InstallmentStatus({
   installment,
   kind,
   origin,
+  undone,
 }: {
   installment: Installment;
   kind: TitleKind;
   origin: string;
+  undone: boolean;
 }) {
+  const status = installmentStatusOf(installment);
+  if (undone && status === "open") {
+    return <StatusBadge variant="secondary" icon={Undo2} label={TITLE_PAGE_TEXTS.installmentNoLongerOwed} />;
+  }
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <TitleStatusBadge
-        status={installmentStatusOf(installment)}
+        status={status}
         kind={kind}
         origin={origin}
         offsetOnly={installment.encontro === installment.settled_money}
@@ -574,7 +611,7 @@ function InstallmentsSection({
                   </TableCell>
                   <TableCell className="px-3">
                     <span className="flex flex-col gap-1.5 py-1">
-                      <InstallmentStatus installment={installment} kind={kind} origin={title.origin} />
+                      <InstallmentStatus installment={installment} kind={kind} origin={title.origin} undone={takesNothingMore(title)} />
                       <InstallmentReimbursement
                         installment={installment}
                         store={title.partner_name}
@@ -627,7 +664,7 @@ function InstallmentsSection({
                   <Money value={installment.open} />
                 </dd>
               </dl>
-              <InstallmentStatus installment={installment} kind={kind} origin={title.origin} />
+              <InstallmentStatus installment={installment} kind={kind} origin={title.origin} undone={takesNothingMore(title)} />
               <InstallmentReimbursement
                 installment={installment}
                 store={title.partner_name}
@@ -793,6 +830,7 @@ function SettlementsSection({
   canRedo,
   headingRef,
   onReverse,
+  onUndoDeduction,
   onRedo,
   companyId,
   onRefund,
@@ -807,6 +845,7 @@ function SettlementsSection({
   canRedo: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onReverse: (settlement: Settlement) => void;
+  onUndoDeduction: ((settlement: Settlement) => void) | null;
   onRedo: (settlement: Settlement) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 1280px)", true);
@@ -817,6 +856,22 @@ function SettlementsSection({
   const canReadPayments = useCan("settlement:read");
   const showsReceiptLine = (settlement: Settlement) =>
     !restrictedDocuments && settlement.offset === null && !movesNoMoney(settlement.offset_purpose) && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+  const undoDeductionButton = (settlement: Settlement, wide: boolean) =>
+    onUndoDeduction && settlement.offset_purpose === ADVANCE_USE && settlement.offset_id !== null ? (
+      <Button
+        type="button"
+        variant="outline"
+        size={wide ? "default" : "sm"}
+        aria-label={undoDeductionName(
+          settlement.settled_on,
+          deductionOnBill(title.settlements, settlement.offset_id).amount,
+        )}
+        onClick={() => onUndoDeduction(settlement)}
+        className={cn(wide && "flex-1")}
+      >
+        {ADVANCE_TEXTS.undoDeduction}
+      </Button>
+    ) : null;
   const reverseButton = (settlement: Settlement, wide: boolean) =>
     canReverse && !movesNoMoney(settlement.offset_purpose) && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
@@ -956,6 +1011,7 @@ function SettlementsSection({
                   <TableCell className="px-2 text-right">
                     <span className="flex justify-end gap-2">
                       {redoButton(settlement, false)}
+                      {undoDeductionButton(settlement, false)}
                       {actionsMenu(settlement) ?? reverseButton(settlement, false)}
                     </span>
                   </TableCell>
@@ -1045,6 +1101,7 @@ function SettlementsSection({
               {(canRedo && canRedoSettlement(settlement)) || (canReverse && !actionsMenu(settlement)) ? (
                 <div className="flex gap-2">
                   {redoButton(settlement, true)}
+                  {undoDeductionButton(settlement, true)}
                   {actionsMenu(settlement) ? null : reverseButton(settlement, true)}
                 </div>
               ) : null}
@@ -1103,7 +1160,7 @@ function TitleView({
   companyId: string | undefined;
 }) {
   const router = useRouter();
-  const canSettle = useCan("settlement:create");
+  const canSettle = useCan("settlement:create") && !takesNothingMore(title);
   const canReverse = useCan("settlement:delete");
   const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
   const advice = useSettlementAdvice();
@@ -1135,6 +1192,7 @@ function TitleView({
   const shareholderMark = useTitleShareholderMark(title);
   const notCharged = useTitleNotCharged(title, kind, companyId);
   const encontros = useTitleEncontros(title, kind, settlementsHeading);
+  const advance = useTitleAdvance(title, companyId, settlementsHeading);
   const [markingOther, setMarkingOther] = useState(false);
   const [undoing, setUndoing] = useState<UndoTarget | null>(null);
   const [confirmingUndo, setConfirmingUndo] = useState(false);
@@ -1193,6 +1251,18 @@ function TitleView({
 
   const leave = () => router.push(listPath);
 
+  const bothFirst = title.one_side_settlement === "refused";
+  const bothSidesButton = title.can_settle_both_sides ? (
+    <Button
+      type="button"
+      variant={bothFirst ? "default" : "outline"}
+      className="max-sm:w-full"
+      onClick={() => setSettlingBoth(true)}
+    >
+      {BOTH_SIDES_TEXTS.action}
+    </Button>
+  ) : null;
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 xl:max-w-5xl xl:[&>*:not([data-full-width])]:max-w-3xl">
       <DocumentTitle title={title.description} />
@@ -1216,21 +1286,20 @@ function TitleView({
         }
         actions={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
+            {bothFirst ? bothSidesButton : null}
             {canSettle && !["settled", "not_charged", "reversed"].includes(title.status) ? (
               <Button
                 type="button"
+                variant={bothFirst ? "outline" : "default"}
                 className="max-sm:w-full"
                 onClick={() => setSettling({ number: null })}
               >
                 {TITLE_PAGE_TEXTS.settle}
               </Button>
             ) : null}
+            {advance.button}
             {encontros.button}
-            {title.can_settle_both_sides ? (
-              <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setSettlingBoth(true)}>
-                {BOTH_SIDES_TEXTS.action}
-              </Button>
-            ) : null}
+            {bothFirst ? null : bothSidesButton}
             {canUpdate && !isEmptiedGuide(title) ? (
               <Button asChild variant="outline">
                 <Link href={titleEditPath(title.id, kind)}>{TITLE_PAGE_TEXTS.edit}</Link>
@@ -1240,8 +1309,9 @@ function TitleView({
           </div>
         }
       />
-      <OriginNotices title={title} />
+      <OriginNotices title={title} onSeeSettlements={() => settlementsHeading.current?.focus()} />
       <CustomerCreditNotice title={title} companyId={companyId} />
+      {advance.notice}
       <section aria-labelledby="a-conta" className="flex flex-col gap-3">
         <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
         <LabeledValueList>
@@ -1271,6 +1341,21 @@ function TitleView({
               )
             }
           />
+          {title.purchase_request_id ? (
+            <LabeledValue
+              label={PURCHASE_REQUEST_TEXTS.label}
+              value={
+                <span className="flex flex-col">
+                  <span>
+                    <PurchaseRequestValue id={title.purchase_request_id} number={title.purchase_request_number} />
+                  </span>
+                  {title.purchase_request_number ? (
+                    <span className="text-sm text-muted-foreground">{PURCHASE_REQUEST_TEXTS.expense}</span>
+                  ) : null}
+                </span>
+              }
+            />
+          ) : null}
           {title.planting_id ? (
             <LabeledValue
               label={PLANTING_TEXTS.filter}
@@ -1290,11 +1375,12 @@ function TitleView({
           ) : null}
           <LabeledValue
             label={texts.settledAmount}
-            value={<Money value={title.settled_amount - (title.encontro_amount ?? 0)} />}
+            value={<Money value={title.settled_amount - (title.encontro_amount ?? 0) - advance.deducted} />}
           />
           {title.encontro_amount ? (
             <LabeledValue label={ENCONTRO_SETTLED[kind]} value={<Money value={title.encontro_amount} />} />
           ) : null}
+          {advance.row}
           {notCharged.row}
           <LabeledValue
             label={guideFigures ? GUIDES_TEXTS.open : "Em aberto"}
@@ -1333,6 +1419,7 @@ function TitleView({
             setReversing(settlement);
           }
         }}
+        onUndoDeduction={advance.onUndo}
         onRedo={askRedo}
         companyId={companyId}
         onRefund={(payment) => {
@@ -1354,6 +1441,7 @@ function TitleView({
         </TextLink>
       ) : null}
       {encontros.dialogs}
+      {advance.dialogs}
       <SettlementDialog
         open={settling !== null && !stillListed}
         onOpenChange={(open) => {
@@ -1409,7 +1497,7 @@ function TitleView({
         onOpenChange={(open) => {
           if (!open) setReversing(null);
         }}
-        undone={title.origin_status === "reverted"}
+        undone={title.origin_status === "reverted" || takesNothingMore(title)}
         onReversed={() => {
           if (redoing && reversing) {
             settled.current = true;

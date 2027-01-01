@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { AttentionButton, AttentionStrip } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CLEAR_FILTERS_LABEL, FilterBar, useFilterOnPaper } from "@/components/shared/filter-bar";
@@ -30,10 +31,21 @@ import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { usePageError } from "@/lib/page-hold";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
-import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
+import {
+  contractListQueryOptions,
+  useClosedWithBalanceCount,
+  useContracts,
+  type Contract,
+} from "../api/contracts";
 import { ContractsHeader } from "./contracts-tabs";
 import type { ContractListParams, ContractsTotalsParams } from "../api/keys";
-import { advanceBalanceText } from "../lib/contract-advances";
+import { fixationToDeduct } from "../lib/advance-offers";
+import {
+  ADVANCE_TEXTS,
+  CONTRACT_ADVANCES_OFFERED,
+  advanceBalanceText,
+  closedWithBalanceText,
+} from "../lib/contract-advances";
 import { REMOVED_CONTRACT_TEXTS, removalReason, removedWhen } from "../lib/contract-removal";
 import {
   CONTRACT_KIND_TEXTS,
@@ -63,8 +75,10 @@ import {
   contractPurchasePath,
   historyPath,
 } from "../lib/paths";
+import { useCanDeductAdvance } from "../lib/use-can-deduct-advance";
 import { CloseContractDialog, RemoveContractDialog } from "./contract-dialogs";
 import { ContractsTotalsPanel } from "./contracts-totals-panel";
+import { DeductAdvanceDialog } from "./deduct-advance-dialog";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import {
   ContractPrice,
@@ -127,6 +141,7 @@ const contractFilters = {
   parceiro: parseAsString,
   corretor: parseAsString,
   pagamento: parseAsStringLiteral(PAYMENT_MODALITIES),
+  adiantamento: parseAsStringLiteral(["com-saldo"] as const),
 };
 
 type FilterValues = {
@@ -383,8 +398,12 @@ function ContractsList() {
   const filters = isFarm ? { ...listFilters.filters, tipo: null } : listFilters.filters;
   const harvest = useHarvestFilter(filters.safra);
   const harvestId = harvest.harvestId;
+  const seesBalances = useCan("title:read") && CONTRACT_ADVANCES_OFFERED;
+  const onlyWithBalance = seesBalances && filters.adiantamento !== null;
   const activeKeys = harvest.activeKeys(
-    isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys,
+    listFilters.activeKeys.filter(
+      (key) => !(isFarm && key === "tipo") && (seesBalances || key !== "adiantamento"),
+    ),
   );
   const filterParams: ContractsTotalsParams = {
     ...statusParam(filters.situacao),
@@ -397,8 +416,13 @@ function ContractsList() {
     ...(filters.corretor ? { broker_id: filters.corretor } : {}),
     ...(filters.pagamento ? { payment_modality: filters.pagamento } : {}),
   };
-  const params: ContractListParams = { ...pagination.apiParams, ...filterParams };
+  const params: ContractListParams = {
+    ...pagination.apiParams,
+    ...filterParams,
+    ...(onlyWithBalance ? { advance_balance: "true" } : {}),
+  };
   const contracts = useContracts(params);
+  const closedWithBalance = useClosedWithBalanceCount({ enabled: seesBalances });
   const contractsError = usePageError(contracts);
   const partnerMissing = useMissingPartner(filters.parceiro);
   const brokerMissing = useMissingPartner(filters.corretor);
@@ -428,10 +452,29 @@ function ContractsList() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [finished, setFinished] = useState(false);
+  const canDeduct = useCanDeductAdvance();
+  const [deducting, setDeducting] = useState<string | null>(null);
 
   if (isForbidden(contractsError)) return <ForbiddenState />;
 
   const isFiltered = activeKeys.length > 0;
+  const stripReady = !seesBalances || !closedWithBalance.isPending;
+  const balanceCount = closedWithBalance.data ?? 0;
+  const showWithBalance = () => {
+    clearFilters();
+    setFilters({ situacao: "closed", adiantamento: "com-saldo", safra: harvest.clearedParam });
+    focusPageHeading();
+  };
+  const stripLines =
+    balanceCount > 0 && !onlyWithBalance && !contracts.isPending
+      ? [
+          {
+            id: "advance-balance",
+            text: closedWithBalanceText(balanceCount),
+            actions: <AttentionButton onClick={showWithBalance}>{ADVANCE_TEXTS.seeWithBalance}</AttentionButton>,
+          },
+        ]
+      : [];
   const createLink = canCreate ? <CreateLink href={COMMERCIAL_PATHS.newContract}>{CONTRACTS_TEXTS.create}</CreateLink> : null;
   const registerLink = canCreate ? (
     <CreateLink href={COMMERCIAL_PATHS.newContract}>{CONTRACTS_TEXTS.register}</CreateLink>
@@ -658,6 +701,12 @@ function ContractsList() {
         onRemove: () => setFilters({ corretor: null }),
       },
       { key: "pagamento", label: "Pagamento", value: modalityLabel, onRemove: () => setFilters({ pagamento: null }) },
+      {
+        key: "adiantamento",
+        label: ADVANCE_TEXTS.onlyWithBalance,
+        value: onlyWithBalance ? ADVANCE_TEXTS.withBalance : null,
+        onRemove: () => setFilters({ adiantamento: null }),
+      },
     ]),
   ];
   const moreActiveCount = (["tipo", "produto", "parceiro", "corretor", "pagamento"] as const).filter((key) =>
@@ -824,20 +873,22 @@ function ContractsList() {
         description={CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
+      <AttentionStrip title={ADVANCE_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
       <div className="mb-4">
         {filterArea}
         {filters.parceiro && partnerChipName ? (
           <p className="mt-2 text-sm text-muted-foreground">{`Mostra os contratos em que ${partnerChipName} é o comprador ou um dos outros compradores.`}</p>
         ) : null}
       </div>
-      {emptyDefault || removedView ? null : <ContractsTotalsPanel params={filterParams} />}
+      {emptyDefault || removedView || onlyWithBalance ? null : <ContractsTotalsPanel params={filterParams} />}
+      {onlyWithBalance ? <p className="mb-4 text-sm text-muted-foreground">{ADVANCE_TEXTS.noTotals}</p> : null}
       <DataTable<Contract>
         caption={CONTRACTS_TEXTS.caption}
         columns={removedView ? removedColumns : columns}
-        data={ofOtherView ? undefined : contracts.data?.data}
+        data={ofOtherView || !stripReady ? undefined : contracts.data?.data}
         total={total}
         getRowId={(contract) => contract.id}
-        isPending={contracts.isPending || ofOtherView}
+        isPending={contracts.isPending || ofOtherView || !stripReady}
         isFetching={contracts.isFetching}
         error={contracts.error}
         onRetry={() => void contracts.refetch()}
@@ -906,7 +957,11 @@ function ContractsList() {
         open={confirming && dialog?.kind === "fix"}
         onOpenChange={closeDialog}
         contract={dialog?.kind === "fix" ? dialog.contract : null}
+        onRegistered={(fixation) => {
+          if (canDeduct) setDeducting(fixationToDeduct(fixation));
+        }}
       />
+      <DeductAdvanceDialog titleId={deducting} byItself onClose={() => setDeducting(null)} />
       <ContractLinkDialog
         open={confirming && dialog?.kind === "link"}
         onOpenChange={closeDialog}

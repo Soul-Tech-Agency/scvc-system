@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
-import { anInvoice, errorBody, pageOf } from "@/test/factories";
+import { anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -578,6 +578,26 @@ describe("SaleSplitPage", () => {
     expect((await screen.findAllByText(asked)).length).toBeGreaterThan(1);
   });
 
+  it("says to undo the deduction, not a baixa, on a line paid only by an advance", async () => {
+    serveSplit(() =>
+      aTicketToSplit({
+        allocations: [
+          aSaleAllocation({
+            title_id: TITLE_ID,
+            title_has_settlements: true,
+            title_settled_amount: 1_000_000,
+            title_advance_amount: 1_000_000,
+          }),
+        ],
+        unallocated_quantity: 57_280_200,
+      }),
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    const text = "Esta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar a divisão.";
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(1);
+    expect(screen.queryByText(/Estorne as baixas/)).not.toBeInTheDocument();
+  });
+
   it("asks for the reason when the server says the sale has a note, and sends it", async () => {
     const message = "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.";
     const success = vi.spyOn(notify, "success");
@@ -598,7 +618,7 @@ describe("SaleSplitPage", () => {
   });
 
   it("requires the reason when the notes already say so, and shows why the note blocks the change", async () => {
-    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
+    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice({ issue: anIssue({ environment: "production" }) })]))));
     const value =
       "A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor.";
     const terms =
@@ -636,7 +656,7 @@ describe("SaleSplitPage", () => {
   });
 
   it("stops asking for the reason when the note is no longer valid", async () => {
-    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
+    server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice({ issue: anIssue({ environment: "production" }) })]))));
     const message = "O motivo só acompanha uma correção.";
     const bodies = serveSplit(() => aTicketToSplit(), [refusal("invalid", message, { field: "correction" })]);
     renderPage(<SaleSplitPage id={SALE_ID} />);

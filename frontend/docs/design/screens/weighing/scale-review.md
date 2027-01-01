@@ -127,7 +127,7 @@ The reasons the system stopped (`reasons[]`) as one sentence per reason, in `tex
 | `daily_cap` | "Limite diário de estornos automáticos atingido." (old tickets only) | none |
 | `month_closed` | Exclusões: "O mês deste ticket estava fechado, então o sistema não desfez nada sozinho." Alterações: the notice of "Mês fechado", below | none |
 | `insufficient_stock` | "Grão já consumido: vendido, comprado ou retirado." | in Exclusões, for who decides: "Use “Manter como está” e depois “Desfazer lançamento” neste ticket: o sistema mostra o que vai acontecer antes de desfazer." (`undo-used-entry.md`) |
-| `stock_rejected` | "O estoque recusou o estorno: {motivo}." (`{motivo}` is the API's code message) | none |
+| `stock_rejected` | with `sale_invoiced`: "A venda deste ticket tem nota fiscal autorizada ou em processamento. Cancele a nota antes de desfazer o lançamento." (FIS-P6); with `title_has_settlements`: "A conta da venda ou da retirada tem baixa. Estorne a baixa antes de estornar o ticket."; with any other: "O estoque recusou o estorno: {código}." | none |
 | `linked_after_reversal` | "Lançamento ligado depois do estorno. O estoque já foi estornado." | the chips |
 | `producer_change` | "Troca de produtor." | none |
 | `product_change` | "Troca de produto." | none |

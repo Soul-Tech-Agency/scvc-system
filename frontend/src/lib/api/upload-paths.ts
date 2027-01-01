@@ -1,6 +1,7 @@
 import type { components } from "./schema";
 
 type ErrorBody = components["schemas"]["ErrorBody"];
+export type LiveUploads = components["schemas"]["LiveUploadListBody"];
 
 type JsonContent<T> = { headers: { [name: string]: unknown }; content: { "application/json": T } };
 type JsonError = JsonContent<ErrorBody>;
@@ -27,6 +28,7 @@ export type UploadTargets = {
   finance_service_contract_attachment: { service_contract_id: string };
   payroll_run_document: { run_id: string };
   tasks_task_file: { task_id: string };
+  tasks_observation_attachment: { observation_id: string };
   procurement_quote_file: { request_id: string; quote_id: string };
 };
 
@@ -67,7 +69,12 @@ export type UploadPartResult = {
 type Unused<Methods extends string> = { [Method in Methods]?: never };
 
 export type UploadPaths = {
-  "/uploads": Unused<"get" | "put" | "delete" | "options" | "head" | "patch" | "trace"> & {
+  "/uploads": Unused<"put" | "delete" | "options" | "head" | "patch" | "trace"> & {
+    get: {
+      parameters: { query?: never; header: CompanyHeader; path?: never; cookie?: never };
+      requestBody?: never;
+      responses: { 200: JsonContent<LiveUploads>; 401: JsonError; 403: JsonError };
+    };
     post: {
       parameters: { query?: never; header: CompanyHeader; path?: never; cookie?: never };
       requestBody: { content: { "application/json": UploadOpenInput } };

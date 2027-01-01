@@ -6,6 +6,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::actor_directory::ActorDirectory;
+pub use application::ports::pay_directory::PayDirectory;
 pub use infra::database::entity_changes::{
     EntityChange, LatestChange, changes_by_others, entity_changes, latest_changes_by_author,
 };

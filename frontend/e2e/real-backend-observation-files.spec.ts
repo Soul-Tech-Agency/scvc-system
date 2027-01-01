@@ -135,14 +135,14 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   await expect.poll(kinds, { timeout: 30_000 }).toEqual(["photo", "video"]);
   await expect(page.getByRole("heading", { level: 2, name: "Fotos e vídeos (2)" })).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: REFUSED }).first()).toBeVisible();
-  expect({ sends, together }).toEqual({ sends: 3, together: 1 });
+  expect({ sends, together }).toEqual({ sends: 2, together: 1 });
   await atBothWidths(page, "obs-02-enviados", async () => {
     await loaded(page, "Abrir foto 1 de 1");
     await expect(page.getByRole("button", { name: "Abrir vídeo 1 de 1" })).toBeVisible();
   });
 
   await page.getByRole("button", { name: "Abrir foto 1 de 1" }).click();
-  const photoDialog = page.getByRole("dialog", { name: "Foto 1 de 1" });
+  const photoDialog = page.getByRole("dialog", { name: "1 de 2 · Foto" });
   const whole = photoDialog.getByRole("img", { name: /^Foto 1 de 1 da observação de / });
   await expect.poll(() => whole.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(320);
   await atBothWidths(page, "obs-03-foto-aberta", async () => {
@@ -152,7 +152,7 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   await expect(photoDialog).toHaveCount(0);
 
   await page.getByRole("button", { name: "Abrir vídeo 1 de 1" }).click();
-  const videoDialog = page.getByRole("dialog", { name: "Vídeo 1 de 1" });
+  const videoDialog = page.getByRole("dialog", { name: "2 de 2 · Vídeo" });
   await videoDialog.getByRole("button", { name: /^Tocar vídeo/ }).click();
   const player = videoDialog.locator("video");
   await expect
@@ -176,16 +176,10 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
     };
   });
   await page.getByLabel("Escolher arquivos").setInputFiles([second]);
-  const retry = page.getByRole("button", { name: "Tentar de novo o envio de Foto 2" });
-  await expect(retry).toBeVisible({ timeout: 30_000 });
-  await expect.poll(kinds).toEqual(["photo", "video", "photo"]);
-  await checkAccessible(page);
-  await picture(page, "obs-05-envio-interrompido");
-  const sentBefore = sends;
-  await retry.click();
-  await expect(page.getByRole("heading", { level: 2, name: "Fotos e vídeos (3)" })).toBeVisible();
-  await expect(retry).toHaveCount(0);
-  expect(sends).toBe(sentBefore);
+  await expect(page.getByRole("heading", { level: 2, name: "Fotos e vídeos (3)" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Foto 2", { exact: true })).toHaveCount(0);
+  await picture(page, "obs-05-resposta-perdida");
+  expect(sends).toBe(3);
   expect(await kinds()).toEqual(["photo", "video", "photo"]);
 
   await page.getByRole("button", { name: "Ações da foto 2" }).click();

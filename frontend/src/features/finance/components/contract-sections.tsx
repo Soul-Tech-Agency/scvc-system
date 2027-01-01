@@ -20,7 +20,9 @@ import type { Contract } from "../api/contracts";
 import type { Fixation } from "../api/fixations";
 import type { Purchase } from "../api/purchases";
 import type { Sale } from "../api/sales";
+import { hasAdvanceToDeduct } from "../lib/advance-offers";
 import { ticketText } from "../lib/commercial";
+import { ADVANCE_TEXTS, deductFromLoadName } from "../lib/contract-advances";
 import { CONTRACT_KIND_TEXTS, kindOfContract, otherKind } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { contractDeliveriesPath, contractPath, contractPurchasePath, purchasePath, salePath, titleHref } from "../lib/paths";
@@ -142,15 +144,17 @@ function RowsTable<TRow>({
   rowKey,
   columns,
   block,
+  asBlocks = false,
 }: {
   caption: string;
   rows: readonly TRow[];
   rowKey: (row: TRow) => string;
   columns: readonly Column<TRow>[];
   block: (row: TRow) => ReactNode;
+  asBlocks?: boolean;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  if (!isDesktop) {
+  if (asBlocks || !isDesktop) {
     return (
       <ul aria-label={caption} className="flex flex-col gap-3">
         {rows.map((row) => (
@@ -272,17 +276,21 @@ export function SaleFixationsSection({
   canRead,
   canRegister,
   canRemove,
+  showBills,
   headingRef,
   onRegister,
   onRemove,
+  onDeduct,
 }: {
   state: ListState<Fixation>;
   canRead: boolean;
   canRegister: boolean;
   canRemove: boolean;
+  showBills: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onRegister: () => void;
   onRemove: (fixation: Fixation) => void;
+  onDeduct: ((titleId: string) => void) | null;
 }) {
   const registerButton = canRegister ? (
     <Button type="button" variant="outline" onClick={onRegister}>
@@ -317,6 +325,7 @@ export function SaleFixationsSection({
             rows={sorted(rows)}
             rowKey={(row) => row.id}
             columns={columns}
+            asBlocks={showBills}
             block={(row) => (
               <>
                 <h3 className="font-medium">
@@ -328,8 +337,20 @@ export function SaleFixationsSection({
                     { label: "Preço", value: <Money value={row.price_per_sack} per="sc" /> },
                     { label: "Usada", value: partOfText(row.used_quantity, row.quantity) },
                     { label: "Conta a receber", value: <ReceivableCell fixation={row} /> },
+                    ...(showBills ? billPairs(billOfFixation(row), "Recebido").slice(1) : []),
                   ]}
                 />
+                {showBills ? (
+                  <DeductFromLoadButton
+                    bill={billOfFixation(row)}
+                    name={deductFromLoadName(
+                      { id: row.id, on: row.fixed_on },
+                      sorted(rows).map((each) => ({ id: each.id, on: each.fixed_on })),
+                      "fixação",
+                    )}
+                    onDeduct={onDeduct}
+                  />
+                ) : null}
                 {canRemove ? <RemoveFixationButton fixation={row} wide onRemove={() => onRemove(row)} /> : null}
               </>
             )}
@@ -403,6 +424,71 @@ function SaleSituation({ sale, delivery }: { sale: Sale; delivery: Delivery }) {
   );
 }
 
+type LoadBill = Pick<
+  Purchase | Sale,
+  | "title_id"
+  | "title_amount"
+  | "title_settled_amount"
+  | "title_open_amount"
+  | "title_advance_amount"
+  | "title_advance_available"
+>;
+
+function billOfSale(sale: Sale, contract: Pick<Contract, "id">): LoadBill {
+  const part = isSplitSale(sale) ? sale.allocations.find((each) => each.contract_id === contract.id) : undefined;
+  return part ?? sale;
+}
+
+function billOfFixation(fixation: Fixation): LoadBill {
+  return {
+    title_id: fixation.receivable_id,
+    title_amount: fixation.receivable_amount,
+    title_settled_amount: fixation.receivable_settled_amount,
+    title_open_amount: fixation.receivable_open_amount,
+    title_advance_amount: fixation.receivable_advance_amount,
+    title_advance_available: fixation.receivable_advance_available,
+  };
+}
+
+function billPairs(bill: LoadBill, paid: string): { label: string; value: ReactNode }[] {
+  if (bill.title_id === null) return [{ label: ADVANCE_TEXTS.billToDeduct, value: ADVANCE_TEXTS.noBill }];
+  const deducted = bill.title_advance_amount ?? 0;
+  return [
+    { label: ADVANCE_TEXTS.billValue, value: <Money value={bill.title_amount} /> },
+    { label: ADVANCE_TEXTS.deducted, value: <Money value={deducted} /> },
+    {
+      label: paid,
+      value: <Money value={bill.title_settled_amount == null ? null : bill.title_settled_amount - deducted} />,
+    },
+    { label: ADVANCE_TEXTS.billOpen, value: <Money value={bill.title_open_amount} /> },
+  ];
+}
+
+function DeductFromLoadButton({
+  bill,
+  name,
+  onDeduct,
+}: {
+  bill: LoadBill;
+  name: string;
+  onDeduct: ((titleId: string) => void) | null;
+}) {
+  const titleId = bill.title_id;
+  if (!onDeduct || titleId === null || !hasAdvanceToDeduct(bill)) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="self-start max-sm:h-11 max-sm:w-full"
+      aria-label={name}
+      onClick={() => onDeduct(titleId)}
+    >
+      {ADVANCE_TEXTS.deduct}
+    </Button>
+  );
+}
+
 function DeliveryLink({ href, date }: { href: string; date: string }) {
   return (
     <TextLink href={href}>
@@ -417,6 +503,8 @@ export function DeliveriesSection({
   sales,
   canRead,
   canRegister,
+  showBills,
+  onDeduct,
   onSplitTicket,
 }: {
   contract: Contract;
@@ -424,6 +512,8 @@ export function DeliveriesSection({
   sales: ListState<Sale> & { total: number | undefined };
   canRead: boolean;
   canRegister: boolean;
+  showBills: boolean;
+  onDeduct: ((titleId: string) => void) | null;
   onSplitTicket?: () => void;
 }) {
   const kind = kindOfContract(contract.kind);
@@ -496,6 +586,7 @@ export function DeliveriesSection({
         rows={rows}
         rowKey={(row) => row.id}
         columns={purchaseColumns}
+        asBlocks={showBills}
         block={(row) => (
           <>
             <h3 className="font-medium">
@@ -512,9 +603,20 @@ export function DeliveriesSection({
                   : []),
                 { label: "Preço", value: <PurchasePrice purchase={row} /> },
                 { label: "Valor", value: <Money value={row.value} /> },
+                ...(showBills ? billPairs(row, "Pago") : []),
               ]}
             />
             <CommercialStatusBadge status={row.status} record="purchase" />
+            {showBills ? (
+              <DeductFromLoadButton
+                bill={row}
+                name={deductFromLoadName(
+                  { id: row.id, on: row.purchased_on },
+                  rows.map((each) => ({ id: each.id, on: each.purchased_on })),
+                )}
+                onDeduct={onDeduct}
+              />
+            ) : null}
           </>
         )}
       />
@@ -526,6 +628,7 @@ export function DeliveriesSection({
         rows={rows}
         rowKey={(row) => row.id}
         columns={saleColumns}
+        asBlocks={showBills}
         block={(row) => (
           <>
             <h3 className="font-medium">
@@ -536,9 +639,20 @@ export function DeliveriesSection({
                 { label: "Quantidade", value: <DeliveryQuantity sale={row} delivery={deliveryOf(row, contract)} /> },
                 { label: "Preço", value: <Money value={deliveryOf(row, contract).price} per="sc" /> },
                 { label: "Valor", value: <Money value={deliveryOf(row, contract).value} /> },
+                ...(showBills ? billPairs(billOfSale(row, contract), "Recebido") : []),
               ]}
             />
             <SaleSituation sale={row} delivery={deliveryOf(row, contract)} />
+            {showBills ? (
+              <DeductFromLoadButton
+                bill={billOfSale(row, contract)}
+                name={deductFromLoadName(
+                  { id: row.id, on: row.sold_on },
+                  rows.map((each) => ({ id: each.id, on: each.sold_on })),
+                )}
+                onDeduct={onDeduct}
+              />
+            ) : null}
           </>
         )}
       />

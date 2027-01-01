@@ -315,9 +315,9 @@ mod tests {
     #[tokio::test]
     async fn a_pj_without_a_punch_appears_only_when_chosen_for_him() {
         let world = World::new();
-        let carlos = Employee::new(NewEmployee {
+        let cassio = Employee::new(NewEmployee {
             company_id: world.company_id,
-            partner_id: world.carlos_partner,
+            partner_id: world.cassio_partner,
             kind: Some("contractor"),
             user_id: None,
             job_title: Some("Operador"),
@@ -325,11 +325,11 @@ mod tests {
             notes: None,
         })
         .unwrap();
-        world.store.add_employee(carlos.clone());
+        world.store.add_employee(cassio.clone());
 
         for (choice, shown) in [(None, false), (Some(true), true), (Some(false), false)] {
-            world.store.update_employee(carlos.id(), |carlos| {
-                carlos.change_expected_to_punch(choice);
+            world.store.update_employee(cassio.id(), |cassio| {
+                cassio.change_expected_to_punch(choice);
             });
 
             let view = usecase(&world)
@@ -343,7 +343,7 @@ mod tests {
                 .unwrap()
                 .data;
 
-            assert_eq!(names(&view).contains(&"Carlos Pereira"), shown);
+            assert_eq!(names(&view).contains(&"Cassio Pereira"), shown);
         }
     }
 

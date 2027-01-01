@@ -9,6 +9,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
+use crate::application::usecases::contract_advance::sees_advances;
 use crate::application::usecases::document::PAYROLL_LINE;
 use crate::application::usecases::intercompany::hidden_payroll;
 use crate::application::usecases::{LabelIds, Repositories};
@@ -34,7 +35,8 @@ pub fn transaction_json(transaction: &Transaction) -> serde_json::Value {
 }
 
 /// The movements of a payroll payment between companies, and of the settlements of its bills, as
-/// who can't see the payroll reads them.
+/// who can't see the payroll reads them, and every one that shows a person's pay, as who can't see
+/// it does.
 async fn hide_payroll(
     repositories: &Repositories,
     actor: &Actor,
@@ -52,11 +54,20 @@ async fn hide_payroll(
         .collect();
     let hidden = hidden_payroll(repositories.sharing.as_ref(), actor, &ids).await?;
     for entry in entries {
-        if hidden.contains(&entry.transaction.id()) {
+        if entry.payroll_hidden || hidden.contains(&entry.transaction.id()) {
             entry.transaction.describe(PAYROLL_LINE)?;
         }
     }
     Ok(())
+}
+
+/// Which contract an entry is the advance of, only for who sees the advances.
+fn hide_advances(actor: &Actor, entries: &mut [TransactionEntry]) {
+    if !sees_advances(actor) {
+        for entry in entries {
+            entry.advance = None;
+        }
+    }
 }
 
 pub fn label_ids<'a>(entries: impl Iterator<Item = &'a TransactionEntry>) -> LabelIds {

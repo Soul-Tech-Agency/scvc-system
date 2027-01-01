@@ -4,11 +4,13 @@ use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use uuid::Uuid;
 
-use super::FakeFinance;
+use super::{FakeFinance, gives_an_advance_back};
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
 };
+use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::enterprise::entities::settlement::SettlementKind;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -26,6 +28,8 @@ impl ExpenseReportRepository for FakeFinance {
         range: ExpenseRange,
         with_due: bool,
     ) -> Result<Vec<ExpenseLine>, RepositoryError> {
+        let bills: Vec<Uuid> = self.state().titles.iter().map(Title::id).collect();
+        let undone = self.undone_bills(company_id, &bills).await?;
         let state = self.state();
         let within = |date| date >= range.from && date <= range.to;
         let category = |id: Uuid| state.categories.iter().find(|category| category.id() == id);
@@ -44,12 +48,18 @@ impl ExpenseReportRepository for FakeFinance {
             let payroll =
                 matches!(title.origin(), TitleOrigin::EmployeePayment(_)) || category.is_payroll();
             let key = (category.id(), payroll, title.partner_id());
-            if with_due {
+            if with_due && !(state.undone_left_zero && title.is_reversed()) {
                 let due: i64 = title
                     .installments()
                     .iter()
                     .filter(|installment| within(installment.due_on()))
-                    .map(|installment| installment.amount())
+                    .map(|installment| {
+                        if undone.contains(&title.id()) {
+                            installment.settled()
+                        } else {
+                            installment.amount()
+                        }
+                    })
                     .sum();
                 if due != 0 {
                     lines.entry(key).or_default().2 += due;
@@ -96,7 +106,8 @@ impl ExpenseReportRepository for FakeFinance {
         for transaction in state.transactions.iter().filter(|transaction| {
             transaction.company_id() == company_id
                 && !transaction.is_removed()
-                && transaction.direction() == CashDirection::Out
+                && (transaction.direction() == CashDirection::Out
+                    || gives_an_advance_back(&state, transaction.id()))
                 && within(transaction.occurred_on())
         }) {
             let TransactionOrigin::Manual(category_id) = transaction.origin() else {
@@ -111,7 +122,11 @@ impl ExpenseReportRepository for FakeFinance {
             lines
                 .entry((category_id, category.is_payroll(), None))
                 .or_default()
-                .0 += transaction.amount();
+                .0 += if gives_an_advance_back(&state, transaction.id()) {
+                -transaction.amount()
+            } else {
+                transaction.amount()
+            };
         }
         Ok(lines
             .into_iter()

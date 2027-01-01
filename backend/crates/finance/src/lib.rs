@@ -7,7 +7,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::fiscal_note_directory::{
-    FiscalNoteDirectory, FiscalNoteRef, NoFiscalNotes,
+    FiscalNoteDirectory, FiscalNoteRef, NoFiscalNotes, SaleNote,
 };
 pub use application::ports::fiscal_note_reader::{
     FiscalNoteReader, NoteForTitle, NoteMark, NoteOperationKind,
@@ -21,10 +21,11 @@ pub use application::ports::partner_directory::{
     PartnerSummary,
 };
 pub use application::ports::planting_directory::{MachineInfo, PlantingDirectory, PlantingInfo};
-pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
+pub use application::ports::product_catalog::{ProductCatalog, ProductInfo, RecordedProductInfo};
 pub use application::ports::purchase_request_directory::{
     PurchaseRequestDirectory, PurchaseRequestInfo,
 };
+pub use application::ports::salary_launch_directory::{SalaryLaunchDirectory, SalaryToLaunch};
 pub use application::ports::saved_dashboard_cards::SavedDashboardCards;
 pub use application::ports::stock_directory::{ClosedHarvest, GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{
@@ -55,7 +56,9 @@ pub use application::queries::ticket_link::{
 };
 pub use application::usecases::bank_statement::retention::StatementsPurgeReport;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
-pub use application::usecases::undo_check::{UndoAccounts, UndoTargets};
+pub use application::usecases::undo_check::{
+    InputPurchaseHold, UndoAccounts, UndoTargets, UndoneInputPurchase,
+};
 pub use enterprise::value_objects::producer_grain::ProducerGrain;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::contract_print::{find_contract_for_print, search_contracts_for_print};
@@ -84,10 +87,10 @@ pub use infra::database::queries::{
     find_category_expenses, find_category_expenses_without_payroll, find_closed_harvest_ids,
     find_document_by_access_key, find_employee_payment_partner_ids, find_general_expenses,
     find_harvests_with_closing_in_force, find_operation_ids, find_partner_open_items,
-    find_payable_payments, find_payroll_category_ids, find_payroll_record_ids,
-    find_payroll_title_ids, find_planting_expenses, find_salary_payment_months,
-    find_salary_payments_since, find_sale_titles_by_movement, find_sales,
-    find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
+    find_pay_in_history, find_payable_payments, find_payroll_among, find_payroll_category_ids,
+    find_payroll_record_ids, find_payroll_title_ids, find_planting_expenses,
+    find_salary_payment_months, find_salary_payments_since, find_sale_titles_by_movement,
+    find_sales, find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
     find_shareholder_ids, find_title_partner_id, has_payroll_titles,
 };
 pub use infra::database::sale_contracts::{SaleContractSummary, find_sale_contracts_by_movement};
@@ -99,20 +102,22 @@ pub use infra::http::{
     ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, StatementsApiDoc, attach_targets_router,
     card_preview_router, documents_router, intercompany_not_charged_router, not_charged_router,
     router, service_contracts_router, shareholder_router, sharing_router, statements_router,
-    upload_prechecks, with_fiscal_notes, with_owner_directory, with_staged_uploads,
-    withholdings_router,
+    upload_prechecks, with_fiscal_notes, with_month_key, with_owner_directory,
+    with_salary_launches, with_staged_uploads, withholdings_router,
 };
 
-/// Asked before the stock undoes an operation: 422 `title_has_settlements` while one of the targets
-/// still has money (user, 2026-12-29). It reads as `actor` and writes nothing. The answer goes to
-/// `hold_undo`, inside the stock's transaction.
+/// Asked before the stock undoes an operation: 422 `sale_invoiced` while a sale has a live NF-e, and
+/// `title_has_settlements` while one of the targets still has money (user, 2026-12-29). It reads as
+/// `actor` and writes nothing. The answer goes to `hold_undo`, inside the stock's transaction.
 pub async fn check_undo(
     pool: &sqlx::PgPool,
+    notes: &dyn FiscalNoteDirectory,
     actor: &shared_kernel::Actor,
     targets: &UndoTargets,
 ) -> Result<UndoAccounts, shared_kernel::UseCaseError> {
     application::usecases::undo_check::check_undo(
         &infra::database::repositories(pool),
+        notes,
         actor,
         targets,
     )
@@ -252,6 +257,7 @@ pub const PERMISSIONS: &[&str] = &[
     "withdrawal:update",
     "input_purchase:create",
     "input_purchase:read",
+    "input_receipt:create",
     "category:create",
     "category:read",
     "category:update",
@@ -384,6 +390,7 @@ mod tests {
                 "withdrawal:update",
                 "input_purchase:create",
                 "input_purchase:read",
+                "input_receipt:create",
                 "category:create",
                 "category:read",
                 "category:update",

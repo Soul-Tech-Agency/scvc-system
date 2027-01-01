@@ -60,6 +60,7 @@ Register a place for money: a conta bancária, a caixa, or a cartão (the compan
   - **A member who is not the owner** (with `account:update`) sees the three as `LabeledValue`s with the line "Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data." (entry-correction AC-27); the name and the bank details stay editable for them, and the screen never sends `opening_balance` or `opening_on`.
   - Before the first lançamento nothing changes: `account:update` edits the three as today.
   - [For the PO] #78 AC-17 reads "its kind, opening balance and date cannot change (the rule of the other accounts)"; the rule of the other accounts is now entry-correction S3, and the S2 frontend as built (`build/fe-78-s2-card` 4815bed8) applies S3 to a cartão. See Open points.
+- **While the account has a closed month** (`last_closed_month` not null; #129 AC-15, `period-lock.md`), with or without lançamentos: everyone, the owner too, sees "Saldo inicial" and "Data do saldo inicial" as `LabeledValue`s with the line "Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura." (it takes the place of the owner-only line). The name and the bank details stay editable, and the screen never sends `opening_balance` or `opening_on`.
 - **A caixa and a cartão have no bank**, so the three bank fields are absent for them, and switching the type of a new account clears them. The type of an account that already exists never changes. A cartão asks for nothing else: no closing day, due day, or fatura (#47, out of scope).
 - **The opening balance of a cartão** is the fatura still open on that date, as a negative balance: for `card`, before the first lançamento, the help under "Saldo inicial" reads "Para um cartão, informe o valor da fatura em aberto nesta data e marque Saldo negativo. Use R$ 0,00 se não há fatura em aberto." (instead of the general line). The checkbox is not pre-checked: a zero balance is the common case, and the API accepts any sign.
 - **The date of the opening balance** is when the balance was true; no lançamento can be before it (the lançamento forms say so).
@@ -94,7 +95,7 @@ Shown when the owner saves an account that has lançamentos with the opening bal
 
 - The rows are a `dl`: "Saldo inicial" before → after, "Saldo atual" before → after (`balance` of the account now, plus the difference; `Money`, negative with the minus sign and `text-destructive`), and "Data de abertura" before → after when the date changed. The arrow is text ("→") with the hidden words "passa para".
 - The line says the difference with its direction: "O saldo depois de cada lançamento cai R$ 811.563,00." or "…sobe R$ …". A change of the date alone has no balance rows, only "Data de abertura 01/01/2026 → 15/12/2025" and the line "Os saldos não mudam: só a data de abertura." Always the last line "Nenhum lançamento ou baixa muda."
-- Buttons "Cancelar" (first focus, 6.5) and "Corrigir abertura" (default variant, not destructive: a new correction undoes it). Pending: "Corrigindo…", both disabled; the dialog does not close until the API answers. A refusal (`account_has_transactions` on the date, 403, 409) closes the dialog and shows as in the table below; the fields keep what was typed.
+- Buttons "Cancelar" (first focus, 6.5) and "Corrigir abertura" (default variant, not destructive: a new correction undoes it). Pending: "Corrigindo…", both disabled; the dialog does not close until the API answers. A refusal (`account_has_transactions` on the date, `period_closed`, 403, 409) closes the dialog and shows as in the table below; the fields keep what was typed. After a refusal or "Cancelar", "Salvar" asks again.
 - No reason is asked (decision 6); the change is in the account's history (AC-27).
 
 ## States and texts
@@ -108,6 +109,8 @@ Shown when the owner saves an account that has lançamentos with the opening bal
 | 422 `account_has_transactions` on the opening date (AC-26: a date after the first lançamento, which may have been registered meanwhile) | under "Data do saldo inicial", the API's message, "A data de abertura não pode ficar depois do primeiro lançamento ({data}).", with the focus on the field |
 | 422 `account_has_transactions` otherwise (the type, or the account got its first lançamento meanwhile and the member is not the owner) | `Alert` destructive at the top with the API's message and the button "Atualizar", which reloads the account (the fields lock as above) |
 | 403 `forbidden` on the opening (a member who is not the owner, after the account got a lançamento meanwhile; AC-27) | `Alert` destructive at the top: the API's message and the line "Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data.", with "Atualizar" |
+| 422 `period_closed` (a new account, or a change of the opening, on a date that is not after a closed month of the company) | under "Data do saldo inicial", the API's message, "O mês {mm/aaaa} está fechado no financeiro. Escolha uma data de um mês aberto.", with the focus on the field |
+| 422 `period_closed` when a month of the account was closed while the page was open | the account is read again, so the opening locks as above, with the focus on its sentence (the fields that had it are gone), and what was typed in the other fields stays and can be saved |
 | 422 `account_has_balance` on "Remover conta" | as in `accounts.md` |
 | Not found (edit) | the not-found state (6.7), "Voltar para contas e caixa" |
 | Read-only (edit without `account:update`) | the fields as `LabeledValue`s ("Tipo" — Conta bancária, Caixa, or Cartão —, "Nome", the three bank fields only for a conta bancária, "Saldo inicial", "Data do saldo inicial"), no buttons except an `outline` "Voltar" (full width on a phone), and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
@@ -136,6 +139,8 @@ Shared accounts #78 S2:
 - **AC-15**: kind Cartão with only a name, no bank fields; the name unique (`account_name_in_use` as today).
 - **AC-16**: the opening balance may be negative (the open fatura); the balance is computed as for any account.
 - **AC-17**: the kind locked after the first lançamento; the opening balance and date follow the rule of the other accounts (entry-correction S3, as built; PO confirmation in Open points).
+
+Period close #129: **AC-15** (the opening locked while the account has a closed month, and a new account in a closed month).
 
 Also derived from Account: a bank account needs its three bank fields and a caixa or a cartão has none; the name is unique among the accounts not removed; `kind` does not change after the first transaction, and `opening_balance` and `opening_on` change after it only by the owner, with `opening_on` not after the first transaction; the balance is never stored.
 

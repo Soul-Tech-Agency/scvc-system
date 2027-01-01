@@ -55,7 +55,7 @@ Phone (360 px) first. A shift is in progress:
 | [ Filtros (1) ]                |
 | +----------------------------+ |
 | | 15/03/2026 · Dia       [..] | |
-| | Secador 1 · Carlos         | |
+| | Secador 1 · Cassio         | |
 | | Soja · 3 leituras          | |
 | | Entrada 18,2% → saída 13,4%| |
 | | 4,8 pontos retirados       | |
@@ -81,9 +81,9 @@ Desktop:
 | +--------------------------------------------------------------------------------------------------+ |
 | | Turno             Secador    Operador       Grão    Leituras   Umidade média   Pontos retirados [..]| |
 | |--------------------------------------------------------------------------------------------------| |
-| | 15/03/2026        Secador 1  Carlos         Soja           3   18,2% → 13,4%            4,8   [..]| |
+| | 15/03/2026        Secador 1  Cassio         Soja           3   18,2% → 13,4%            4,8   [..]| |
 | | Dia [Em andamento]           Ajudante: José                                                      | |
-| | 14/03/2026        Secador 1  Carlos         Soja          25   18,0% → 13,5%            4,5   [..]| |
+| | 14/03/2026        Secador 1  Cassio         Soja          25   18,0% → 13,5%            4,5   [..]| |
 | | Noite                                                                                            | |
 | +--------------------------------------------------------------------------------------------------+ |
 | 1–14 de 14                                                                                           |

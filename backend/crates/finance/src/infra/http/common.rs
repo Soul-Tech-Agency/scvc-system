@@ -77,6 +77,20 @@ pub struct TitleSummaryData {
     /// What an encontro de contas settled of it
     #[schema(required = false)]
     pub title_encontro_amount: i64,
+    /// Only on a purchase, a sale and a part of it, for who has `title:read`, as the next two: what
+    /// was paid or deducted from it, in cents
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_settled_amount: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_open_amount: Option<i64>,
+    /// The part of `title_settled_amount` deducted from the contract's advance; absent at zero,
+    /// or without `contract:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_advance_amount: Option<i64>,
+    /// What can be deducted now from the contract's advance; absent when nothing can, or without
+    /// `contract:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_advance_available: Option<i64>,
 }
 
 impl TitleSummaryData {
@@ -96,17 +110,51 @@ impl TitleSummaryData {
             title_offset_only: title
                 .is_some_and(|title| offset_only(title, live_not_charged, reversed, encontro)),
             title_encontro_amount: encontro,
+            title_settled_amount: None,
+            title_open_amount: None,
+            title_advance_amount: None,
+            title_advance_available: None,
+        }
+    }
+
+    /// The bill of a purchase, a sale, a part of it or a fixation; `contract_id` only while the load stands.
+    pub fn of_load(labels: &Labels, origin_id: Uuid, contract_id: Option<Uuid>) -> Self {
+        let summary = Self::from_labels(labels, origin_id);
+        let Some(title) = labels
+            .title_of(origin_id)
+            .filter(|_| labels.reads_title_money())
+        else {
+            return summary;
+        };
+        let id = title.id();
+        let no_money = labels.not_charged_share(id, None) + labels.reversed_share(id, None);
+        Self {
+            title_settled_amount: Some(title.settled() - no_money),
+            title_open_amount: Some(if labels.is_undone_bill(id) {
+                0
+            } else {
+                title.open_amount()
+            }),
+            title_advance_amount: Some(labels.advance_share(id)).filter(|amount| *amount > 0),
+            title_advance_available: contract_id
+                .and_then(|contract_id| labels.advance_available(title, contract_id)),
+            ..summary
         }
     }
 
     pub fn from_labels(labels: &Labels, origin_id: Uuid) -> Self {
         let title = labels.title_of(origin_id);
-        Self::of(
+        let mut summary = Self::of(
             title,
             title.map_or(0, |title| labels.not_charged_share(title.id(), None)),
             title.map_or(0, |title| labels.reversed_share(title.id(), None)),
             title.map_or(0, |title| labels.encontro_share(title.id(), None)),
-        )
+        );
+        if title.is_some_and(|title| labels.is_undone_bill(title.id())) {
+            summary.title_overdue = Some(false);
+            summary.title_next_due_on = None;
+        }
+        summary
     }
 }
 
@@ -269,9 +317,17 @@ impl DeliveryCommissionData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::contract_advance::register::{
+        RegisterAdvanceRequest, RegisterAdvanceUseCase,
+    };
+    use crate::application::usecases::fixtures::{Kit, date};
     use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
     use crate::application::usecases::{LabelIds, load_labels};
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::contract_kind::ContractKind;
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     #[tokio::test]
@@ -300,5 +356,76 @@ mod tests {
         let summary = TitleSummaryData::from_labels(&labels, freight.id());
 
         assert_eq!(summary.title_status.as_deref(), Some("not_charged"));
+    }
+
+    #[tokio::test]
+    async fn a_loads_bill_shows_its_money_only_to_who_reads_titles() {
+        let kit = Kit::new();
+        let account = kit.account("Banco Exemplo", 0);
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        RegisterAdvanceUseCase::new(kit.repositories.clone())
+            .allowing_advances()
+            .handle(
+                &kit.owner(),
+                RegisterAdvanceRequest {
+                    contract_id: contract.id(),
+                    account_id: account.id(),
+                    amount: 500,
+                    paid_on: date("2026-02-05"),
+                    notes: None,
+                    above_contract_confirmed: false,
+                    retry: None,
+                },
+            )
+            .await
+            .unwrap();
+        let load_id = Uuid::now_v7();
+        let title = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.producer),
+            description: "Compra de soja",
+            category_id: kit.expense().id(),
+            origin: TitleOrigin::Purchase(load_id),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&title);
+        kit.pay(&title, 300);
+        let summary = async |title_money: bool| {
+            let labels = load_labels(
+                &kit.repositories,
+                &kit.ports,
+                kit.company_id,
+                LabelIds {
+                    titles: vec![TitleOrigin::Purchase(load_id)],
+                    advance_balances: vec![contract.id()],
+                    title_money,
+                    ..LabelIds::default()
+                },
+            )
+            .await
+            .unwrap();
+            let shown = TitleSummaryData::of_load(&labels, load_id, Some(contract.id()));
+            (
+                shown.title_settled_amount,
+                shown.title_open_amount,
+                shown.title_advance_amount,
+                shown.title_advance_available,
+            )
+        };
+
+        assert_eq!(summary(true).await, (Some(300), Some(700), None, Some(500)));
+        assert_eq!(summary(false).await, (None, None, None, None));
     }
 }

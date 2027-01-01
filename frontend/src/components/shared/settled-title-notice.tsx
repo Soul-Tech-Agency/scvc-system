@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { TextLink } from "@/components/shared/text-link";
@@ -51,6 +51,30 @@ export function RefusedTitleLink({ error }: { error: unknown }) {
   return <TextLink href={`/financeiro/${title.path}/${encodeURIComponent(id)}`}>{title.link}</TextLink>;
 }
 
+export const SALE_INVOICED = "sale_invoiced";
+
+export function RefusedNoteLinks({ error }: { error: unknown }) {
+  const details = isApiError(error) ? error.details.details : null;
+  if (!Array.isArray(details)) return null;
+  const items = details as { path?: unknown; message?: unknown }[];
+  return (
+    <>
+      {items.map((item, index) => {
+        const number = items[index + 1];
+        if (item?.path !== "invoice_id" || typeof item.message !== "string") return null;
+        return (
+          <span key={item.message} className="block">
+            <TextLink href={`/fiscal/notas/${encodeURIComponent(item.message)}`}>
+              {number?.path === "invoice_number" ? `Ver a nota ${String(number.message)}` : "Ver a nota"}
+            </TextLink>
+          </span>
+        );
+      })}
+      <RefusedTitleLink error={error} />
+    </>
+  );
+}
+
 export function SettledTitleNotice({
   record,
   amount,
@@ -75,6 +99,15 @@ export function SettledTitleNotice({
           </Link>
         ) : null}
       </AlertDescription>
+    </Alert>
+  );
+}
+
+export function AdvanceReturnsNotice({ amount, live = true }: { amount: number; live?: boolean }) {
+  return (
+    <Alert variant="info" role={live ? "status" : "note"}>
+      <Info aria-hidden="true" />
+      <AlertDescription>{`${formatMoney(amount)} voltam para o adiantamento do contrato.`}</AlertDescription>
     </Alert>
   );
 }

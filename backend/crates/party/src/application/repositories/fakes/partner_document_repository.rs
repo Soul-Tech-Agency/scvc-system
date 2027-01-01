@@ -158,7 +158,7 @@ impl PartnerDocumentRepository for FakePartnerDocumentRepository {
         let mut documents = self.documents.lock().unwrap();
         match write.kind {
             DocumentWriteKind::Insert => documents.push(write.document.clone()),
-            DocumentWriteKind::Update => {
+            DocumentWriteKind::Update | DocumentWriteKind::Renumber(_) => {
                 let Some(stored) = documents
                     .iter_mut()
                     .find(|stored| stored.id() == write.document.id())
@@ -174,6 +174,9 @@ impl PartnerDocumentRepository for FakePartnerDocumentRepository {
                 }
                 *stored = write.document.clone().with_next_version();
             }
+        }
+        if let DocumentWriteKind::Renumber(kept) = write.kind {
+            documents.push(kept.clone());
         }
         let mut partners = self.partners.lock().unwrap();
         partners.retain(|stored| stored.id() != partner.id());

@@ -104,7 +104,7 @@ describe("Corrigir a abertura (finance-entry-correction S3)", () => {
     expect(success).toHaveBeenCalledWith("Abertura da conta corrigida.");
   });
 
-  it("sends nothing when the confirmation is cancelled", async () => {
+  it("sends nothing when the confirmation is cancelled, and asks again on the next Salvar", async () => {
     const bodies = serve(() => sicredi);
     await openPage();
     await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "43700");
@@ -114,6 +114,10 @@ describe("Corrigir a abertura (finance-entry-correction S3)", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect([...bodies]).toEqual([]);
     expect(screen.getByRole("textbox", { name: "Saldo inicial" })).toHaveValue("437,00");
+
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Corrigir abertura" }));
+    await waitFor(() => expect([...bodies]).toEqual([{ opening_balance: 43_700 }]));
   });
 
   it("AC-26: limits the opening date to the first lançamento on the screen", async () => {
@@ -252,5 +256,87 @@ describe("Corrigir a abertura (finance-entry-correction S3)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect([...bodies]).toEqual([{ opening_balance: 43_700 }]));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("The opening of an account with closed months (period-close AC-15)", () => {
+  beforeEach(() => resetNavigation());
+
+  const CLOSED_MONTHS = "Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura.";
+  const closedAccount: Account = { ...sicredi, last_closed_month: "2026-09" };
+
+  function periodClosed(message: string, details: Record<string, unknown>) {
+    return Response.json({ error: { code: "period_closed", message, ...details } }, { status: 422 });
+  }
+
+  it.each([
+    ["the owner", undefined, closedAccount],
+    ["a member, before the first lançamento", member, { ...closedAccount, has_transactions: false, first_transaction_on: null }],
+  ])("shows %s the values and the reason instead of the fields, and still saves the name", async (_who, membership, account) => {
+    const bodies = serve(() => account);
+    await openPage(membership);
+
+    expect(screen.getByText(CLOSED_MONTHS)).toBeInTheDocument();
+    expect(screen.getByText("R$ 812.000,00")).toBeInTheDocument();
+    expect(screen.getByText("01/01/2026")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Saldo inicial" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Data do saldo inicial" })).not.toBeInTheDocument();
+    await retype(screen.getByRole("textbox", { name: "Nome" }), "Sicredi PJ 2");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect([...bodies]).toEqual([{ name: "Sicredi PJ 2" }]));
+  });
+
+  it.each([
+    ["after the confirmation", sicredi],
+    ["saved without a confirmation", { ...sicredi, has_transactions: false, first_transaction_on: null }],
+  ])("takes the fields away when a month was closed while the page was open, with the focus on the reason, and keeps the typed name: %s", async (_how, opened) => {
+    let account: Account = opened;
+    const bodies = serve(
+      () => account,
+      () => {
+        if (account === closedAccount) return null;
+        account = closedAccount;
+        return periodClosed("O mês 09/2026 desta conta está fechado.", {
+          scope: "account",
+          month: "2026-09",
+          account_id: ACCOUNT_ID,
+        });
+      },
+    );
+    await openPage();
+    expect(screen.queryByText(CLOSED_MONTHS)).not.toBeInTheDocument();
+    await retype(screen.getByRole("textbox", { name: "Nome" }), "Sicredi PJ 2");
+    await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "43700");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    if (opened.has_transactions) {
+      await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Corrigir abertura" }));
+    }
+
+    await waitFor(() => expect(screen.getByText(CLOSED_MONTHS)).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Saldo inicial" })).not.toBeInTheDocument();
+    expect(screen.getByText(CLOSED_MONTHS)).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Sicredi PJ 2");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas"));
+    expect([...bodies]).toEqual([{ name: "Sicredi PJ 2", opening_balance: 43_700 }, { name: "Sicredi PJ 2" }]);
+  });
+
+  it("puts a closed month of the company under the date, and keeps the fields and what was typed", async () => {
+    const message = "O mês 09/2026 está fechado no financeiro. Escolha uma data de um mês aberto.";
+    serve(
+      () => ({ ...sicredi, has_transactions: false, first_transaction_on: null }),
+      () => periodClosed(message, { scope: "month", month: "2026-09" }),
+    );
+    await openPage();
+    await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "43700");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    const date = screen.getByRole("textbox", { name: "Data do saldo inicial" });
+    await waitFor(() => expect(date).toHaveAccessibleDescription(new RegExp(`^${message}`)));
+    await waitFor(() => expect(date).toHaveFocus());
+    expect(screen.getByRole("textbox", { name: "Saldo inicial" })).toHaveValue("437,00");
+    expect(router.push).not.toHaveBeenCalled();
   });
 });

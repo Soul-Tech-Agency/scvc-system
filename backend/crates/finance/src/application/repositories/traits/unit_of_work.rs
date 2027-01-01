@@ -23,12 +23,13 @@ use crate::enterprise::entities::commission::CommissionMark;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
 use crate::enterprise::entities::contract::Contract;
-use crate::enterprise::entities::contract_advance::ContractAdvance;
+use crate::enterprise::entities::contract_advance::{ContractAdvance, ContractAdvanceMove};
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
+use crate::enterprise::entities::input_delivery::{InputPurchaseClosing, InputReceipt, InputUndo};
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
@@ -64,9 +65,20 @@ pub struct MonthPayable {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthlyWithholdingChange {
+    /// Whose amount enters or leaves the month.
+    pub purchase_id: Uuid,
     pub month: MonthlyWithholding,
     pub delta: i64,
     pub payable: Option<MonthPayable>,
+    /// How a negative `delta` leaves its guide; without it the guide shrinks in place.
+    pub exit: Option<GuideExit>,
+}
+
+/// What leaves a guide by a reversal, whose amount stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuideExit {
+    pub guide_id: Uuid,
+    pub offset: Offset,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,6 +286,22 @@ pub struct RepeatingLinesGuard {
     pub change: Option<RepeatingLinesChange>,
 }
 
+/// What each salary takes from the advances that go on (#183), decided on every registered Salário
+/// and advance of the employee. The unit of work takes the employee's lock, the one of the repeating
+/// lines, before the salary month's and refuses the commit with `SALARY_MONTH_CHANGED` when they, or
+/// the bills of the automatic ones, are no longer these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvanceCarryChange {
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    /// `(id, version)`, ordered by id.
+    pub payments: Vec<(Uuid, i64)>,
+    /// `(id, version)` of the live bills of the automatic salaries, ordered by id.
+    pub titles: Vec<(Uuid, i64)>,
+    /// By salary, every `(advance, amount)` it takes from advances of other months.
+    pub parts: Vec<(Uuid, Vec<(Uuid, i64)>)>,
+}
+
 /// The new repeating lines. A salary launched meanwhile from `first_month` on, not in `launched`,
 /// refuses the commit too.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -352,6 +380,39 @@ pub struct ContractNoticeMark {
     pub mark: ContractMark,
 }
 
+/// A receipt undone by the system, refused as a conflict when it already was.
+#[derive(Debug, Clone)]
+pub struct UndoneReceipt {
+    pub company_id: Uuid,
+    pub input_purchase_id: Uuid,
+    pub id: Uuid,
+    pub reason: &'static str,
+}
+
+/// A receipt of a purchase that waits, just saved.
+#[derive(Debug, Clone)]
+pub struct NewInputReceipt {
+    pub company_id: Uuid,
+    pub input_purchase_id: Uuid,
+    pub receipt: InputReceipt,
+}
+
+/// What is missing of a purchase that waits, closed or reopened.
+#[derive(Debug, Clone)]
+pub enum InputRestChange {
+    Closed {
+        company_id: Uuid,
+        input_purchase_id: Uuid,
+        closings: Vec<InputPurchaseClosing>,
+    },
+    Reopened {
+        company_id: Uuid,
+        input_purchase_id: Uuid,
+        closing_id: Uuid,
+        reopened: InputUndo,
+    },
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     /// The request's `Idempotency-Key` and the record it saves: claimed first, before any lock.
@@ -417,6 +478,12 @@ pub struct Changes {
     /// A new one goes with its contract in `touched_contracts`, which refuses it on a contract
     /// closed, removed or given a broker meanwhile.
     pub contract_advances: Vec<Stored<ContractAdvance>>,
+    /// Written under their advance's lock, which refuses one that is not live anymore and what
+    /// passes of its balance.
+    pub contract_advance_moves: Vec<Stored<ContractAdvanceMove>>,
+    /// The entry a new advance links, as the use case read it: it only gets a new version, so of
+    /// linking it and changing it at the same time one is refused.
+    pub linked_entry: Option<Transaction>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,
@@ -443,6 +510,12 @@ pub struct Changes {
     pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,
     pub input_purchases: Vec<Stored<InputPurchase>>,
+    /// Each goes with its purchase in `input_purchases`, whose version goes up with it.
+    pub undone_receipts: Vec<UndoneReceipt>,
+    /// As `undone_receipts`.
+    pub new_receipts: Vec<NewInputReceipt>,
+    /// As `undone_receipts`.
+    pub input_rest: Vec<InputRestChange>,
     pub employee_payments: Vec<Stored<EmployeePayment>>,
     pub freights: Vec<Stored<Freight>>,
     pub withholding_taxes: Vec<Stored<WithholdingTax>>,
@@ -483,6 +556,7 @@ pub struct Changes {
     pub inbox: Option<InboxEntry>,
     pub salary_month: Option<SalaryMonthGuard>,
     pub repeating_lines: Option<RepeatingLinesGuard>,
+    pub advance_carry: Option<AdvanceCarryChange>,
 }
 
 impl Changes {
@@ -519,7 +593,7 @@ impl Changes {
     /// safe. Only the writers of a Salário and of an advance set the guard and none sets a #78 part; a
     /// commit that combines them is a programming error, refused before any lock or write.
     pub fn check_salary_month_disjoint(&self) -> Result<(), RepositoryError> {
-        if self.salary_month.is_none() {
+        if self.salary_month.is_none() && self.advance_carry.is_none() {
             return Ok(());
         }
         let parts = self.intercompany_locked_parts();

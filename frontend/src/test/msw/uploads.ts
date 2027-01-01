@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { createOpenApiHttp } from "openapi-msw";
 
-import type { UploadOpenInput, UploadPaths, UploadSession } from "@/lib/api/upload-paths";
+import type { LiveUploads, UploadOpenInput, UploadPaths, UploadSession } from "@/lib/api/upload-paths";
 
 import { API_URL } from "./http";
 import { server } from "./server";
@@ -15,6 +15,8 @@ export const STAGED_EXPIRES_AT = "2026-11-27T17:30:00Z";
 
 export type Failure = { status: 403 | 404 | 409 | 410 | 413 | 422 | 429 | 500 | 503; code: string; message: string; field?: string } | "network";
 
+export type LiveUpload = LiveUploads["data"][number];
+
 type StoredSession = UploadSession & { sha256: string; target: string; company: string; parts: Map<number, Buffer> };
 
 export type PartCall = { id: string; n: number; company: string | null };
@@ -25,6 +27,7 @@ export type UploadServer = {
   partCalls: PartCall[];
   canceled: string[];
   canceledBy: (string | null)[];
+  left: LiveUpload[];
   peak: number;
   failOpen: Failure[];
   onOpen: (count: number) => Failure | null;
@@ -35,6 +38,19 @@ export type UploadServer = {
 
 export function digestOf(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function aLiveUpload(overrides: Partial<LiveUpload> = {}): LiveUpload {
+  return {
+    id: "left-1",
+    purpose: "tasks_observation_attachment",
+    size_bytes: 60 * PART_SIZE,
+    received_bytes: PART_SIZE,
+    state: "open",
+    last_activity_at: "2026-11-26T14:00:00Z",
+    expires_at: STAGED_EXPIRES_AT,
+    ...overrides,
+  };
 }
 
 function errorOf(failure: Exclude<Failure, "network">) {
@@ -53,6 +69,7 @@ export function serveUploads(): UploadServer {
     partCalls: [],
     canceled: [],
     canceledBy: [],
+    left: [],
     peak: 0,
     failOpen: [],
     onOpen: () => null,
@@ -98,6 +115,16 @@ export function serveUploads(): UploadServer {
       state.sessions.set(session.id, session);
       return response(201).json({ data: view(session) });
     }),
+    uploadsHttp.get("/uploads", ({ response }) => {
+      const opened = [...state.sessions.values()].filter((session) => live.has(session.state));
+      const data = [
+        ...opened.map(({ id, purpose, size_bytes, state: step }) => aLiveUpload({ id, purpose, size_bytes, state: step })),
+        ...state.left,
+      ];
+      const held_bytes = data.reduce((sum, { size_bytes }) => sum + size_bytes, 0);
+      const meta = { held_bytes, held_elsewhere_bytes: 0, limit_bytes: 100 * PART_SIZE };
+      return response(200).json({ data, meta });
+    }),
     uploadsHttp.get("/uploads/{id}", ({ params, response }) => {
       const session = state.sessions.get(params.id);
       if (!session) {
@@ -110,6 +137,7 @@ export function serveUploads(): UploadServer {
       state.canceled.push(params.id);
       const session = state.sessions.get(params.id);
       if (session) session.state = "canceled";
+      state.left = state.left.filter(({ id }) => id !== params.id);
       return response(204).empty();
     }),
     uploadsHttp.put("/uploads/{id}/parts/{n}", async ({ params, request, response }) => {

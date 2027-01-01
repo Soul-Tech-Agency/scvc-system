@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
-use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError, root_cause};
 use uuid::Uuid;
 
 use super::repost::reposted;
@@ -102,14 +101,6 @@ impl Run {
 fn response(run: Run) -> RepostDueTicketsResponse {
     let (data, failures) = run.finish("tickets could not be reposted");
     RepostDueTicketsResponse { data, failures }
-}
-
-pub(super) fn root_cause(error: &UseCaseError) -> &(dyn Error + 'static) {
-    let mut cause: &(dyn Error + 'static) = error;
-    while let Some(source) = cause.source() {
-        cause = source;
-    }
-    cause
 }
 
 pub struct RepostDueTicketsUseCase {
@@ -789,10 +780,7 @@ mod tests {
             quick.data.iter().map(Ticket::id).collect::<Vec<_>>(),
             [last.id()]
         );
-        assert_eq!(
-            root_cause(&quick.failures[0]).to_string(),
-            "the database failed"
-        );
+        assert_eq!(root_cause(&quick.failures[0]), "the database failed");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::application::repositories::traits::contract_repository::{
 };
 use crate::application::usecases::Repositories;
 use crate::application::usecases::barter::{BarterView, barter_views};
-use crate::application::usecases::contract_advance::sees_advances;
+use crate::application::usecases::contract_advance::{BillToDeduct, sees_advances};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
@@ -76,6 +76,8 @@ pub struct ContractView {
     pub attachments: Vec<ContractAttachment>,
     /// Only for who reads contracts and titles.
     pub advances: Option<Vec<ContractAdvanceLine>>,
+    /// The bills to deduct them from; only in the contract's own page, while the advances are on.
+    pub open_bills: Option<Vec<BillToDeduct>>,
     /// Only of a removed contract.
     pub removal: Option<RemovalNote>,
 }
@@ -376,6 +378,7 @@ pub async fn views(
                 attachments: attachments.remove(&contract.id()).unwrap_or_default(),
                 removal: removals.remove(&contract.id()),
                 advances: None,
+                open_bills: None,
                 owed: None,
                 shortfall_title_id: None,
                 tolerated: tolerances
@@ -393,6 +396,7 @@ pub async fn views(
         .collect())
 }
 
+/// What was typed in the advances is for a person on the screen.
 async fn find_advances(
     repositories: &Repositories,
     actor: &Actor,
@@ -401,13 +405,17 @@ async fn find_advances(
     if !sees_advances(actor) {
         return Ok(());
     }
+    let on_screen = actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none();
     let ids: Vec<Uuid> = views.iter().map(|view| view.contract.id()).collect();
     let mut advances: HashMap<Uuid, Vec<ContractAdvanceLine>> = HashMap::new();
-    for line in repositories
+    for mut line in repositories
         .contracts
         .advances(actor.company_id(), &ids)
         .await?
     {
+        if !on_screen {
+            line.hide_texts();
+        }
         advances
             .entry(line.advance.contract_id)
             .or_default()

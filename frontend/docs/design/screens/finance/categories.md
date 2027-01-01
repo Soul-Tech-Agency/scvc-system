@@ -33,6 +33,8 @@ A company always has categories: they are created the first time the list is rea
 +------------------------------------------------------------------------------+
 ```
 
+**Payroll categories (#158).** Who sees Contas a pagar without the pay (`title_without_salary:read` and not `salary:read`) doesn't see the categories with `is_payroll` here, nor in the count, nor in any `CategorySelect`, except the one of the payment to an employee: the API still sends them to who has `employee_payment:create`, for that form alone.
+
 The order is the API's (`kind, name, id`): despesas first, then receitas. The list is small: `per_page=100`, with the pager only past 100.
 
 Phone (360 px): the filter stays inline; list rows: the name, the type badge, and "Do sistema" below, the actions button at the top right.

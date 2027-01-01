@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
@@ -6,13 +6,16 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::shareholder_repository::{
-    Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown, ShareholderRepository,
-    TitleLine,
+    AdvanceLine, Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown,
+    ReturnLine, ShareholderRepository, TitleLine,
 };
+use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::enterprise::entities::settlement::SettlementKind;
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
 use crate::enterprise::entities::title::{Installment, Title};
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -184,7 +187,90 @@ fn paid_bill(state: &State, mark: &ShareholderBillMark) -> Option<PaidBillLine> 
     })
 }
 
-fn partner_lines(state: &State, company_id: Uuid, partner_id: Uuid, limit: usize) -> PartnerLines {
+fn return_lines(
+    state: &State,
+    undone: &HashSet<Uuid>,
+    partner_id: Uuid,
+    kind: TitleKind,
+) -> Vec<ReturnLine> {
+    let mut found: Vec<ReturnLine> = state
+        .titles
+        .iter()
+        .filter(|title| undone.contains(&title.id()) && title.kind() == kind && counts(title))
+        .filter(|title| title.partner_id() == Some(partner_id))
+        .filter_map(|title| {
+            let paid = state.settlements.iter().filter(|settlement| {
+                settlement.title_id() == title.id()
+                    && !settlement.is_removed()
+                    && match settlement.offset_id() {
+                        None => true,
+                        Some(id) => state.offsets.iter().any(|offset| {
+                            offset.id() == id && offset.purpose() == OffsetPurpose::ContractAdvance
+                        }),
+                    }
+            });
+            Some(ReturnLine {
+                title_id: title.id(),
+                description: title.description().to_string(),
+                payroll: is_payroll(state, title),
+                last_settled_on: paid
+                    .clone()
+                    .map(|settlement| settlement.settled_on())
+                    .max()?,
+                amount: paid.map(|settlement| i128::from(settlement.net())).sum(),
+            })
+        })
+        .collect();
+    found.sort_by_key(|line| (line.last_settled_on, line.title_id));
+    found
+}
+
+fn advances(state: &State, company_id: Uuid, partner_id: Uuid) -> Vec<AdvanceLine> {
+    let mut contracts: Vec<_> = state
+        .contracts
+        .iter()
+        .filter(|contract| {
+            contract.company_id() == company_id
+                && contract.partner_id() == partner_id
+                && contract.kind() == ContractKind::Purchase
+        })
+        .collect();
+    contracts.sort_by_key(|contract| (contract.created_at(), contract.id()));
+    contracts
+        .into_iter()
+        .map(|contract| {
+            let live: Vec<_> = state
+                .contract_advances
+                .iter()
+                .filter(|advance| advance.contract_id == contract.id() && advance.is_live())
+                .collect();
+            let moved: i128 = state
+                .contract_advance_moves
+                .iter()
+                .filter(|entry| {
+                    entry.is_live() && live.iter().any(|advance| advance.id == entry.advance_id)
+                })
+                .map(|entry| i128::from(entry.amount))
+                .sum();
+            let advanced: i128 = live.iter().map(|advance| i128::from(advance.amount)).sum();
+            AdvanceLine {
+                contract_id: Some(contract.id()),
+                contract_number: contract.number().map(|number| number.as_str().to_string()),
+                closed: contract.closed_at().is_some(),
+                balance: advanced - moved,
+            }
+        })
+        .filter(|line| line.balance > 0)
+        .collect()
+}
+
+fn partner_lines(
+    state: &State,
+    undone: &HashSet<Uuid>,
+    company_id: Uuid,
+    partner_id: Uuid,
+    limit: usize,
+) -> PartnerLines {
     let mut titles: Vec<&Title> = state
         .titles
         .iter()
@@ -195,6 +281,7 @@ fn partner_lines(state: &State, company_id: Uuid, partner_id: Uuid, limit: usize
                     .iter()
                     .any(|installment| installment.open() > 0)
                 && counts(title)
+                && !undone.contains(&title.id())
         })
         .collect();
     titles.sort_by_key(|title| (title.next_due_on(), title.id()));
@@ -226,6 +313,19 @@ fn partner_lines(state: &State, company_id: Uuid, partner_id: Uuid, limit: usize
             line.open_amount
         }),
         paid_bills: lines(bills, limit, |bill| bill.paid_amount),
+        advances: lines(advances(state, company_id, partner_id), limit, |line| {
+            line.balance
+        }),
+        returns_to_him: lines(
+            return_lines(state, undone, partner_id, TitleKind::Receivable),
+            limit,
+            |line| line.amount,
+        ),
+        returns_from_him: lines(
+            return_lines(state, undone, partner_id, TitleKind::Payable),
+            limit,
+            |line| line.amount,
+        ),
     }
 }
 
@@ -243,6 +343,8 @@ impl ShareholderRepository for FakeFinance {
         partner_id: Option<Uuid>,
         limit: usize,
     ) -> Result<PositionSnapshot, RepositoryError> {
+        let bills: Vec<Uuid> = self.state().titles.iter().map(Title::id).collect();
+        let undone = self.undone_bills(company_id, &bills).await?;
         let state = self.state();
         let mut shareholder_ids: Vec<Uuid> = state
             .settings
@@ -254,7 +356,7 @@ impl ShareholderRepository for FakeFinance {
         shareholder_ids.sort();
         let lines: HashMap<Uuid, PartnerLines> = shareholder_ids
             .iter()
-            .map(|id| (*id, partner_lines(&state, company_id, *id, limit)))
+            .map(|id| (*id, partner_lines(&state, &undone, company_id, *id, limit)))
             .collect();
         let mut keys: Vec<(Uuid, Uuid)> = state
             .shareholder_prices

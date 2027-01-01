@@ -11,7 +11,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
-use super::intercompany_both_sides::{Switch, payment_on};
+use super::contract_advance::TitleContractAdvanceData;
+use super::intercompany_both_sides::{OneSide, Switch, one_side_refused, payment_on};
 use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
@@ -20,7 +21,9 @@ use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
 use crate::application::usecases::encontro::TitleEncontro;
-use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
+use crate::application::usecases::intercompany::both_sides::{
+    OneSidePayment, can_settle_both_sides, one_side_payment,
+};
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::partner_credit::NamedPartnerCredit;
 use crate::application::usecases::payment_load::PaymentLoad;
@@ -296,6 +299,10 @@ pub struct TitleData {
     has_settlements: bool,
     #[schema(required = true)]
     next_due_on: Option<NaiveDate>,
+    /// Only on the bill of an operation undone after a payment: what was left of it, which nobody owes any more; `open_amount` is then zero
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 60_000)]
+    no_longer_owed_amount: Option<i64>,
     version: i64,
     installments: Vec<InstallmentData>,
     created_at: DateTime<Utc>,
@@ -318,6 +325,8 @@ impl TitleData {
         let not_charged = labels.not_charged_share(title.id(), None);
         let reversed = labels.reversed_share(title.id(), None);
         let status = title_status(title, not_charged, reversed);
+        let undone = labels.is_undone_bill(title.id());
+        let owed = |open: i64| if undone { 0 } else { open };
         Self {
             id: title.id(),
             kind: title.kind().as_str().to_string(),
@@ -362,12 +371,13 @@ impl TitleData {
             not_charged_amount: not_charged,
             encontro_amount: labels.encontro_share(title.id(), None),
             reversed_amount: reversed,
-            open_amount: title.open_amount(),
+            open_amount: owed(title.open_amount()),
             difference_amount: labels.guide(title.id()).map(|guide| guide.difference),
             status: status.to_string(),
-            overdue: title.is_overdue(today),
-            has_settlements: title.settled() > 0,
-            next_due_on: title.next_due_on(),
+            overdue: !undone && title.is_overdue(today),
+            has_settlements: title.counts_settled(reversed),
+            next_due_on: title.next_due_on().filter(|_| !undone),
+            no_longer_owed_amount: undone.then(|| title.open_amount()),
             version: title.version(),
             installments: title
                 .installments()
@@ -385,9 +395,9 @@ impl TitleData {
                         not_charged,
                         encontro: labels.encontro_share(title.id(), Some(installment.number())),
                         reversed,
-                        open: installment.open(),
+                        open: owed(installment.open()),
                         status: installment_status(installment, reversed).to_string(),
-                        overdue: installment.is_overdue(today),
+                        overdue: !undone && installment.is_overdue(today),
                         reimbursement: installment.reimbursement().map(|owed| {
                             InstallmentReimbursementData {
                                 partner_id: owed.partner_id,
@@ -503,11 +513,18 @@ pub struct TitleDetailData {
     #[schema(value_type = Option<bool>)]
     can_not_charge_pair: Option<bool>,
     /// Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both
-    /// companies at once (`settlement:create` and `account:read` in both, an open title); the
-    /// server still checks
+    /// companies at once (`settlement:create` and `account:read` in both, an open title, and in the
+    /// other company an account that isn't a credit card's); the server still checks
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
     can_settle_both_sides: Option<bool>,
+    /// Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while
+    /// the server doesn't refuse one side alone. `refused`: `POST /settlements` answers
+    /// `settlement_one_side_only`, except with interest, a discount, a credit card or a date before the
+    /// accounts. `alone`: it goes through, and the other company's side doesn't change
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "refused")]
+    one_side_settlement: Option<String>,
 }
 
 impl TitleDetailData {
@@ -526,12 +543,24 @@ impl TitleDetailData {
         self
     }
 
+    fn with_one_side_settlement(mut self, payment: Option<OneSidePayment>) -> Self {
+        self.one_side_settlement = payment.map(|payment| {
+            match payment {
+                OneSidePayment::Alone => "alone",
+                OneSidePayment::Both(_) | OneSidePayment::OnScreen => "refused",
+            }
+            .to_string()
+        });
+        self
+    }
+
     pub(super) fn new(view: &TitleView, labels: &Labels) -> Self {
         Self {
             not_charged: NotChargedData::of(view.title.id(), labels),
             can_not_charge: None,
             can_not_charge_pair: None,
             can_settle_both_sides: None,
+            one_side_settlement: None,
             title: TitleData::new(&view.title, labels),
             settlements: view
                 .settlements
@@ -805,6 +834,14 @@ pub struct TitleWithPaymentAccountData {
     /// opens another payable; while `false`, it grows
     #[serde(skip_serializing_if = "Option::is_none")]
     second_guide_active: Option<bool>,
+    /// The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero,
+    /// or without `contract:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advance_amount: Option<i64>,
+    /// On the open bill of a contract's load, for who has `contract:read`, while the contract has a
+    /// balance in advance
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contract_advance: Option<TitleContractAdvanceData>,
 }
 
 /// A reversal of the title, or of a part of it: no payment
@@ -1286,22 +1323,28 @@ pub async fn get(
     State(finance): FinanceState,
     owners: Owners,
     switch: Switch,
+    one_side: OneSide,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<TitleWithPaymentAccountBody>, UseCaseError> {
     let response = GetTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetTitleRequest { id })
         .await?;
-    let (can_not_charge_pair, can_settle_both_sides) = match owners {
+    let (can_not_charge_pair, can_settle_both_sides, one_side) = match owners {
         Some(Extension(OwnerDirectoryHandle(owners))) => {
             let (repositories, title) = (&finance.repositories, &response.data.title);
             (
                 can_not_charge_pair(repositories, owners.as_ref(), &actor, title).await?,
                 payment_on(switch)
                     && can_settle_both_sides(repositories, owners.as_ref(), &actor, title).await?,
+                if one_side_refused(one_side) {
+                    one_side_payment(repositories, owners.as_ref(), &actor, title, None).await?
+                } else {
+                    None
+                },
             )
         }
-        None => (false, false),
+        None => (false, false, None),
     };
     let is_guide = matches!(
         response.data.title.origin(),
@@ -1315,8 +1358,15 @@ pub async fn get(
                 .with_can_keep_as_credit(&response.can_keep_as_credit)
                 .with_can_not_charge(response.can_not_charge)
                 .with_can_not_charge_pair(can_not_charge_pair)
-                .with_can_settle_both_sides(can_settle_both_sides),
+                .with_can_settle_both_sides(can_settle_both_sides)
+                .with_one_side_settlement(one_side),
             contract_sales_open_amount: response.contract_sales_open_amount,
+            advance_amount: Some(response.labels.advance_share(response.data.title.id()))
+                .filter(|amount| *amount > 0),
+            contract_advance: response
+                .contract_advance
+                .as_ref()
+                .map(TitleContractAdvanceData::from),
             customer_credits: response
                 .customer_credits
                 .into_iter()
@@ -1490,6 +1540,44 @@ pub async fn purge(
     Ok(Json(RemovedTitleBody {
         data: TitleData::new(&response.data, &Labels::default()),
     }))
+}
+
+#[cfg(test)]
+mod undone_bill_tests {
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::load_labels;
+    use crate::application::usecases::title::label_ids;
+    use crate::application::usecases::undone_bill_tests::undone_bill;
+
+    #[tokio::test]
+    async fn the_bill_of_an_undone_operation_shows_what_was_paid_and_nothing_left_to_pay() {
+        let kit = Kit::new();
+        let bill = undone_bill(&kit);
+        let mut shown = Vec::new();
+        for undone_left_zero in [false, true] {
+            kit.store
+                .seed(|state| state.undone_left_zero = undone_left_zero);
+            let ids = label_ids(std::iter::once(&bill), &[]);
+            let labels = load_labels(&kit.repositories, &kit.ports, kit.company_id, ids)
+                .await
+                .unwrap();
+            shown.push(TitleData::new(&bill, &labels));
+        }
+
+        let [today, on] = shown.as_slice() else {
+            panic!("two answers");
+        };
+        assert_eq!(
+            (today.open_amount, today.no_longer_owed_amount),
+            (600, None)
+        );
+        assert!(today.overdue && today.next_due_on.is_some());
+        assert_eq!((on.open_amount, on.no_longer_owed_amount), (0, Some(600)));
+        assert_eq!((on.amount, on.settled_amount), (1_000, 400));
+        assert_eq!(on.installments[0].open, 0);
+        assert!(!on.overdue && !on.installments[0].overdue && on.next_due_on.is_none());
+    }
 }
 
 #[cfg(test)]

@@ -445,6 +445,7 @@ fn router_with(
         future_delivery: FutureDeliveryUseCase::new(
             invoices.clone(),
             ports.finance.clone(),
+            ports.companies.clone(),
             file_storage.clone(),
         ),
         partner_draft: PartnerDraftUseCase::new(

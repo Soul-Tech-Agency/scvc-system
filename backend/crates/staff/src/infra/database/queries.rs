@@ -3,6 +3,13 @@ use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::corrupt;
+use super::salary_ledger_repository::load_history;
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary::{
+    SalaryTerms, SalaryTermsRecord, first_due_month, last_due_month, worked_days,
+};
+
 /// Which partners `find_employee_people` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmployeePartners<'a> {
@@ -79,6 +86,120 @@ pub async fn find_employee_salary_flags(
     .bind(ids)
     .fetch_all(pool)
     .await?)
+}
+
+#[derive(sqlx::FromRow)]
+struct SalariedRow {
+    employee_id: Uuid,
+    admitted_on: NaiveDate,
+    terminated_on: Option<NaiveDate>,
+    amount: i64,
+    due_rule: String,
+    pay_day: Option<i16>,
+    category_id: Uuid,
+    starts_month: NaiveDate,
+}
+
+/// The record of this partner whose schedule launches the salary of the reference month.
+async fn launching(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_id: Uuid,
+    month: Month,
+) -> Result<Option<SalariedRow>, RepositoryError> {
+    let salaries: Vec<SalariedRow> = sqlx::query_as(
+        "SELECT e.id AS employee_id, e.admitted_on, e.terminated_on, s.amount, s.due_rule,
+                s.pay_day, s.category_id, s.starts_month
+         FROM staff.employees e
+         JOIN staff.employee_salaries s ON s.employee_id = e.id AND s.company_id = e.company_id
+         WHERE e.company_id = $1 AND e.partner_id = $2 AND e.deleted_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM staff.salary_stops p
+             WHERE p.employee_id = e.id AND p.first_month <= $3
+               AND (p.last_month IS NULL OR p.last_month >= $3))
+         ORDER BY e.admitted_on DESC, e.id",
+    )
+    .bind(company_id)
+    .bind(partner_id)
+    .bind(month.first_day())
+    .fetch_all(pool)
+    .await?;
+    let due_month = month.next();
+    Ok(salaries.into_iter().find(|row| {
+        due_month >= first_due_month(Month::of(row.starts_month), row.admitted_on)
+            && row
+                .terminated_on
+                .is_none_or(|day| due_month <= last_due_month(day))
+    }))
+}
+
+/// Whether the salary of `month`, a reference month, is one of those launched by themselves for this
+/// partner. A Salário typed by hand, which keeps its month from being launched, is `finance`'s to know.
+pub async fn will_launch_salary(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_id: Uuid,
+    month: NaiveDate,
+) -> Result<bool, RepositoryError> {
+    Ok(launching(pool, company_id, partner_id, Month::of(month))
+        .await?
+        .is_some())
+}
+
+/// What `finance` will be asked to launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SalaryToLaunch {
+    pub amount: i64,
+    pub due_on: NaiveDate,
+    pub category_id: Uuid,
+}
+
+/// The salary of `month`, a reference month, still to be launched for this partner, as the ledger
+/// would ask it now. `None` when none will be, or when the month was launched already, even if its
+/// payment was canceled since.
+pub async fn salary_to_launch(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_id: Uuid,
+    month: NaiveDate,
+) -> Result<Option<SalaryToLaunch>, RepositoryError> {
+    let month = Month::of(month);
+    let Some(row) = launching(pool, company_id, partner_id, month).await? else {
+        return Ok(None);
+    };
+    let done: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM staff.salary_launches
+           WHERE company_id = $1 AND employee_id = $2 AND reference_month = $3
+             AND (status IN ('launched', 'withdrawing', 'kept')
+                  OR (status = 'requested' AND withdrawal_requested_at IS NOT NULL)))",
+    )
+    .bind(company_id)
+    .bind(row.employee_id)
+    .bind(month.first_day())
+    .fetch_one(pool)
+    .await?;
+    if done {
+        return Ok(None);
+    }
+    let mut conn = pool.acquire().await?;
+    let history = load_history(&mut conn, company_id, row.employee_id).await?;
+    let days = worked_days(month, row.admitted_on, row.terminated_on);
+    let terms = SalaryTerms::restore(SalaryTermsRecord {
+        amount: row.amount,
+        due_rule: row.due_rule,
+        pay_day: row.pay_day,
+        category_id: row.category_id,
+        starts_month: row.starts_month,
+        informed_paid_month: None,
+    })
+    .map_err(corrupt)?
+    .of_month(&history, month, Some(days));
+    Ok(Some(SalaryToLaunch {
+        amount: terms.amount(),
+        due_on: terms.due_rule().due_on(month.next()).map_err(corrupt)?,
+        category_id: terms.category_id(),
+    }))
 }
 
 /// The partners with an employee record in `company_id` (removed and terminated ones
@@ -262,6 +383,159 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// An employee admitted on 2026-10-20, with a salary since 11/2026; answers his partner's id.
+    async fn salaried(pool: &PgPool, company_id: Uuid, terminated_on: Option<NaiveDate>) -> Uuid {
+        let (id, partner_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO staff.employees
+               (id, company_id, partner_id, kind, job_title, admitted_on, terminated_on, version,
+                created_at)
+             VALUES ($1, $2, $3, 'registered', 'Operador', '2026-10-20', $4, 1, now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(partner_id)
+        .bind(terminated_on)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO staff.employee_salaries
+               (employee_id, company_id, amount, due_rule, pay_day, category_id, starts_month, updated_at)
+             VALUES ($1, $2, 100000, 'fifth_business_day', NULL, $3, '2026-11-01', now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        partner_id
+    }
+
+    async fn launched(pool: &PgPool, company_id: Uuid, partner_id: Uuid) -> Vec<u32> {
+        let mut months = Vec::new();
+        for month in 9..=12 {
+            let day = NaiveDate::from_ymd_opt(2026, month, 1).unwrap();
+            if will_launch_salary(pool, company_id, partner_id, day)
+                .await
+                .unwrap()
+            {
+                months.push(month);
+            }
+        }
+        months
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_salary_is_launched_from_its_first_month_to_the_one_of_the_termination(pool: PgPool) {
+        migrate(&pool).await;
+        let company = Uuid::now_v7();
+        let working = salaried(&pool, company, None).await;
+        let left = salaried(&pool, company, NaiveDate::from_ymd_opt(2026, 11, 10)).await;
+
+        assert_eq!(launched(&pool, company, working).await, [10, 11, 12]);
+        assert_eq!(launched(&pool, company, left).await, [10, 11]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_stopped_month_is_not_launched(pool: PgPool) {
+        migrate(&pool).await;
+        let company = Uuid::now_v7();
+        let partner = salaried(&pool, company, None).await;
+        sqlx::query(
+            "INSERT INTO staff.salary_stops (employee_id, company_id, first_month, last_month, reason)
+             SELECT id, company_id, '2026-11-01', '2026-11-01', 'Afastado' FROM staff.employees",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(launched(&pool, company, partner).await, [10, 12]);
+    }
+
+    async fn to_launch(
+        pool: &PgPool,
+        company_id: Uuid,
+        partner_id: Uuid,
+        month: u32,
+    ) -> Option<i64> {
+        let day = NaiveDate::from_ymd_opt(2026, month, 1).unwrap();
+        salary_to_launch(pool, company_id, partner_id, day)
+            .await
+            .unwrap()
+            .map(|salary| salary.amount)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_salary_to_launch_has_the_days_worked_and_the_amount_of_its_month(pool: PgPool) {
+        migrate(&pool).await;
+        let company = Uuid::now_v7();
+        let partner = salaried(&pool, company, None).await;
+        sqlx::query(
+            "INSERT INTO staff.employee_salary_history
+               (employee_id, company_id, until_reference_month, amount, created_at)
+             SELECT id, company_id, '2026-12-01', 80000, now() FROM staff.employees",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(to_launch(&pool, company, partner, 9).await, None);
+        assert_eq!(to_launch(&pool, company, partner, 10).await, Some(30_968));
+        assert_eq!(to_launch(&pool, company, partner, 11).await, Some(80_000));
+        assert_eq!(to_launch(&pool, company, partner, 12).await, Some(100_000));
+        assert_eq!(to_launch(&pool, Uuid::now_v7(), partner, 12).await, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_month_launched_already_is_not_to_launch_and_a_refused_one_is(pool: PgPool) {
+        migrate(&pool).await;
+        let company = Uuid::now_v7();
+        let partner = salaried(&pool, company, None).await;
+        sqlx::query(
+            "INSERT INTO staff.salary_launches
+               (id, company_id, employee_id, due_month, reference_month, amount, due_on, category_id,
+                status, employee_payment_id, title_id, last_requested_at, version, created_at)
+             SELECT gen_random_uuid(), company_id, id, '2026-12-01', '2026-11-01', 100000,
+                    '2026-12-05', gen_random_uuid(), 'launched', gen_random_uuid(),
+                    gen_random_uuid(), now(), 1, now()
+             FROM staff.employees",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(to_launch(&pool, company, partner, 11).await, None);
+        assert_eq!(to_launch(&pool, company, partner, 12).await, Some(100_000));
+
+        sqlx::query(
+            "UPDATE staff.salary_launches
+             SET status = 'rejected', rejection_code = 'period_closed',
+                 employee_payment_id = NULL, title_id = NULL",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(to_launch(&pool, company, partner, 11).await, Some(100_000));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn nothing_is_launched_without_a_salary_for_who_was_removed_or_elsewhere(pool: PgPool) {
+        migrate(&pool).await;
+        let (company, without) = (Uuid::now_v7(), Uuid::now_v7());
+        employee(&pool, company, without, false).await;
+        let partner = salaried(&pool, company, None).await;
+
+        assert!(launched(&pool, company, without).await.is_empty());
+        assert!(launched(&pool, Uuid::now_v7(), partner).await.is_empty());
+
+        sqlx::query("UPDATE staff.employees SET deleted_at = now()")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(launched(&pool, company, partner).await.is_empty());
     }
 
     struct Record {

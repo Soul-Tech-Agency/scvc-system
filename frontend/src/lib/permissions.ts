@@ -186,6 +186,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   freight: "Fretes",
   withdrawal: "Retiradas",
   input_purchase: "Compras de insumos",
+  input_receipt: "Receber insumos",
   category: "Categorias",
   finance_report: "Relatórios financeiros",
   receiving_capacity: "Capacidade de recebimento",
@@ -242,6 +243,8 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   movement:
     "Criar inclui perda, ajuste, correção, transferência sem cobrança e estorno, além de Entradas e saídas de estoque.",
   stock_entry_exit: "Só entrada, saída, venda por transferência e transferência para outra companhia.",
+  input_receipt:
+    "Registra o que chegou das compras de insumos e encerra o que não vem mais. Sozinha, não mostra os preços. Ainda sem efeito: o recebimento não foi ligado.",
   purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra. Dê Ver em Pedidos de compra junto.",
@@ -460,6 +463,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   freight: "finance",
   withdrawal: "finance",
   input_purchase: "finance",
+  input_receipt: "finance",
   category: "finance",
   finance_report: "finance",
   receiving_capacity: "finance",

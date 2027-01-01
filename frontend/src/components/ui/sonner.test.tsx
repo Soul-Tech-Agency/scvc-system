@@ -31,6 +31,17 @@ describe("Toaster", () => {
     expect(region).toHaveAttribute("aria-live", "polite");
   });
 
+  it("writes in the font of the rest of the app, not in the library's own", async () => {
+    renderToaster();
+
+    act(() => {
+      toast.success("Alterações salvas.");
+    });
+
+    const text = await screen.findByText("Alterações salvas.");
+    expect(text.closest<HTMLElement>("[data-sonner-toaster]")?.style.fontFamily).toBe("inherit");
+  });
+
   it("shows a success toast and removes it after 5 seconds", async () => {
     vi.useFakeTimers();
     renderToaster();

@@ -205,6 +205,7 @@ mod tests {
                 warnings: vec![],
                 amounts: vec![(Uuid::from_u128(1), 48_900)],
                 reverted: vec![],
+                leaves: vec![],
                 outcome: Some(Outcome::Move),
                 before: Competence::of_purchase(purchased_on),
                 after: None,

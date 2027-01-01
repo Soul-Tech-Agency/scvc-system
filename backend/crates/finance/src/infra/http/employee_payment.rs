@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -15,7 +16,14 @@ use uuid::Uuid;
 
 use super::common::{FinanceState, TitleSummaryData};
 use super::input_purchase::PaidFromBody;
+use crate::application::ports::salary_launch_directory::SalaryLaunchDirectory;
 use crate::application::usecases::Labels;
+use crate::application::usecases::employee_payment::advance_carries::{
+    AdvanceCarries, AdvanceCarry, AdvancePart, OtherMonthAdvance,
+};
+use crate::application::usecases::employee_payment::advance_split::{
+    AdvanceSplit, AdvanceSplitRequest, AdvanceSplitUseCase, NoDeduction,
+};
 use crate::application::usecases::employee_payment::cancel::{
     CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
 };
@@ -28,6 +36,9 @@ use crate::application::usecases::employee_payment::get::{
 use crate::application::usecases::employee_payment::list::{
     ListEmployeePaymentsRequest, ListEmployeePaymentsUseCase,
 };
+use crate::application::usecases::employee_payment::month_salary::{
+    MonthSalary, MonthSalaryRequest, MonthSalaryUseCase,
+};
 use crate::application::usecases::employee_payment::register::{
     RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase, SalaryDuplicate,
     SalaryDuplicateOutcome,
@@ -38,9 +49,29 @@ use crate::application::usecases::employee_payment::set_salary_lines::{
 use crate::application::usecases::employee_payment::summary::{
     EmployeeMonth, EmployeePaymentSummaryRequest, EmployeePaymentSummaryUseCase,
 };
+use crate::application::usecases::not_charged::token::PreviewKey;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::value_objects::calendar::{first_of_month, parse_month};
 use crate::enterprise::value_objects::salary_line::SalaryLine;
+
+#[derive(Clone)]
+pub struct SalaryLaunchHandle(Arc<dyn SalaryLaunchDirectory>);
+
+/// Lets `advance-split` and `month-salary` of a finance router tell who will have an automatic
+/// salary. Until `app` calls it, only who had one launched is told that an advance goes on, and no
+/// salary is still to come.
+pub fn with_salary_launches(router: Router, launches: Arc<dyn SalaryLaunchDirectory>) -> Router {
+    router.layer(Extension(SalaryLaunchHandle(launches)))
+}
+
+#[derive(Clone)]
+pub struct MonthKeyHandle(PreviewKey);
+
+/// Lets `month-salary` of a finance router answer `month_seen` and the registration check it. Until
+/// `app` calls it none is answered, and one that is sent is refused.
+pub fn with_month_key(router: Router, key: PreviewKey) -> Router {
+    router.layer(Extension(MonthKeyHandle(key)))
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterEmployeePaymentBody {
@@ -63,6 +94,9 @@ pub struct RegisterEmployeePaymentBody {
     /// month whose automatic one has any payment
     #[serde(default)]
     confirm_smaller_salary: bool,
+    /// Only for a `salary`: the `month_seen` of `GET /employee-payments/month-salary`, refused when the
+    /// month's advances or salaries changed since. Without it nothing is compared
+    month_seen: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -101,7 +135,8 @@ pub struct EmployeePaymentData {
     /// salary; `null` when it took nothing off
     #[schema(required = true, example = 50_000)]
     deducted_amount: Option<i64>,
-    /// The sum of the month's advances not taken off this automatic salary; 0 when there is none
+    /// The sum of the month's advances not taken off this automatic salary, with what it could
+    /// still take of the ones that go on to other months; 0 when there is none
     #[schema(example = 0)]
     undeducted_advances: i64,
     /// What was added to and taken off this automatic salary, as typed. The advances taken off
@@ -110,6 +145,95 @@ pub struct EmployeePaymentData {
     /// Changes with every change of the payment; `PUT .../salary-lines` takes it back
     #[schema(example = 0)]
     version: i64,
+    /// Only on an advance that goes on to the next automatic salaries
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advance_carry: Option<AdvanceCarryData>,
+    /// What this automatic salary took of the advances of earlier months; the part of its own
+    /// month's advances isn't here
+    #[schema(required = false)]
+    advances_from_other_months: Vec<OtherMonthAdvanceData>,
+    /// What the advances taken off this automatic salary, and the others of its month, still had
+    /// after it, for the next salaries
+    #[schema(required = false, example = 80_001)]
+    advances_left: i64,
+    /// Of `advances_left`, what no salary took yet: without what later salaries, launched already,
+    /// took
+    #[schema(required = false, example = 80_001)]
+    advances_waiting: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceCarryData {
+    /// What each salary took of it, by month, its own month too; on a canceled advance, what the
+    /// salaries already paid keep
+    deductions: Vec<AdvanceDeductionData>,
+    /// What no salary took yet
+    #[schema(example = 80_001)]
+    waiting_amount: i64,
+    /// The month of the `salary` typed by hand that stopped it: `waiting_amount` comes off no
+    /// other salary. `null` while it goes on, or with nothing waiting
+    #[schema(required = true, example = "2027-01")]
+    stopped_by_month: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceDeductionData {
+    salary_id: Uuid,
+    #[schema(example = "2026-12")]
+    month: String,
+    #[schema(example = 299_999)]
+    amount: i64,
+    /// The salary has a payment, so it doesn't change
+    paid: bool,
+    /// Nobody paid the salary, but its month, or the one it is due in, is closed: it doesn't change
+    /// either
+    #[schema(required = false)]
+    month_closed: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OtherMonthAdvanceData {
+    advance_id: Uuid,
+    /// The advance's month
+    #[schema(example = "2026-12")]
+    month: String,
+    /// What this salary took of it
+    #[schema(example = 80_001)]
+    amount: i64,
+}
+
+impl From<AdvanceCarry> for AdvanceCarryData {
+    fn from(carry: AdvanceCarry) -> Self {
+        Self {
+            deductions: carry.deductions.into_iter().map(Into::into).collect(),
+            waiting_amount: carry.waiting_amount,
+            stopped_by_month: carry
+                .stopped_by_month
+                .map(|month| month.format("%Y-%m").to_string()),
+        }
+    }
+}
+
+impl From<AdvancePart> for AdvanceDeductionData {
+    fn from(part: AdvancePart) -> Self {
+        Self {
+            salary_id: part.salary_id,
+            month: part.month.format("%Y-%m").to_string(),
+            amount: part.amount,
+            paid: part.paid,
+            month_closed: part.month_closed,
+        }
+    }
+}
+
+impl From<OtherMonthAdvance> for OtherMonthAdvanceData {
+    fn from(other: OtherMonthAdvance) -> Self {
+        Self {
+            advance_id: other.advance_id,
+            month: other.month.format("%Y-%m").to_string(),
+            amount: other.amount,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -199,7 +323,24 @@ impl EmployeePaymentData {
             undeducted_advances,
             salary_lines: payment.lines().iter().map(Into::into).collect(),
             version: payment.version(),
+            advance_carry: None,
+            advances_from_other_months: Vec::new(),
+            advances_left: 0,
+            advances_waiting: 0,
         }
+    }
+
+    fn with_carries(mut self, payment: &EmployeePayment, carries: &AdvanceCarries) -> Self {
+        let salary = carries.of_salary(payment);
+        self.advance_carry = carries.of_advance(payment).map(Into::into);
+        self.advances_from_other_months = salary
+            .from_other_months
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        self.advances_left = salary.left;
+        self.advances_waiting = salary.waiting;
+        self
     }
 }
 
@@ -253,6 +394,9 @@ pub struct RegisteredEmployeePaymentBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct EmployeePaymentTotals {
     amount: i64,
+    /// What the filtered advances that go on to other months still have for the next salaries
+    #[schema(required = false)]
+    waiting_advances: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -389,13 +533,14 @@ fn register_error(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The card, or: The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
+        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`); the month's advances or salaries changed since `month_seen` (`salary_month_changed`)", body = ErrorBody),
         (status = 422, description = "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), one more `salary` of a month whose automatic one has any payment, without it too (`salary_month_already_paid`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
+    month_key: Option<Extension<MonthKeyHandle>>,
     actor: Actor,
     IdempotentJson(body, retry): IdempotentJson<RegisterEmployeePaymentBody>,
 ) -> Response {
@@ -407,6 +552,10 @@ pub async fn register(
     let registered =
         RegisterEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_smaller_salary(body.confirm_smaller_salary)
+            .seeing_month(
+                body.month_seen,
+                month_key.map(|Extension(MonthKeyHandle(key))| key),
+            )
             .handle(
                 &actor,
                 RegisterEmployeePaymentRequest {
@@ -457,7 +606,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(EmployeePaymentListQuery),
     responses(
-        (status = 200, description = "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled", body = EmployeePaymentListBody),
+        (status = 200, description = "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled, and `meta.totals.waiting_advances` what the filtered advances still have for the next salaries, on every page", body = EmployeePaymentListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:read` (`forbidden`)", body = ErrorBody),
@@ -498,6 +647,7 @@ pub async fn list(
                     &response.labels,
                     undeducted.copied().unwrap_or_default(),
                 )
+                .with_carries(payment, &response.carries)
             })
             .collect(),
         meta: EmployeePaymentListMeta {
@@ -506,6 +656,7 @@ pub async fn list(
             total: meta.total,
             totals: EmployeePaymentTotals {
                 amount: response.amount,
+                waiting_advances: response.waiting_advances,
             },
         },
     }))
@@ -547,6 +698,213 @@ pub async fn summary(
     }))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AdvanceSplitQuery {
+    employee_id: Uuid,
+    #[param(value_type = String, example = "2026-12")]
+    reference_month: Option<String>,
+    #[param(example = 380_000)]
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceSplitPartData {
+    #[schema(example = "2026-12")]
+    month: String,
+    #[schema(example = 299_999)]
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceSplitData {
+    /// What each automatic salary launched already would take, by month; one with a payment, or of
+    /// a closed month, takes nothing
+    deductions: Vec<AdvanceSplitPartData>,
+    /// What would wait for the next automatic salaries
+    #[schema(example = 80_001)]
+    waiting_amount: i64,
+    /// Why the salary of the advance's own month takes nothing; `null` when it takes a part.
+    /// `salary_paid`: it has a payment; `month_closed`: its month, or the one it is due in, is
+    /// closed; `salary_not_launched`: the automatic one isn't there, and no later one takes it now
+    /// (`null` when one does); `first_salary_not_launched`: the employee has none yet, and the first
+    /// one will be of this month; `salary_used_up`: other advances and discounts took all it could
+    /// give
+    #[schema(required = true)]
+    no_deduction_reason: Option<NoDeductionReasonData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoDeductionReasonData {
+    SalaryPaid,
+    MonthClosed,
+    SalaryNotLaunched,
+    FirstSalaryNotLaunched,
+    SalaryUsedUp,
+}
+
+impl From<NoDeduction> for NoDeductionReasonData {
+    fn from(reason: NoDeduction) -> Self {
+        match reason {
+            NoDeduction::SalaryPaid => Self::SalaryPaid,
+            NoDeduction::MonthClosed => Self::MonthClosed,
+            NoDeduction::SalaryNotLaunched => Self::SalaryNotLaunched,
+            NoDeduction::FirstSalaryNotLaunched => Self::FirstSalaryNotLaunched,
+            NoDeduction::SalaryUsedUp => Self::SalaryUsedUp,
+        }
+    }
+}
+
+impl From<AdvanceSplit> for AdvanceSplitData {
+    fn from(split: AdvanceSplit) -> Self {
+        Self {
+            deductions: split
+                .deductions
+                .into_iter()
+                .map(|(month, amount)| AdvanceSplitPartData {
+                    month: month.format("%Y-%m").to_string(),
+                    amount,
+                })
+                .collect(),
+            waiting_amount: split.waiting_amount,
+            no_deduction_reason: split.no_deduction.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceSplitBody {
+    #[schema(required = true)]
+    data: Option<AdvanceSplitData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/employee-payments/advance-split",
+    operation_id = "finance_employee_payment_advance_split",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(AdvanceSplitQuery),
+    responses(
+        (status = 200, description = "What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month, or the employee has no automatic salary", body = AdvanceSplitBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A missing or invalid month, or an invalid amount (`invalid`, with `field`); or the automatic salaries leave no room to count it (`salary_deductions_exceed`), as recording it would answer", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn advance_split(
+    State(finance): FinanceState,
+    launches: Option<Extension<SalaryLaunchHandle>>,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<AdvanceSplitQuery>,
+) -> Result<Json<AdvanceSplitBody>, UseCaseError> {
+    let launches = launches.map(|Extension(SalaryLaunchHandle(launches))| launches);
+    let response = AdvanceSplitUseCase::new(finance.repositories.clone(), launches)
+        .handle(
+            &actor,
+            AdvanceSplitRequest {
+                employee_id: query.employee_id,
+                reference_month: query.reference_month,
+                amount: query.amount,
+            },
+        )
+        .await?;
+    Ok(Json(AdvanceSplitBody {
+        data: response.data.map(Into::into),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MonthSalaryQuery {
+    employee_id: Uuid,
+    #[param(value_type = String, example = "2027-01")]
+    reference_month: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthSalaryData {
+    /// The automatic salary of the month is still to come. `false` for a month launched already (even if
+    /// canceled since), typed by hand, closed or stopped, and for who has no automatic salary in it
+    will_launch: bool,
+    /// The month has an `advance` of this employee
+    has_advances: bool,
+    /// What that salary would leave to pay, after its lines and advances; `null` when none is to come,
+    /// and without `employee_payment:read`
+    #[schema(required = true, example = 230_000)]
+    left_amount: Option<i64>,
+    /// The sum of the month's advances; `null` without `employee_payment:read`
+    #[schema(required = true, example = 50_000)]
+    advances_amount: Option<i64>,
+    /// Opaque: sent back in `POST /employee-payments`, which refuses the `salary` when the month changed
+    /// since. It holds no amount
+    #[serde(skip_serializing_if = "Option::is_none")]
+    month_seen: Option<String>,
+}
+
+impl From<MonthSalary> for MonthSalaryData {
+    fn from(salary: MonthSalary) -> Self {
+        Self {
+            will_launch: salary.will_launch,
+            has_advances: salary.has_advances,
+            left_amount: salary.left_amount,
+            advances_amount: salary.advances_amount,
+            month_seen: salary.month_seen,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthSalaryBody {
+    data: MonthSalaryData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/employee-payments/month-salary",
+    operation_id = "finance_employee_payment_month_salary",
+    tag = "finance",
+    security(("session" = [])),
+    params(MonthSalaryQuery),
+    responses(
+        (status = 200, description = "Whether the automatic salary of `reference_month` (`yyyy-mm`) of this employee is still to be launched, and what it would leave to pay as counted by the launch itself; nothing is saved. For the form of a `salary` typed by hand", body = MonthSalaryBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:create`, an integration key or an assistant connection (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A missing or invalid month (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn month_salary(
+    State(finance): FinanceState,
+    launches: Option<Extension<SalaryLaunchHandle>>,
+    month_key: Option<Extension<MonthKeyHandle>>,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<MonthSalaryQuery>,
+) -> Result<Json<MonthSalaryBody>, UseCaseError> {
+    let launches = launches.map(|Extension(SalaryLaunchHandle(launches))| launches);
+    let salary = MonthSalaryUseCase::new(
+        finance.repositories.clone(),
+        finance.ports.clone(),
+        launches,
+    )
+    .sealing(month_key.map(|Extension(MonthKeyHandle(key))| key))
+    .handle(
+        &actor,
+        MonthSalaryRequest {
+            employee_id: query.employee_id,
+            reference_month: query.reference_month,
+        },
+    )
+    .await?;
+    Ok(Json(MonthSalaryBody {
+        data: salary.into(),
+    }))
+}
+
 #[utoipa::path(
     get,
     path = "/employee-payments/{id}",
@@ -581,7 +939,8 @@ pub async fn get(
                 .get(&id)
                 .copied()
                 .unwrap_or_default(),
-        ),
+        )
+        .with_carries(&response.data, &response.carries),
     }))
 }
 
@@ -630,7 +989,7 @@ pub async fn cancel(
         (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), or its month or the one its payable is due in is closed (`period_closed`)", body = ErrorBody),
+        (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), it leaves no room for an advance taken already (`salary_deductions_exceed`), or its month or the one its payable is due in is closed (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -643,7 +1002,8 @@ pub async fn deduct_advances(
         .handle(&actor, DeductAdvancesRequest { id })
         .await?;
     Ok(Json(EmployeePaymentBody {
-        data: EmployeePaymentData::new(&response.data, &response.labels, 0),
+        data: EmployeePaymentData::new(&response.data, &response.labels, 0)
+            .with_carries(&response.data, &response.carries),
     }))
 }
 
@@ -697,6 +1057,7 @@ pub async fn set_salary_lines(
         .copied()
         .unwrap_or_default();
     Ok(Json(EmployeePaymentBody {
-        data: EmployeePaymentData::new(&response.data, &response.labels, undeducted),
+        data: EmployeePaymentData::new(&response.data, &response.labels, undeducted)
+            .with_carries(&response.data, &response.carries),
     }))
 }

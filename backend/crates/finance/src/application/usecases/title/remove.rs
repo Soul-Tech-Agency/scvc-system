@@ -7,7 +7,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::paid_by_other::check_removable;
 use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::purchase_request_expense::title_changed;
-use crate::application::usecases::{Ports, Repositories};
+use crate::application::usecases::{Ports, Repositories, refuse_hidden_pay};
 use crate::enterprise::entities::title::Title;
 
 pub struct RemoveTitleRequest {
@@ -37,6 +37,7 @@ impl RemoveTitleUseCase {
         request: RemoveTitleRequest,
     ) -> Result<RemoveTitleResponse, UseCaseError> {
         actor.require("title:delete")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "title").await?;
 
         let stored = self
             .repositories

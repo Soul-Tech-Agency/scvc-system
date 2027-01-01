@@ -9,7 +9,8 @@ use uuid::Uuid;
 use super::document_repository::{bill_has_payroll, is_payroll_payment};
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunded_by_category};
 use super::figure_rules::{
-    is_charged, is_outside, is_own_category, is_payroll_title, reversed_shares, title_adjustments,
+    due_amount, entry_amount, is_advance_return, is_charged, is_outside, is_own_category,
+    is_payroll_title, reversed_shares, still_owed, title_adjustments,
 };
 use super::payroll_records::{payroll_record_titles, restricted_documents};
 use super::sale_repository::{SaleRow, assemble};
@@ -24,27 +25,29 @@ use crate::application::queries::sale::{
 };
 use crate::application::queries::scheduled_salary::{SalaryPayment, ScheduledSalaryPayment};
 use crate::application::queries::settings::SettingsSummary;
+use crate::application::usecases::broker_debit::BROKER_DEBIT_ACTIVE;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
-/// Takes the sale as it was read at `version`, for whoever acts on it outside this module: false
-/// when it changed since. Whoever read that version and saves the sale later gets a conflict.
+/// Takes the sale as it was read at `version`, for whoever acts on it outside this module: the
+/// stock movement it came from, or `None` when it changed since. Whoever read that version and saves
+/// the sale later gets a conflict.
 pub async fn claim_sale_version(
     pool: &PgPool,
     company_id: Uuid,
     sale_id: Uuid,
     version: i64,
-) -> Result<bool, RepositoryError> {
-    let claimed = sqlx::query(
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
         "UPDATE finance.sales SET version = version + 1
-         WHERE id = $1 AND company_id = $2 AND version = $3",
+         WHERE id = $1 AND company_id = $2 AND version = $3
+         RETURNING movement_id",
     )
     .bind(sale_id)
     .bind(company_id)
     .bind(version)
-    .execute(pool)
-    .await?;
-    Ok(claimed.rows_affected() == 1)
+    .fetch_optional(pool)
+    .await?)
 }
 
 pub async fn find_sales(
@@ -249,8 +252,8 @@ pub async fn find_operation_ids(
             "SELECT id FROM finance.sales WHERE company_id = $1 AND id = ANY($2) ORDER BY id"
         }
         OperationKind::InputPurchase => {
-            "SELECT id FROM finance.input_purchases WHERE company_id = $1 AND id = ANY($2)
-             ORDER BY id"
+            "SELECT id FROM finance.input_purchases
+             WHERE company_id = $1 AND id = ANY($2) AND status = 'registered' ORDER BY id"
         }
         OperationKind::Freight => {
             "SELECT id FROM finance.freights
@@ -315,38 +318,33 @@ pub async fn find_category_expenses_without_payroll(
     category_expenses(pool, company_id, category_ids, from, to, true).await
 }
 
-async fn category_expenses(
-    pool: &PgPool,
-    company_id: Uuid,
-    category_ids: &[Uuid],
-    from: NaiveDate,
-    to: NaiveDate,
-    without_payroll: bool,
-) -> Result<Vec<CategoryExpense>, RepositoryError> {
-    if category_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
-        "WITH ",
-        expense_refunds!(),
-        ", ",
-        refunded_by_category!("$3", "$4", "$5"),
-        ", due AS MATERIALIZED (
-           SELECT t.category_id, SUM(i.amount) - COALESCE(SUM(v.amount), 0) AS amount
+pub(super) const CATEGORY_EXPENSES: &str = concat!(
+    "WITH ",
+    expense_refunds!(),
+    ", ",
+    refunded_by_category!("$3", "$4", "$5"),
+    ", due AS MATERIALIZED (
+           SELECT t.category_id, SUM(",
+    due_amount!(),
+    ") - COALESCE(SUM(v.amount), 0) AS amount
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
            LEFT JOIN ",
-        reversed_shares!(),
-        " v ON v.title_id = i.title_id AND v.installment_number = i.number
+    reversed_shares!(),
+    " v ON v.title_id = i.title_id AND v.installment_number = i.number
            WHERE t.company_id = $1 AND t.category_id = ANY($2) AND t.deleted_at IS NULL
              AND NOT ($5 AND t.origin = 'employee_payment')
              AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $3 AND $4
            GROUP BY t.category_id
          ), manual AS MATERIALIZED (
-           SELECT x.category_id, SUM(x.amount) AS amount
+           SELECT x.category_id, SUM(",
+    entry_amount!(),
+    ") AS amount
            FROM finance.transactions x
            WHERE x.company_id = $1 AND x.category_id = ANY($2) AND x.deleted_at IS NULL
-             AND x.origin = 'manual' AND x.direction = 'out'
+             AND x.origin = 'manual' AND (x.direction = 'out' OR ",
+    is_advance_return!(),
+    ")
              AND x.occurred_on BETWEEN $3 AND $4
            GROUP BY x.category_id
          )
@@ -360,14 +358,27 @@ async fn category_expenses(
          WHERE c.company_id = $1 AND c.id = ANY($2) AND c.deleted_at IS NULL
            AND NOT ($5 AND c.is_payroll)
          ORDER BY c.id"
-    ))
-    .bind(company_id)
-    .bind(category_ids)
-    .bind(from)
-    .bind(to)
-    .bind(without_payroll)
-    .fetch_all(pool)
-    .await?;
+);
+
+async fn category_expenses(
+    pool: &PgPool,
+    company_id: Uuid,
+    category_ids: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+    without_payroll: bool,
+) -> Result<Vec<CategoryExpense>, RepositoryError> {
+    if category_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(still_owed(CATEGORY_EXPENSES)))
+        .bind(company_id)
+        .bind(category_ids)
+        .bind(from)
+        .bind(to)
+        .bind(without_payroll)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|(category_id, amount)| CategoryExpense {
@@ -520,9 +531,13 @@ pub async fn find_general_expenses(
              AND i.due_on BETWEEN $2 AND $3
              AND NOT EXISTS (SELECT 1 FROM left_out l WHERE l.id = t.id)
            UNION ALL
-           SELECT x.category_id, x.amount
+           SELECT x.category_id, ",
+        entry_amount!(),
+        "
            FROM finance.transactions x
-           WHERE x.company_id = $1 AND x.origin = 'manual' AND x.direction = 'out'
+           WHERE x.company_id = $1 AND x.origin = 'manual' AND (x.direction = 'out' OR ",
+        is_advance_return!(),
+        ")
              AND x.planting_id IS NULL AND x.deleted_at IS NULL
              AND x.occurred_on BETWEEN $2 AND $3
            UNION ALL
@@ -743,6 +758,16 @@ pub async fn find_partner_open_items(
     company_id: Uuid,
     partner_id: Uuid,
 ) -> Result<PartnerOpenItems, RepositoryError> {
+    partner_open_items(pool, company_id, partner_id, BROKER_DEBIT_ACTIVE).await
+}
+
+/// With `debits`, one proposed to the broker and still to be decided is something open.
+pub(super) async fn partner_open_items(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_id: Uuid,
+    debits: bool,
+) -> Result<PartnerOpenItems, RepositoryError> {
     let (title, contract): (bool, bool) = sqlx::query_as(
         "SELECT
            EXISTS (SELECT 1 FROM finance.titles t
@@ -761,7 +786,17 @@ pub async fn find_partner_open_items(
                       WHERE b.company_id = $1 AND b.broker_id = $2
                         AND (k.status = 'pending'
                              OR (b.due_on IS NULL AND k.status IN ('earned', 'reverted')
-                                 AND k.value > 0))),
+                                 AND k.value > 0)))
+           OR ($3::boolean AND EXISTS (
+                SELECT 1 FROM finance.broker_debit_proposals p
+                WHERE p.company_id = $1 AND p.broker_id = $2
+                  AND (SELECT e.kind FROM finance.broker_debit_events e
+                       WHERE e.proposal_id = p.id AND e.company_id = p.company_id
+                       ORDER BY e.seq DESC LIMIT 1) IS DISTINCT FROM 'canceled'
+                  AND COALESCE((SELECT e.kind FROM finance.broker_debit_events e
+                                WHERE e.proposal_id = p.id AND e.company_id = p.company_id
+                                  AND e.kind IN ('confirmed', 'declined', 'reopened')
+                                ORDER BY e.seq DESC LIMIT 1), 'reopened') = 'reopened')),
            EXISTS (SELECT 1 FROM finance.contracts c
                    WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.deleted_at IS NULL
                      AND (c.partner_id = $2
@@ -783,6 +818,7 @@ pub async fn find_partner_open_items(
     )
     .bind(company_id)
     .bind(partner_id)
+    .bind(debits)
     .fetch_one(pool)
     .await?;
     Ok(PartnerOpenItems { title, contract })
@@ -818,21 +854,15 @@ pub async fn find_settlement_title_id(
     .await?)
 }
 
-/// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
-/// category), the input purchases that generated them, their settlements, the manual lançamentos
-/// of a payroll category, the entries of a credit card that paid them, both sides of what another
-/// company paid or was refunded of one, and the links of the restricted documents to the bills'
-/// payments, removed ones included, for the assistant (#111, AC-8c; ADR 0053).
-pub async fn find_payroll_record_ids(
-    pool: &PgPool,
-    company_id: Uuid,
-) -> Result<Vec<Uuid>, RepositoryError> {
-    Ok(sqlx::query_scalar(concat!(
-        "WITH ",
-        restricted_documents!("'{}'"),
-        ", ",
-        expense_refunds!(),
-        "
+/// The query of `find_payroll_record_ids`, one column.
+macro_rules! payroll_records {
+    () => {
+        concat!(
+            "WITH ",
+            restricted_documents!("'{}'"),
+            ", ",
+            expense_refunds!(),
+            "
          SELECT title_id FROM payroll_record_titles
          UNION ALL
          SELECT t.origin_id FROM finance.titles t
@@ -905,11 +935,120 @@ pub async fn find_payroll_record_ids(
          ) found
          WHERE (pay.expense_company_id = $1 OR pay.account_company_id = $1)
            AND found.id IS NOT NULL AND ",
-        is_payroll_payment!()
+            is_payroll_payment!()
+        )
+    };
+}
+
+/// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
+/// category), the input purchases that generated them, their settlements, the manual lançamentos
+/// of a payroll category, the entries of a credit card that paid them, both sides of what another
+/// company paid or was refunded of one, and the links of the restricted documents to the bills'
+/// payments, removed ones included, for the assistant (#111, AC-8c; ADR 0053).
+pub async fn find_payroll_record_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(payroll_records!())
+        .bind(company_id)
+        .fetch_all(pool)
+        .await?)
+}
+
+/// The query of `find_payroll_among`, one column, before its ids are chosen.
+macro_rules! pay_records {
+    () => {
+        concat!(
+            payroll_records!(),
+            "
+         UNION ALL
+         SELECT x.id FROM finance.transactions x
+         JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = x.company_id
+         JOIN payroll_record_titles t ON t.title_id = s.title_id
+         WHERE x.company_id = $1 AND x.origin = 'settlement'
+         UNION ALL
+         SELECT id FROM finance.employee_payments WHERE company_id = $1
+         UNION ALL
+         SELECT id FROM finance.categories WHERE company_id = $1 AND is_payroll"
+        )
+    };
+}
+
+/// Of these ids of the company's records, the ones that show a person's pay (#158): those of
+/// `find_payroll_record_ids`, the entries of their settlements, the payments to employees and the
+/// payroll categories.
+pub async fn find_payroll_among(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar::<_, Uuid>(concat!(
+        "SELECT listed.id FROM (",
+        pay_records!(),
+        ") listed (id)
+         WHERE listed.id = ANY($2)"
     ))
     .bind(company_id)
+    .bind(ids)
     .fetch_all(pool)
-    .await?)
+    .await?
+    .into_iter()
+    .collect())
+}
+
+/// Of the ids in the company's history (#158), the ones of a person's pay: those of
+/// `find_payroll_among`, the documents of the bills with their links, and the fiscal notes of
+/// either. `bills` are the ids that the history gives to a bill, a settlement, an entry or a
+/// document: one that no company has anymore, and the entry of a settlement purged with its bill,
+/// come too, because nothing says any longer whether it was pay. So does the note of such a bill.
+pub async fn find_pay_in_history(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+    bills: &[Uuid],
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar::<_, Uuid>(concat!(
+        "SELECT listed.id FROM (",
+        pay_records!(),
+        "
+         UNION ALL
+         SELECT document_id FROM restricted_documents
+         UNION ALL
+         SELECT l.id FROM finance.document_links l
+         JOIN restricted_documents r ON r.document_id = l.document_id
+         WHERE l.company_id = $1
+         UNION ALL
+         SELECT i.fiscal_invoice_id FROM finance.document_invoices i
+         JOIN restricted_documents r ON r.document_id = i.document_id
+         UNION ALL
+         SELECT t.fiscal_invoice_id FROM finance.titles t
+         JOIN payroll_record_titles p ON p.title_id = t.id
+         WHERE t.company_id = $1
+         UNION ALL
+         SELECT n.invoice_id FROM finance.fiscal_notes n
+         WHERE n.company_id = $1 AND n.title_id IS NOT NULL
+           AND (n.title_id IN (SELECT title_id FROM payroll_record_titles)
+                OR NOT EXISTS (SELECT 1 FROM finance.titles t WHERE t.id = n.title_id))
+         ) listed (id)
+         WHERE listed.id = ANY($2)
+         UNION
+         SELECT bill.id FROM unnest($3::uuid[]) bill (id)
+         WHERE NOT EXISTS (SELECT 1 FROM finance.titles t WHERE t.id = bill.id)
+           AND NOT EXISTS (SELECT 1 FROM finance.settlements s WHERE s.id = bill.id)
+           AND NOT EXISTS (SELECT 1 FROM finance.documents d WHERE d.id = bill.id)
+           AND NOT EXISTS (SELECT 1 FROM finance.transactions x
+                           WHERE x.id = bill.id
+                             AND (x.origin <> 'settlement'
+                                  OR EXISTS (SELECT 1 FROM finance.settlements s
+                                             WHERE s.id = x.origin_id)))"
+    ))
+    .bind(company_id)
+    .bind(ids)
+    .bind(bills)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
 }
 
 /// Whether `find_payroll_record_ids` holds a title of the company, for the assistant (#111, AC-8c).

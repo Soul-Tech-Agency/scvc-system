@@ -2,6 +2,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::Attempt;
+use shared_kernel::nfe::{NfeData, SignatureVerdict};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, DomainError, UseCaseError};
@@ -101,6 +102,12 @@ fn inline(kind: FileKind, bytes: Vec<u8>) -> NoteFile {
     }
 }
 
+fn digest_of(read: Result<(NfeData, SignatureVerdict), DomainError>) -> Option<String> {
+    let (data, _) = read.ok()?;
+    data.content_digest
+        .map(|digest| digest.as_str().to_string())
+}
+
 async fn stored_digest(
     sources: &RestoreSources<'_>,
     company_id: Uuid,
@@ -117,11 +124,9 @@ async fn stored_digest(
         return Ok(None);
     };
     let bytes = file_bytes(sources.storage, note.invoice_id, file).await?;
-    Ok(read_note(sources.reader.clone(), bytes.bytes)
-        .await?
-        .ok()
-        .and_then(|(data, _)| data.content_digest)
-        .map(|digest| digest.as_str().to_string()))
+    Ok(digest_of(
+        read_note(sources.reader.clone(), bytes.bytes).await?,
+    ))
 }
 
 /// The purchase a removed note comes back linked to: the one opened from it, or the one it had
@@ -157,19 +162,10 @@ pub async fn restore_removed(
     let mut xml_change = None;
     let mut signature = None;
     if let Some(bytes) = input.xml {
-        let read = check_file(
-            read_note(sources.reader.clone(), bytes.clone()).await?,
-            &sources.company_documents,
-        )
-        .map_err(|_| invalid("xml", NOT_AN_NFE))?;
-        let digest = read
-            .data
-            .content_digest
-            .as_ref()
-            .map(|digest| digest.as_str().to_string());
+        let read = read_note(sources.reader.clone(), bytes.clone()).await?;
         if note.xml_sha256.is_some() {
             let old = stored_digest(sources, company_id, note).await?;
-            let same = match (&old, &digest) {
+            let same = match (old, digest_of(read)) {
                 (Some(old), Some(new)) => old == new,
                 _ => note.xml_sha256.as_deref() == Some(sha256(&bytes).as_str()),
             };
@@ -178,6 +174,8 @@ pub async fn restore_removed(
             }
             ignored.push("xml");
         } else {
+            let read = check_file(read, &sources.company_documents)
+                .map_err(|_| invalid("xml", NOT_AN_NFE))?;
             let verified = read.verdict.is_valid();
             if !verified && !input.keep_unverified_signature {
                 let reason = read.verdict.code().to_string();

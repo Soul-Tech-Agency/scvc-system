@@ -1,18 +1,22 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::shareholder_repository::is_payroll;
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::title_repository::{
     TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{Title, title_status};
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 fn matches(
     title: &Title,
@@ -178,6 +182,12 @@ impl TitleRepository for FakeFinance {
         today: NaiveDate,
         page: &PageRequest,
     ) -> Result<TitlePage, RepositoryError> {
+        let pay = if filter.hide_pay {
+            let every: Vec<Uuid> = self.state().titles.iter().map(Title::id).collect();
+            self.payroll_among(company_id, &every).await?
+        } else {
+            HashSet::new()
+        };
         let state = self.state();
         let settled_by = |title: &Title, purposes: &[OffsetPurpose]| -> i64 {
             state
@@ -201,6 +211,7 @@ impl TitleRepository for FakeFinance {
             .titles
             .iter()
             .filter(|title| title.company_id() == company_id && !title.is_removed())
+            .filter(|title| !pay.contains(&title.id()))
             .filter(|title| {
                 let not_charged = settled_by(
                     title,
@@ -271,6 +282,132 @@ impl TitleRepository for FakeFinance {
             open_amount,
             overdue_amount,
         })
+    }
+
+    async fn payroll_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        use crate::application::repositories::traits::sharing_repository::SharingRepository as Sharing;
+
+        let bills: Vec<(Uuid, Uuid)> = {
+            let state = self.state();
+            ids.iter()
+                .map(|id| {
+                    let paid_by = state
+                        .transactions
+                        .iter()
+                        .find(|transaction| transaction.id() == *id)
+                        .and_then(|transaction| match transaction.origin() {
+                            TransactionOrigin::Settlement(settlement_id) => Some(settlement_id),
+                            _ => None,
+                        })
+                        .unwrap_or(*id);
+                    let settled = state
+                        .settlements
+                        .iter()
+                        .find(|settlement| settlement.id() == paid_by)
+                        .map(|settlement| settlement.title_id());
+                    (*id, settled.unwrap_or(*id))
+                })
+                .collect()
+        };
+        let every: Vec<Uuid> = bills.iter().map(|(_, bill)| *bill).collect();
+        let between = Sharing::intercompany_payroll(self, company_id, &every).await?;
+        let state = self.state();
+        Ok(bills
+            .into_iter()
+            .filter(|(id, bill)| {
+                between.contains(bill)
+                    || state.titles.iter().any(|title| {
+                        title.company_id() == company_id
+                            && title.id() == *bill
+                            && is_payroll(&state, title)
+                    })
+                    || state
+                        .employee_payments
+                        .iter()
+                        .any(|payment| payment.company_id() == company_id && payment.id() == *id)
+                    || state.transactions.iter().any(|transaction| {
+                        transaction.company_id() == company_id
+                            && transaction.id() == *id
+                            && state.categories.iter().any(|category| {
+                                category.is_payroll()
+                                    && transaction.origin().category_id() == Some(category.id())
+                            })
+                    })
+            })
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    fn undone_left_zero(&self) -> bool {
+        self.state().undone_left_zero
+    }
+
+    async fn undone_bills(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let titles: Vec<Title> = {
+            let state = self.state();
+            if !state.undone_left_zero {
+                return Ok(HashSet::new());
+            }
+            state
+                .titles
+                .iter()
+                .filter(|title| title.company_id() == company_id && ids.contains(&title.id()))
+                .filter(|title| !title.is_removed() && !title.is_reversed())
+                .filter(|title| {
+                    let reversed: i64 = state
+                        .settlements
+                        .iter()
+                        .filter(|share| share.title_id() == title.id() && !share.is_removed())
+                        .filter(|share| {
+                            state.offsets.iter().any(|offset| {
+                                Some(offset.id()) == share.offset_id() && offset.is_reversal()
+                            })
+                        })
+                        .map(Settlement::amount)
+                        .sum();
+                    title.settled() > reversed && !title.is_reimbursed()
+                })
+                .cloned()
+                .collect()
+        };
+        let origins: Vec<TitleOrigin> = titles.iter().map(Title::origin).collect();
+        let statuses = self.origin_statuses(company_id, &origins).await?;
+        let state = self.state();
+        Ok(titles
+            .iter()
+            .filter(|title| match title.origin() {
+                TitleOrigin::Freight(id) => state
+                    .input_purchases
+                    .iter()
+                    .any(|purchase| purchase.freight_id() == Some(id) && purchase.is_undone()),
+                TitleOrigin::Fixation(id) => {
+                    let mut loads = state
+                        .sales
+                        .iter()
+                        .filter(|sale| sale.status() != CommercialStatus::Canceled)
+                        .filter(|sale| {
+                            sale.fixation_items()
+                                .any(|item| item.fixation_id() == Some(id))
+                        })
+                        .peekable();
+                    loads.peek().is_some()
+                        && loads.all(|sale| sale.status() == CommercialStatus::Reverted)
+                }
+                origin => origin
+                    .id()
+                    .and_then(|id| statuses.get(&id))
+                    .is_some_and(|status| status == CommercialStatus::Reverted.as_str()),
+            })
+            .map(Title::id)
+            .collect())
     }
 
     async fn origin_statuses(

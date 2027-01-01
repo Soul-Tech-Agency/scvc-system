@@ -14,7 +14,7 @@ use super::{
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentView, DuplicateQuery, SettlementBrief,
 };
-use crate::application::usecases::{invalid, page, parse};
+use crate::application::usecases::{invalid, page, parse, refuse_hidden_pay};
 use crate::enterprise::entities::document::{DocumentVersion, LinkTarget, file_name, is_sha256};
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::transaction_id::TransactionId;
@@ -251,6 +251,7 @@ impl TitleDocumentsUseCase {
         title_id: Uuid,
     ) -> Result<TitleDocumentsResponse, UseCaseError> {
         actor.require("title:read")?;
+        refuse_hidden_pay(&self.documents.repositories, actor, title_id, "title").await?;
         let company_id = actor.company_id();
         let visibility = visibility(actor);
         self.documents
@@ -358,6 +359,13 @@ impl SettlementDocumentsUseCase {
         settlement_id: Uuid,
     ) -> Result<(SettlementBrief, Vec<DocumentAnswer>), UseCaseError> {
         actor.require("settlement:read")?;
+        refuse_hidden_pay(
+            &self.documents.repositories,
+            actor,
+            settlement_id,
+            "settlement",
+        )
+        .await?;
         let company_id = actor.company_id();
         let brief = self
             .documents

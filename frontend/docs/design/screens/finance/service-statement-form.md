@@ -110,7 +110,7 @@ Appears after the first calculation, with the focus on its `h2`. It is **read-on
 | (Ações) | "Tirar da medição" (a `ghost` icon button named "Tirar o ticket 48213 da medição"): see below | |
 
 - The footer row of the table is the total: "Total da medição" in sc and in R$, equal to the API's `total` (the page shows the API's total, and the sum of the visible items agrees; if it ever did not, the API's is the one shown).
-- **A note under the table:** "Os valores são calculados com o peso em gramas. Os sacas na tela são arredondados." (7.2).
+- **A note under the table:** "Os valores são calculados com o peso em gramas. As sacas na tela são arredondadas." (7.2).
 - **"Tirar da medição":** the clerk leaves a ticket out (a dispute, a doubt). The page asks the preview again with `ticket_ids` = the billable ones minus the taken-out ones (the mode becomes "Tickets escolhidos" with the selection set), and a chip says "Você tirou {n} tickets desta medição" ("Você tirou 1 ticket desta medição" for one) with "Voltar a incluir". The ticket is not unlinked: it stays unbilled for the next medição. The recalculation is automatic and one at a time ("Recalculando…"), and the total changes with it. This is why the confirmation can carry `ticket_ids` and the old total never meets a new list.
 - **A truncated period (`truncated: true`):** an `Alert` info above the table: "A medição pega no máximo 500 tickets por vez, pela data de pesagem. Há mais tickets neste período: confirme esta e gere outra medição para o resto."
 - **A zero total:** an `Alert` info under the summary: "O total é R$ 0,00. A medição é registrada e não cria conta a receber."
@@ -154,7 +154,7 @@ Shown once a preview exists with something billable. One `FieldGroup`:
 | The clerk changes the mode, the dates, the selection, or takes a ticket out after calculating | the preview gets the `Alert` info "Você mudou a escolha. Calcule a prévia de novo." and the badge **Desatualizada** in its heading, at `opacity-60`; "Confirmar medição" is disabled; "Calcular prévia" is the primary again |
 | 409 `statement_changed` on confirm | this request writes nothing. `Alert` destructive above the bar: "O contrato mudou desde a prévia (preços, tickets ou medições), ou o total não bate. Confira as medições do contrato e refaça a prévia." with the button **"Refazer a prévia"**: it asks the same preview again, and if the total changed, an `Alert` info says "O total mudou de {antes} para {agora}. Confira e confirme de novo." The confirm stays disabled until the new preview is on screen |
 | 422 of a ticket on confirm (`ticket_not_linkable`, `ticket_not_linked`, `ticket_billed`, `ticket_without_moisture`, `ticket_moisture_ambiguous`, with `ticket_id`) | `Alert` destructive: "O ticket {código}: {mensagem da API} Confira as medições do contrato e refaça a prévia." with **"Refazer a prévia"**; the ticket then appears in "Ficaram de fora". `{código}` is the ticket's code from the preview |
-| 422 `service_contract_closed` | `Alert` destructive: the API's message and the button "Voltar ao contrato" ("Reabrir contrato" too, with `service_contract:update`: it opens the confirmation of `service-contract.md` here, and on success the page asks the preview again) |
+| 422 `service_contract_closed` | `Alert` destructive: the API's message and the button "Voltar ao contrato" ("Reabrir contrato" too, for the owner: it opens the confirmation of `service-contract.md` here, and on success the page asks the preview again) |
 | 404 (the contract was removed) | the not-found state |
 | 422 `invalid` on `issued_on`, `category_id`, or `total` | under the field; `total` (overflow): the API's message in an `Alert` |
 | 403 | toast with the API's message and the permissions are refreshed |
@@ -168,7 +168,7 @@ Shown once a preview exists with something billable. One `FieldGroup`:
 | Calculating | the preview part shows a skeleton and "Calculando…" (`aria-busy`); the button is pending |
 | Preview error | `Alert` destructive with the API's message and "Tentar de novo"; a 422 `invalid` on `from`/`until`/`ticket_ids` goes under its field |
 | The contract has no linked ticket | `Empty`, icon `Link2`, title "Nenhum ticket vinculado", text "Vincule os tickets do cliente antes de gerar a medição.", button "Sugerir tickets" |
-| Closed contract | by address: `Alert` info "Este contrato de serviço está encerrado e não aceita novas medições. Reabra o contrato para cobrar de novo." with "Voltar ao contrato" and, with `service_contract:update`, "Reabrir contrato" (after it, the page opens as a normal one) |
+| Closed contract | by address: `Alert` info "Este contrato de serviço está encerrado e não aceita novas medições. Para cobrar de novo, o dono precisa reabrir o contrato." with "Voltar ao contrato" and, for the owner, "Reabrir contrato" (after it, the page opens as a normal one) |
 | Not found | 6.7, "Voltar para contratos de serviço" |
 | A farm (by address) | `NotAvailableState`, no API call |
 | No permission | `ForbiddenState` |

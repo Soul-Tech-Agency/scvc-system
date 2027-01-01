@@ -29,7 +29,7 @@ paths:
                 properties: { data: { type: array, items: { $ref: '#/components/schemas/PartnerDocument' } } }
               example:
                 data:
-                  - { id: "0e000000-0000-4000-8000-000000000001", partner_id: "0e000000-0000-4000-8000-000000000100", unit_name: "Unidade Norte", document: "11222333000181", kind: cnpj, state_registration: "9012345678", address: { street: "Rod. PR-092", number: "s/n", complement: null, district: "Zona rural", city: "Cidade A", city_code: "4104402", state: "PR", zip: "86390000" }, fiscal_missing_fields: [], removed_at: null, version: 0 }
+                  - { id: "0e000000-0000-4000-8000-000000000001", partner_id: "0e000000-0000-4000-8000-000000000100", unit_name: "Unidade Norte", document: "11222333000181", kind: cnpj, state_registration: "9012345678", address: { street: "Rod. PR-999", number: "s/n", complement: null, district: "Zona rural", city: "Cidade A", city_code: "4104402", state: "PR", zip: "86999000" }, fiscal_missing_fields: [], removed_at: null, version: 0 }
                   - { id: "0e000000-0000-4000-8000-000000000002", partner_id: "0e000000-0000-4000-8000-000000000100", unit_name: "Unidade Sul", document: "11222333000262", kind: cnpj, state_registration: "9087654321", address: null, fiscal_missing_fields: [address], removed_at: null, version: 0 }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -73,7 +73,7 @@ paths:
       operationId: party_partner_document_remove
       x-assistant: { class: write_pt, delete: soft, label: Remover documento fiscal do parceiro }
       tags: [party]
-      description: Soft remove. 404 `not_found` when the document is not this partner's or is of another company. 422 `document_in_use` ("Este documento está em uso no contrato {nº}." / "...na nota em processamento.").
+      description: Soft remove. 404 `not_found` when the document is not this partner's or is of another company. 422 `document_in_use` ("Este CNPJ está em uma nota que ainda está sendo enviada."), only among several documents.
       parameters: [ { $ref: '#/components/parameters/PartnerId' }, { $ref: '#/components/parameters/DocumentId' } ]
       responses:
         '204': { description: Removed. }

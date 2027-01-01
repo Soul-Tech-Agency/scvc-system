@@ -597,7 +597,11 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
     pg.categories().await;
     let owner = pg.owner();
     let update = UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports());
-    let remove = RemoveFixationUseCase::new(pg.repositories.clone(), pg.ports());
+    let remove = RemoveFixationUseCase::new(
+        pg.repositories.clone(),
+        pg.ports(),
+        pg.kit.fiscal_notes.clone(),
+    );
 
     for round in 0..ROUNDS {
         let contract = pg.sale_contract(1_000);
@@ -1800,7 +1804,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 40] = [
+    const TABLES: [&str; 43] = [
         "withholding_notices",
         "brokerages",
         "commissions",
@@ -1835,6 +1839,9 @@ mod purge_and_defaults {
         "withdrawal_charges",
         "input_purchases",
         "input_purchase_items",
+        "input_receipts",
+        "input_receipt_items",
+        "input_purchase_closings",
         "employee_payments",
         "freights",
         "freight_payments",
@@ -2251,6 +2258,7 @@ mod purge_and_defaults {
             }],
         })
         .unwrap();
+        let input_id = input.id();
         changes.input_purchases.push(Stored::New(input));
         changes.titles.push(Stored::New(input_title));
 
@@ -2313,12 +2321,14 @@ mod purge_and_defaults {
             false,
         ));
         changes.monthly_withholdings.push(MonthlyWithholdingChange {
+            purchase_id: withheld.id(),
             month: MonthlyWithholding::new(&funrural, withheld.purchased_on()),
             delta: 48_900,
             payable: Some(MonthPayable {
                 description: "Funrural retido em 03/2026".to_string(),
                 category_id: category(SystemCategory::WithheldTax),
             }),
+            exit: None,
         });
         changes.withholding_notices.push(WithholdingNotice::new(
             company_id,
@@ -2365,6 +2375,27 @@ mod purge_and_defaults {
             .push(Stored::New(employee_payment));
 
         pg.save(changes).await;
+        sqlx::query(
+            "WITH receipt AS (
+               INSERT INTO finance.input_receipts
+                 (id, company_id, input_purchase_id, received_on, received_by, created_at)
+               VALUES (gen_random_uuid(), $1, $2, '2026-03-12', gen_random_uuid(), now())
+               RETURNING id, input_purchase_id),
+             item AS (
+               INSERT INTO finance.input_receipt_items
+                 (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+               SELECT id, input_purchase_id, 1, 400, 0, 240000 FROM receipt)
+             INSERT INTO finance.input_purchase_closings
+               (id, company_id, input_purchase_id, line, quantity, cost, reason, closed_by,
+                closed_at)
+             VALUES (gen_random_uuid(), $1, $2, 2, 500, 300000, 'Acabou no fornecedor',
+                     gen_random_uuid(), now())",
+        )
+        .bind(company_id)
+        .bind(input_id)
+        .execute(&pg.pool)
+        .await
+        .unwrap();
     }
 
     #[sqlx::test(migrations = false)]
@@ -3292,6 +3323,7 @@ mod lists {
                         supplier_id: supplier,
                         period: period(Some("2026-03-10"), Some("2026-03-10")),
                         in_barter: None,
+                        pending_delivery: None,
                     };
                     let (a, b) = (
                         real.input_purchases
@@ -3411,6 +3443,7 @@ mod lists {
                         title_id: title,
                         account_id,
                         period: window,
+                        hide_pay: false,
                     };
                     let (a, b) = (
                         real.settlements
@@ -6657,6 +6690,8 @@ mod employee_payments {
                     gross_amount: None,
                     deduction: None,
                     lines: Vec::new(),
+                    goes_on: false,
+                    parts: Vec::new(),
                 },
             )
             .unwrap();

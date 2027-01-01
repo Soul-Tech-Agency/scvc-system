@@ -3,8 +3,9 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::readable_by;
+use super::as_read_by;
 use crate::application::ports::actor_directory::ActorDirectory;
+use crate::application::ports::pay_directory::PayDirectory;
 use crate::application::repositories::traits::change_record_repository::ChangeRecordRepository;
 use crate::application::usecases::{Named, name_actors};
 use crate::enterprise::entities::change_record::ChangeRecord;
@@ -20,16 +21,19 @@ pub struct GetChangeRecordResponse {
 pub struct GetChangeRecordUseCase {
     change_record_repository: Arc<dyn ChangeRecordRepository>,
     actor_directory: Arc<dyn ActorDirectory>,
+    pay_directory: Arc<dyn PayDirectory>,
 }
 
 impl GetChangeRecordUseCase {
     pub fn new(
         change_record_repository: Arc<dyn ChangeRecordRepository>,
         actor_directory: Arc<dyn ActorDirectory>,
+        pay_directory: Arc<dyn PayDirectory>,
     ) -> Self {
         Self {
             change_record_repository,
             actor_directory,
+            pay_directory,
         }
     }
 
@@ -52,7 +56,7 @@ impl GetChangeRecordUseCase {
         let data = name_actors(
             self.actor_directory.as_ref(),
             actor.company_id(),
-            vec![readable_by(actor, record)],
+            as_read_by(actor, self.pay_directory.as_ref(), vec![record]).await?,
             ChangeRecord::actor,
         )
         .await?
@@ -69,6 +73,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::actor_directory::FakeActorDirectory;
+    use crate::application::ports::fakes::pay_directory::FakePayDirectory;
     use crate::application::repositories::fakes::change_record_repository::FakeChangeRecordRepository;
     use crate::application::usecases::fixtures::{
         change_record, change_record_fields, minutes_ago, movement_line, movement_record, owner_of,
@@ -83,6 +88,7 @@ mod tests {
         GetChangeRecordUseCase::new(
             Arc::new(FakeChangeRecordRepository::with(records)),
             Arc::new(directory),
+            Arc::new(FakePayDirectory::default()),
         )
     }
 
@@ -321,6 +327,36 @@ mod tests {
                     "/company_withdrawal/answered_by",
                 ],
             ),
+            (
+                "finance.input_purchase.undo",
+                serde_json::json!({ "reason": "Pedido em dobro" }),
+                &["/reason"],
+            ),
+            (
+                "finance.input_receipt.undo",
+                serde_json::json!({ "received_on": "2026-10-14", "reason": "Contagem errada" }),
+                &["/reason"],
+            ),
+            (
+                "finance.input_purchase.close_rest",
+                serde_json::json!({ "items": [], "reason": "Não vem mais" }),
+                &["/reason"],
+            ),
+            (
+                "finance.input_purchase.reopen_rest",
+                serde_json::json!({ "items": [], "reason": "Chegou depois" }),
+                &["/reason"],
+            ),
+            (
+                "finance.input_receipt.register",
+                serde_json::json!({ "items": [], "excess_reason": "Veio a mais" }),
+                &["/excess_reason"],
+            ),
+            (
+                "finance.broker_debit.decline",
+                serde_json::json!({ "amount": 5_000, "reason": "Combinado com o corretor" }),
+                &["/reason"],
+            ),
         ] {
             let mut fields = change_record_fields(
                 Some(company_id),
@@ -539,6 +575,7 @@ mod tests {
         let usecase = GetChangeRecordUseCase::new(
             repository.clone(),
             Arc::new(FakeActorDirectory::default()),
+            Arc::new(FakePayDirectory::default()),
         );
 
         usecase

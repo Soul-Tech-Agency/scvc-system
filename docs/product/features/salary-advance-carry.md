@@ -1,6 +1,6 @@
 # A vale bigger than the salary goes on to the next one; a part paid by hand leaves the rest open (backlog #183, number proposed)
 
-**Status:** specified (2026-12-30), no open question holds it; slice B1 built (2026-12-31), with the line "A pagar" of AC-15 only in the months paid in part; slice A5 written (2026-12-31), showing nothing new until the server of A1 answers the parts of each vale; of slice B2, the question of AC-18 built (2026-12-31), server and form, AC-19 and AC-20 next; the vale of a dismissed employee is open with the user and stays out · **Track:** Full (money, migration) · **Modules:** `finance` (owner), frontend (`finance`, `staff`, `payroll`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FOL-30, FOL-31, FOL-P13) and 2026-12-30 (items 24 and 25 of the list, accepted as recommended) · **Rules:** [Employee payments](../../../backend/crates/finance/docs/employee-payments.md), [Month lock](../../../backend/crates/finance/docs/period-close.md), [Scheduled salary](../../../backend/crates/staff/docs/salary.md)
+**Status:** specified (2026-12-30), no open question holds it; slice B1 built (2026-12-31), with the line "A pagar" of AC-15 only in the months paid in part; slice A5 written (2026-12-31), showing nothing new until the server of A1 answers the parts of each vale; A2 and A3 written on the server, turned off (2026-12-31): the answers the screens read written too (2026-12-31), with the read of AC-1 and AC-4 (`advance-split`), which the form shows; the rest of A4 built (2026-12-31): the vale's, the salary's and the bill's pages, "Salários do mês", the cancel window, and the sentence of AC-20 on the form; slice B2 built (2026-12-31): the question of AC-18, server and form, and the one of a month not launched yet on the form (AC-19, AC-20), whose server read says whether the month will be launched and what is left to pay (`GET /employee-payments/month-salary`); the vale of a dismissed employee is open with the user and stays out · **Track:** Full (money, migration) · **Modules:** `finance` (owner), frontend (`finance`, `staff`, `payroll`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FOL-30, FOL-31, FOL-P13) and 2026-12-30 (items 24 and 25 of the list, accepted as recommended) · **Rules:** [Employee payments](../../../backend/crates/finance/docs/employee-payments.md), [Month lock](../../../backend/crates/finance/docs/period-close.md), [Scheduled salary](../../../backend/crates/staff/docs/salary.md)
 
 All names and figures here are invented.
 
@@ -75,7 +75,7 @@ João's automatic salary is R$ 3.000,00. On 10/12/2026 a vale of R$ 3.800,00 of 
 **The vale undone**
 
 - **AC-9** Given the baixa of the vale is reversed, then no salary changes: the vale still exists. Only canceling it gives the money back, to every salary that can still change, in the same act (case h), and the other vales of that employee are counted again (AC-6).
-- **AC-10** Given case i, then the canceled vale says "R$ 2.999,99 foram descontados do salário de 12/2026, que já foi pago e não muda. Acerte esse valor com o funcionário." The cancel window names, before, the months that change and the ones that don't.
+- **AC-10** Given case i, then the canceled vale says "R$ 2.999,99 foram descontados do salário de 12/2026, que já foi pago e não muda. Acerte esse valor com o funcionário." The cancel window names, before, the months that change and the ones that don't. An unpaid salary of a closed month doesn't change either: "que está em mês fechado e não muda".
 
 **Closed month**
 
@@ -84,8 +84,8 @@ João's automatic salary is R$ 3.000,00. On 10/12/2026 a vale of R$ 3.800,00 of 
 
 **What doesn't go on by itself**
 
-- **AC-13** Given 01/2027 is paid with a Salário typed by hand, then what waited comes off neither it nor 02/2027, and the vale says "O salário de 01/2027 foi lançado à mão. Os R$ 800,01 que faltavam não serão descontados de outro mês: confira se já saíram dele." To take them later, a person types a discount in "Salários do mês". When that Salário took the place of an automatic one, what this one had taken stops too, and what other salaries took stays. If the Salário by hand is canceled and the month is launched, the launch takes them. A vale registered after it goes on (AC-4).
-- **AC-14** Given a vale registered before this was turned on, a vale of a month before the employee's first automatic salary, or an employee without an automatic salary, then nothing changes: today's rule and today's texts.
+- **AC-13** Given 01/2027 is paid with a Salário typed by hand, then what waited comes off neither it nor 02/2027, and the vale says "O salário de 01/2027 foi lançado à mão. Os R$ 800,01 que faltavam não serão descontados de outro mês: confira se já saíram dele." To take them later, a person types a discount in "Salários do mês". When that Salário took the place of an automatic one, what this one had taken stops too, and what other salaries took stays: a discount or a smaller salary that leaves no room for it is refused, saying how much fits. If the Salário by hand is canceled and the month is launched, the launch takes them. A vale registered after it goes on (AC-4).
+- **AC-14** Given a vale registered before this was turned on, a vale of a month before the employee's first automatic salary, or an employee without an automatic salary, then nothing changes: today's rule and today's texts. A vale recorded before the very first automatic salary is launched goes on when that salary is of its month, so before saving the form doesn't tell anybody to settle the rest by hand (`first_salary_not_launched`), but only of who will have an automatic salary of that month, which the staff module says: of a diarista, or of who has no salary in his record, today's texts stay.
 
 **What a person sees**
 
@@ -94,7 +94,7 @@ João's automatic salary is R$ 3.000,00. On 10/12/2026 a vale of R$ 3.800,00 of 
 | Where | Today | With this |
 |---|---|---|
 | "Salários do mês" | "Vales" with the total of the month | 12/2026: −R$ 2.999,99 and, under it, "Faltam R$ 800,01, no próximo salário". 01/2027: −R$ 800,01 and, under it, "do vale de 12/2026" |
-| The vale's page | "R$ 800,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar." | a line for each month, "Descontado do salário de 12/2026: R$ 2.999,99", and "Falta descontar: R$ 800,01, do próximo salário" while there is something left |
+| The vale's page | "R$ 800,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar." | a line for each month, "Descontado do salário de 12/2026: R$ 2.999,99", and "Falta descontar: R$ 800,01, do próximo salário" while there is something left, "dos próximos salários" when one isn't enough |
 | The salary's page and its bill in Contas a pagar | "Vale" | a line for each month it came from: "Vale de 12/2026", −R$ 800,01 |
 | The employee's page, "Salário lançado" | R$ 3.000,00 in each month, nothing about vales | under it, "A pagar: R$ 2.199,99, já sem o vale"; above the list, "Falta descontar R$ 800,01 de vale" |
 | "Resumo": the cost of the two months | R$ 3.800,01 + R$ 3.000,00 = R$ 6.800,01 | R$ 3.800,01 + R$ 2.199,99 = R$ 6.000,00 |

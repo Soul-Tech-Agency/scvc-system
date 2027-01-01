@@ -9,8 +9,18 @@ import { seriousAxeViolations } from "@/test/axe";
 import { server } from "@/test/msw/server";
 
 import { TitlePage } from "../../components/title-page";
-import { ACCOUNT_ID, SETTLEMENT_ID, TITLE_ID, aSettlement, aTitle, anAccount } from "../../test/factories";
-import { renderPage, serveAccounts, serveTitle } from "../../test/helpers";
+import { TitlesPage } from "../../components/titles-page";
+import {
+  ACCOUNT_ID,
+  SETTLEMENT_ID,
+  TITLE_ID,
+  aCategory,
+  aSettlement,
+  aTitle,
+  anAccount,
+  anInstallment,
+} from "../../test/factories";
+import { renderPage, serveAccounts, serveCategories, serveTitle, serveTitles } from "../../test/helpers";
 import { BOTH_SIDES_TEXTS } from "../texts";
 import { failure, serveLinks, sharedHttp } from "../test/serve";
 import { SharedAccountsPage } from "./shared-accounts-page";
@@ -46,6 +56,7 @@ function aBalance(overrides: Partial<ReturnType<typeof aTitle>> = {}) {
     counterpart_company_name: OTHER,
     amount: OPEN,
     open_amount: OPEN,
+    installments: [anInstallment({ amount: OPEN, open: OPEN })],
     can_settle_both_sides: true,
     ...overrides,
   });
@@ -159,6 +170,95 @@ describe("paying a balance in both companies", () => {
 
     expect(await screen.findByRole("button", { name: "Dar baixa" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Baixar nas duas companhias" })).not.toBeInTheDocument();
+  });
+});
+
+describe("paying only one side", () => {
+  const WARNING = "Esta baixa vale só nesta companhia. O lado da outra não muda.";
+  const settle = () => screen.findByRole("button", { name: "Dar baixa" });
+  const both = () => screen.getByRole("button", { name: "Baixar nas duas companhias" });
+  const comesBefore = (first: HTMLElement, second: HTMLElement) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("puts paying both first when the API refuses one side, and leads to it from “Dar baixa”", async () => {
+    serveTitle(() => aBalance({ one_side_settlement: "refused" }));
+    serveAccounts([anAccount()]);
+    serveTerms();
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const button = await settle();
+    expect(comesBefore(both(), button)).toBe(true);
+
+    await userEvent.click(await settle());
+    const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Acerto entre companhias" });
+    expect(await within(dialog).findByText(BOTH_SIDES_TEXTS.useBoth)).toHaveTextContent(
+      "ou quando a data é anterior à abertura das contas de uma das duas.",
+    );
+    expect(await seriousAxeViolations(dialog)).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Baixar nas duas companhias" }));
+    const paysBoth = await screen.findByRole("dialog", { name: "Baixar nas duas companhias" });
+    expect(await within(paysBoth).findByText(/entra na conta da Fazenda Modelo/)).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it.each([
+    ["to who can't pay both", false],
+    ["when the other company has no account for it", true],
+  ])("warns, before “Dar baixa”, that the other company's side doesn't change, %s", async (_, can_settle_both_sides) => {
+    serveTitle(() => aBalance({ can_settle_both_sides, one_side_settlement: "alone" }));
+    serveAccounts([anAccount()]);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    await userEvent.click(await settle());
+    const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Acerto entre companhias" });
+    expect(await within(dialog).findByText(WARNING)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Baixar nas duas companhias" })).not.toBeInTheDocument();
+  });
+
+  it("warns from the list too", async () => {
+    serveCategories([aCategory()]);
+    serveAccounts([anAccount()]);
+    serveTitles(() => [aBalance()]);
+    serveTitle(() => aBalance({ one_side_settlement: "alone" }));
+    renderPage(<TitlesPage kind="payable" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da conta Acerto entre companhias" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Dar baixa em Acerto entre companhias" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Acerto entre companhias" });
+    expect(await within(dialog).findByText(WARNING)).toBeInTheDocument();
+  });
+
+  it("changes nothing while the API doesn't say it", async () => {
+    serveTitle(() => aBalance());
+    serveAccounts([anAccount()]);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(comesBefore(await settle(), both())).toBe(true);
+    await userEvent.click(await settle());
+    const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Acerto entre companhias" });
+    expect(await within(dialog).findByRole("textbox", { name: "Valor pago" })).toHaveValue("1.000,00");
+    expect(within(dialog).queryByText(WARNING)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(BOTH_SIDES_TEXTS.useBoth)).not.toBeInTheDocument();
+  });
+
+  it("shows the refusal in the form and keeps what was filled in", async () => {
+    const message =
+      'Esta conta também existe na outra companhia. Use "Baixar nas duas companhias" para as duas ficarem iguais.';
+    let refused = false;
+    serveTitle(() => aBalance(refused ? { one_side_settlement: "refused" } : {}));
+    serveAccounts([anAccount()]);
+    server.use(
+      sharedHttp.post("/settlements", ({ response }) => {
+        refused = true;
+        return response.untyped(failure(422, "settlement_one_side_only", message));
+      }),
+    );
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    await userEvent.click(await settle());
+    const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Acerto entre companhias" });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Sicredi Principal"),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.000,00");
+    expect(await within(dialog).findByRole("button", { name: "Baixar nas duas companhias" })).toBeInTheDocument();
   });
 });
 

@@ -185,7 +185,7 @@ const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
   freight: { indefinite: "um frete", definite: "o frete" },
   input_purchase: { indefinite: "uma compra de insumos", definite: "a compra de insumos" },
   employee_payment: { indefinite: "um pagamento a funcionário", definite: "o pagamento a funcionário" },
-  broker_debit: { indefinite: "um estorno de comissão", definite: "o estorno da comissão" },
+  broker_debit: { indefinite: "uma devolução de comissão", definite: "a devolução de comissão" },
   service_statement: { indefinite: "uma medição de serviço", definite: "a medição" },
   waiver_shortfall_charge: { indefinite: "uma cobrança de isenção excedida", definite: "o contrato de serviço" },
   contract_shortfall: { indefinite: "um encerramento de contrato", definite: "o contrato" },
@@ -209,6 +209,11 @@ function capitalize(text: string): string {
 }
 
 const ORIGIN_UNDO: Readonly<Record<string, { notice: string; hint: string }>> = {
+  broker_debit: {
+    notice:
+      "Esta conta é de uma devolução de comissão confirmada. Se não for cobrar, o dono pode usar “Não cobrar”.",
+    hint: "Vem de uma devolução de comissão: não dá para desfazer.",
+  },
   service_statement: {
     notice: "Esta conta foi criada por uma medição de serviço. Para tirar, estorne a medição.",
     hint: "Vem de uma medição de serviço: estorne a medição.",
@@ -352,6 +357,14 @@ export function payeeLabel(title: { partner_id: string | null; partner_name: str
 export const REMOVED_SUPPLIER_LABEL = "Fornecedor removido";
 export const REMOVED_CARRIER_LABEL = "Transportadora removida";
 export const REMOVED_PRODUCT_LABEL = "Produto removido";
+
+export const INPUT_DELIVERY_LABELS = {
+  awaiting: "Falta receber",
+  partial: "Recebida em parte",
+  received: "Recebida",
+  received_with_difference: "Recebida com diferença",
+  not_received: "Não recebida",
+} as const;
 
 export function titleCountText(count: number): string {
   return plural(count, "conta", "contas");

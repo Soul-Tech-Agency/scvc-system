@@ -8,11 +8,12 @@ use super::use_on_bill::{UseCreditRequest, UseCreditUseCase};
 use super::*;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::undo_sale;
-use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::fixtures::{Kit, WITHOUT_PAY, date};
 use crate::application::usecases::receiving_capacity::{
     ReceivingCapacityRequest, ReceivingCapacityUseCase,
 };
 use crate::application::usecases::reversal::asked_by;
+use crate::application::usecases::reversal_tests::{delivered, to_be_fixed};
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
@@ -662,6 +663,36 @@ async fn the_bill_of_an_undone_sale_takes_no_credit() {
 }
 
 #[tokio::test]
+async fn a_fixations_bill_with_every_load_undone_takes_no_credit_only_with_the_switch_on() {
+    let kit = Kit::new();
+    let (credit_id, _) = credited(&kit, 100).await;
+    let contract = to_be_fixed(&kit);
+    let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+    let sale = delivered(&kit, &contract, 100).await;
+    let origin = TitleOrigin::Fixation(fixation.id());
+    let live = kit.store.live_titles();
+    let waiting = live.iter().find(|title| title.origin() == origin).unwrap();
+    let waiting = kit.pay(waiting, 400);
+    kit.store.seed(|state| {
+        let mut sales = state.sales.iter_mut();
+        sales
+            .find(|load| load.id() == sale.id())
+            .unwrap()
+            .undo(true);
+    });
+    use_credit(&kit, &kit.owner(), credit_id, &waiting, 100)
+        .await
+        .unwrap();
+
+    kit.store.seed(|state| state.undone_left_zero = true);
+
+    let refused = use_credit(&kit, &kit.owner(), credit_id, &waiting, 100).await;
+    assert_eq!(code_of(refused), "customer_credit_bill_undone");
+    let shown = read(&kit, &kit.owner(), &waiting).await.customer_credits;
+    assert!(!shown[0].can_use);
+}
+
+#[tokio::test]
 async fn using_asks_who_settles_and_undoing_or_returning_who_reverses_always_on_screen() {
     let kit = Kit::new();
     let (credit_id, next) = credited(&kit, 5_000).await;
@@ -792,6 +823,29 @@ async fn a_return_is_not_dated_before_the_money_came_in_nor_after_today() {
             .await;
         assert_eq!(code_of(result), "returned_on");
     }
+}
+
+#[tokio::test]
+async fn a_payroll_bill_does_not_exist_for_who_may_not_see_the_pay() {
+    let kit = Kit::new();
+    let (credit_id, _) = credited(&kit, 5_000).await;
+    let payroll = bill(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::EmployeePayment(Uuid::now_v7()),
+        1_000,
+    );
+    let commits = kit.store.commits();
+    let without_pay = kit.member(&["settlement:create", "title:read", WITHOUT_PAY]);
+    let clerk = kit.member(&["settlement:create", "title:read"]);
+
+    let hidden = use_credit(&kit, &without_pay, credit_id, &payroll, 100).await;
+
+    assert!(matches!(hidden, Err(UseCaseError::NotFound("title"))));
+    assert_eq!(kit.store.commits(), commits);
+    use_credit(&kit, &clerk, credit_id, &payroll, 100)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

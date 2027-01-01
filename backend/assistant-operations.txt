@@ -132,6 +132,10 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_broker_debit_confirm               closed     -        Confirmar devolução de comissão
+finance_broker_debit_decline               closed     -        Recusar devolução de comissão
+finance_broker_debit_get                   closed     -        Consultar devolução de comissão
+finance_broker_debit_list                  closed     -        Listar devoluções de comissão
 finance_card_account_preview               closed     -        -
 finance_card_bill_carry                    closed     -        Levar saldo para a próxima fatura
 finance_card_bill_get                      read       -        Consultar fatura do cartão
@@ -165,8 +169,13 @@ finance_commission_get                     read       -        Consultar comiss�
 finance_commission_list                    read       -        Listar comissões
 finance_company_withdrawal_list            read       -        Listar retiradas da companhia
 finance_company_withdrawal_update          closed     -        -
+finance_contract_advance_deduct            closed     -        Abater adiantamento da conta
+finance_contract_advance_give_back         closed     -        Devolver adiantamento do contrato
+finance_contract_advance_link              closed     -        Ligar lançamento ao contrato
+finance_contract_advance_linkable          closed     -        -
 finance_contract_advance_register          closed     -        Registrar adiantamento no contrato
 finance_contract_advance_reverse           closed     soft     Estornar adiantamento do contrato
+finance_contract_advance_undo_return       closed     soft     Estornar devolução de adiantamento
 finance_contract_attachment_file           closed     -        -
 finance_contract_attachment_preview        closed     -        -
 finance_contract_attachment_remove         write      physical Remover via assinada do contrato
@@ -203,10 +212,12 @@ finance_document_update                    closed     -        -
 finance_document_version_file              closed     -        -
 finance_document_versions                  closed     -        -
 finance_document_xml_preview               closed     -        -
+finance_employee_payment_advance_split     closed     -        Simular desconto do vale
 finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
 finance_employee_payment_deduct_advances   closed     -        Descontar vale do salário do mês
 finance_employee_payment_get               closed     -        Consultar pagamento de funcionário
 finance_employee_payment_list              closed     -        Listar pagamentos de funcionários
+finance_employee_payment_month_salary      closed     -        Consultar salário do mês
 finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
 finance_employee_payment_set_salary_lines  closed     -        Acréscimos e descontos do salário do mês
 finance_employee_payment_summary           closed     -        Resumo dos pagamentos de funcionários
@@ -231,9 +242,13 @@ finance_harvest_closing_reopen             write      -        Reabrir fechament
 finance_contracts_totals                  read       -        Totais dos contratos
 finance_harvest_position                   read       -        Posição da safra
 finance_input_purchase_alike               closed     -        -
+finance_input_purchase_close_rest          closed     -        Encerrar o que falta chegar de uma compra de insumos
 finance_input_purchase_get                 read       -        Consultar compra de insumos
 finance_input_purchase_list                read       -        Listar compras de insumos
 finance_input_purchase_register            write      -        Cadastrar compra de insumos
+finance_input_purchase_reopen_rest         closed     soft     Reabrir o que falta chegar de uma compra de insumos
+finance_input_purchase_undo                closed     soft     Estornar compra de insumos
+finance_input_receipt_register             closed     -        Registrar recebimento de insumos
 finance_intercompany_both_sides_register   closed     -        Baixar acerto nas duas companhias
 finance_intercompany_both_sides_reverse    closed     soft     Estornar acerto baixado nas duas companhias
 finance_intercompany_both_sides_terms      closed     -        Dados para baixar acerto nas duas companhias
@@ -312,7 +327,7 @@ finance_service_contract_list               read       -        Listar contratos
 finance_service_contract_next_number        read       -        Consultar próximo número de contrato de serviço
 finance_service_contract_register           write      -        Cadastrar contrato de serviço
 finance_service_contract_remove             write      soft     Remover contrato de serviço
-finance_service_contract_reopen             write      -        Reabrir contrato de serviço
+finance_service_contract_reopen             closed     -        -
 finance_service_contract_ticket_suggestions read       -        Sugerir tickets do contrato de serviço
 finance_service_contract_update             write      -        Atualizar contrato de serviço
 finance_service_statement_get               read       -        Consultar medição

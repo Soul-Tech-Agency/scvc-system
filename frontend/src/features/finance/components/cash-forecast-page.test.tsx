@@ -114,6 +114,25 @@ describe("CashForecastPage", () => {
     expect((await rows())[1]).toContain("R$ 8.900,00");
   });
 
+  it.each([
+    [{ payable: 2_000_000, receivable: 6_000_000 }, "R$ 20.000,00 a menos a pagar · R$ 60.000,00 a menos a receber."],
+    [{ payable: 0, receivable: 6_000_000 }, "R$ 60.000,00 a menos a receber."],
+    [{ payable: 2_000_000, receivable: 0 }, "R$ 20.000,00 a menos a pagar."],
+  ])("tells what the advances take off, without taking it off again: %o", async (advances, amounts) => {
+    serveForecast(aForecast({ advances }));
+    renderPage(<CashForecastPage />);
+    expect(await screen.findByText(`Adiantamentos a abater: ${amounts}`)).toBeInTheDocument();
+    expect(figure("Menor saldo previsto")).toContain("R$ 3.000,00");
+    expect(figure("Saldo no fim da previsão")).toContain("R$ 8.000,00");
+  });
+
+  it.each([[undefined], [null], [NOTHING]])("says nothing of advances when there is none: %o", async (advances) => {
+    serveForecast(aForecast({ advances }));
+    renderPage(<CashForecastPage />);
+    await rows();
+    expect(screen.queryByText(/Adiantamentos a abater/)).not.toBeInTheDocument();
+  });
+
   it("lists beside the lowest balance what it does not count", async () => {
     serveForecast(
       aForecast({

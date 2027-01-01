@@ -11,8 +11,8 @@ use crate::application::usecases::purchase_request_expense::{
     has_expense_refusal, refuse_payroll, require_bought, title_changed,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_machine,
-    require_partner, require_planting,
+    Labels, Ports, Repositories, attempt_of, load_labels, named_category, record_removed,
+    require_machine, require_partner, require_planting,
 };
 use crate::enterprise::entities::title::{Title, TitleDraft};
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -105,12 +105,7 @@ impl RegisterTitleUseCase {
         if let Some(partner_id) = request.partner_id {
             require_partner(&self.ports, actor.company_id(), partner_id).await?;
         }
-        let category = self
-            .repositories
-            .categories
-            .find(actor.company_id(), request.category_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("category"))?;
+        let category = named_category(&self.repositories, actor, request.category_id).await?;
         kind.check_category(category.kind())?;
         refuse_payroll(
             "purchase_request_id",

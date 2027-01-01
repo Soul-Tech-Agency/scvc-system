@@ -83,7 +83,11 @@ describe("audit labels", () => {
       "finance.settlement.register",
       "finance.settlement.update",
       "finance.settlement.remove",
+      "finance.settlement.remove_wrong_data",
     ]);
+    expect(actionOptions("intercompany_payment").map((option) => option.value)).toContain(
+      "finance.intercompany_payment.remove_wrong_data",
+    );
     expect(actionOptions("transaction").map((option) => option.value)).toEqual([
       "finance.transaction.register",
       "finance.transaction.update",
@@ -107,8 +111,19 @@ describe("audit labels", () => {
       "finance.contract.tolerance_remove",
       "finance.contract.notice_seen",
       "finance.contract_advance.register",
+      "finance.contract_advance.link",
       "finance.contract_advance.reverse",
+      "finance.contract_advance.deduct",
+      "finance.contract_advance.undo_deduction",
+      "finance.contract_advance.give_back",
+      "finance.contract_advance.undo_return",
     ]);
+  });
+
+  it("names what is decided about a broker's returned commission, a change of the broker", () => {
+    expect(actionLabel("finance.broker_debit.confirm")).toBe("Devolução de corretor confirmada");
+    expect(actionLabel("finance.broker_debit.decline")).toBe("Devolução de corretor recusada");
+    expect(actionFitsEntity("finance.broker_debit.confirm", "partner")).toBe(true);
   });
 
   it("names the choice of a grain's residue product, offered with the product's own actions", () => {

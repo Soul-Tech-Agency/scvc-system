@@ -10,6 +10,9 @@ use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::purchase_withholding_repository::WaitingGuide;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::commercial::sale_bill_origins;
+use crate::application::usecases::contract_advance::{
+    BillAdvance, CONTRACT_ADVANCE_ACTIVE, bill_advance, sees_advances,
+};
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
@@ -22,7 +25,9 @@ use crate::application::usecases::partner_credit::{
 use crate::application::usecases::payment_load::{PaymentLoad, loads_to_choose};
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels, reads_reasons};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, load_labels, reads_reasons, refuse_hidden_pay,
+};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_credit::PartnerCredit;
 use crate::enterprise::entities::purchase::Purchase;
@@ -68,6 +73,8 @@ pub struct GetTitleResponse {
     pub contract_sales_open_amount: Option<i64>,
     /// On a month's withheld-tax payable, its purchases still without the producer's note.
     pub waiting_for_note: Option<WaitingGuide>,
+    /// On the bill of a contract's load, for who reads contracts: what can be deducted from it.
+    pub contract_advance: Option<BillAdvance>,
 }
 
 /// One reversal of the bill, whatever the installments it moved.
@@ -103,6 +110,7 @@ pub struct GetTitleUseCase {
     ports: Ports,
     refund_proof: bool,
     credit_active: bool,
+    advances: bool,
 }
 
 impl GetTitleUseCase {
@@ -112,7 +120,15 @@ impl GetTitleUseCase {
             ports,
             refund_proof: REFUND_PROOF_ACTIVE,
             credit_active: CUSTOMER_CREDIT_ACTIVE,
+            advances: CONTRACT_ADVANCE_ACTIVE,
         }
+    }
+
+    /// Answers what can be deducted while a release has the advances off.
+    #[cfg(test)]
+    pub fn allowing_advances(mut self) -> Self {
+        self.advances = true;
+        self
     }
 
     pub async fn handle(
@@ -121,6 +137,7 @@ impl GetTitleUseCase {
         request: GetTitleRequest,
     ) -> Result<GetTitleResponse, UseCaseError> {
         actor.require("title:read")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "title").await?;
 
         let mut title = self
             .repositories
@@ -143,6 +160,7 @@ impl GetTitleUseCase {
             label_ids(std::iter::once(&title), &settlements),
             &title,
         );
+        ids.advance_shares = sees_advances(actor);
         ids.accounts
             .extend(reversed_payments.iter().filter_map(Settlement::account_id));
         let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
@@ -278,12 +296,19 @@ impl GetTitleUseCase {
             _ => None,
         };
 
+        let contract_advance = if self.advances && sees_advances(actor) {
+            bill_advance(&self.repositories, &title).await?
+        } else {
+            None
+        };
+
         let reversals = self.reversals(actor.company_id(), &labels).await?;
 
         Ok(GetTitleResponse {
             reversals,
             contract_sales_open_amount,
             waiting_for_note,
+            contract_advance,
             can_not_charge,
             can_encontro,
             encontros,
@@ -398,7 +423,19 @@ impl GetTitleUseCase {
             .titles
             .by_origins(company_id, &origins)
             .await?;
-        Ok(Some(titles.iter().map(Title::open_amount).sum()))
+        let ids: Vec<Uuid> = titles.iter().map(Title::id).collect();
+        let undone = self
+            .repositories
+            .titles
+            .undone_bills(company_id, &ids)
+            .await?;
+        Ok(Some(
+            titles
+                .iter()
+                .filter(|title| !undone.contains(&title.id()))
+                .map(Title::open_amount)
+                .sum(),
+        ))
     }
 }
 

@@ -150,7 +150,7 @@ Table "Compras de insumos da troca":
 | Data | `dd/mm/aaaa`, a link to `/financeiro/compras-de-insumos/{id}` (with `input_purchase:read`) | right | `purchased_on`, `id` |
 | Nota | "NF {número}" or "Sem nota" | left | `invoice_number` |
 | Valor | `Money` | right | `total` |
-| Em aberto na conta a pagar | `Money`; "Quitada" (`success` badge) when 0 | right | `payable_open_amount` |
+| Em aberto na conta a pagar | `Money`; "Quitada" (`success` badge) when 0; when `no_longer_owed_amount` comes, "Nada em aberto" and "R$ 600,00 não são mais devidos. Estorne as baixas para fechar a conta." (on a phone, without "Em aberto" before it) | right | `payable_open_amount`, `no_longer_owed_amount` |
 
 Phone (360 px): the pairs stack; the table becomes one block per purchase ("10/09/2025 · NF 1234", then "Valor R$ 120.000,00", then "Em aberto R$ 48.000,00").
 

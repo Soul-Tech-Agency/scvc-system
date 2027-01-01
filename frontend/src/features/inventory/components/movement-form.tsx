@@ -1008,7 +1008,7 @@ function MovementForm() {
       else {
         await save(body).catch((refusal: unknown) => {
           if (!isNegativeBalanceUnconfirmed(refusal) || outcome.hasLeft()) throw refusal;
-          return negativeBalance.ask(refusal, saveConfirmed, confirmContentFor(refusal, valid));
+          return negativeBalance.ask(refusal, saveConfirmed, confirmContentFor(refusal, valid), grain);
         });
       }
     } catch (error) {

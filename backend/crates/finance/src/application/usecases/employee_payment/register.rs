@@ -8,6 +8,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carry::{ADVANCE_CARRY_ACTIVE, count_again, saved};
 use super::salary_advances::{Recompute, deducted_from, open_title, recompute};
 use super::salary_month::{ROUNDS, contention, month_changed};
 use super::{employee_payment_json, label_ids};
@@ -16,10 +17,12 @@ use crate::application::usecases::card::used::with_card;
 use crate::application::usecases::commercial::{
     GeneratedTitle, PaidFromInput, generated, settle_paid,
 };
+use crate::application::usecases::not_charged::token::PreviewKey;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, brl, invalid, load_labels, record_removed, rule,
+    Labels, Ports, Repositories, attempt_of, brl, conflict, invalid, load_labels, record_removed,
+    rule,
 };
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
@@ -122,6 +125,9 @@ pub struct RegisterEmployeePaymentUseCase {
     repositories: Repositories,
     ports: Ports,
     confirm_smaller_salary: bool,
+    carry_advances: bool,
+    month_seen: Option<String>,
+    key: Option<PreviewKey>,
 }
 
 impl RegisterEmployeePaymentUseCase {
@@ -130,7 +136,17 @@ impl RegisterEmployeePaymentUseCase {
             repositories,
             ports,
             confirm_smaller_salary: false,
+            carry_advances: ADVANCE_CARRY_ACTIVE,
+            month_seen: None,
+            key: None,
         }
+    }
+
+    /// As the release that turns [`ADVANCE_CARRY_ACTIVE`] on.
+    #[cfg(test)]
+    pub fn carrying_advances(mut self) -> Self {
+        self.carry_advances = true;
+        self
     }
 
     /// FOL-P13: a Salário smaller than the automatic one it cancels is saved only when the person
@@ -138,6 +154,14 @@ impl RegisterEmployeePaymentUseCase {
     /// whose automatic one has any payment (#183, AC-18).
     pub fn confirming_smaller_salary(mut self, confirmed: bool) -> Self {
         self.confirm_smaller_salary = confirmed;
+        self
+    }
+
+    /// `month_seen` is the one `MonthSalaryUseCase` answered: a Salário is refused when its month is
+    /// no longer that. Without it nothing is compared.
+    pub fn seeing_month(mut self, month_seen: Option<String>, key: Option<PreviewKey>) -> Self {
+        self.month_seen = month_seen;
+        self.key = key;
         self
     }
 
@@ -362,6 +386,13 @@ impl RegisterEmployeePaymentUseCase {
         for _ in 0..ROUNDS {
             let mut changes = base.clone();
             let duplicate = self.replace(actor, manual, &mut changes).await?;
+            count_again(
+                &self.repositories,
+                actor,
+                manual.employee_id(),
+                &mut changes,
+            )
+            .await?;
             match period_lock::commit(&self.repositories, changes).await {
                 Ok(_) => return Ok(duplicate),
                 Err(error) => {
@@ -382,10 +413,23 @@ impl RegisterEmployeePaymentUseCase {
         advance: EmployeePayment,
         base: Changes,
     ) -> Result<EmployeePayment, UseCaseError> {
+        let advance = if self.carry_advances {
+            advance.going_on()
+        } else {
+            advance
+        };
         for _ in 0..ROUNDS {
             let mut changes = base.clone();
             let advance = self.deduct(actor, advance.clone(), &mut changes).await?;
             changes.employee_payments.push(Stored::New(advance.clone()));
+            count_again(
+                &self.repositories,
+                actor,
+                advance.employee_id(),
+                &mut changes,
+            )
+            .await?;
+            let advance = saved(&changes, advance);
             match period_lock::commit(&self.repositories, changes).await {
                 Ok(_) => return Ok(advance),
                 Err(error) if month_changed(&error) => {}
@@ -396,7 +440,8 @@ impl RegisterEmployeePaymentUseCase {
     }
 
     /// FOL F1: the advance comes off the salary in its own commit. Before the launch, or with the
-    /// salary already paid in any part, it is only recorded.
+    /// salary already paid in any part, it is only recorded. One that goes on to other months is
+    /// left to `count_again`.
     async fn deduct(
         &self,
         actor: &Actor,
@@ -415,6 +460,9 @@ impl RegisterEmployeePaymentUseCase {
             advance.reference_month(),
             &month,
         ));
+        if advance.goes_on() {
+            return Ok(advance);
+        }
         for salary in month.iter().filter(|payment| payment.is_scheduled_salary()) {
             let Some(title) = open_title(&self.repositories, salary).await? else {
                 continue;
@@ -454,12 +502,27 @@ impl RegisterEmployeePaymentUseCase {
             .employee_payments
             .registered_salary_month(company_id, manual.employee_id(), manual.reference_month())
             .await?;
-        changes.salary_month = Some(SalaryMonthGuard::new(
+        let guard = SalaryMonthGuard::new(
             company_id,
             manual.employee_id(),
             manual.reference_month(),
             &registered,
-        ));
+        );
+        let changed = self.month_seen.as_ref().is_some_and(|seen| {
+            !self
+                .key
+                .as_ref()
+                .is_some_and(|key| key.is_month(seen, &guard))
+        });
+        changes.salary_month = Some(guard);
+        if changed {
+            period_lock::check(&self.repositories, changes).await?;
+            return Err(conflict(
+                "salary_month_changed",
+                "Os vales ou o salário deste mês mudaram depois que você abriu esta tela. Confira o \
+                 mês de novo antes de salvar.",
+            ));
+        }
         let mut found = false;
         let mut canceled = Vec::new();
         let mut canceled_amount = 0;

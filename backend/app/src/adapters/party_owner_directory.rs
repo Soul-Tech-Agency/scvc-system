@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn who_sees_the_bills_without_the_pay_there_has_the_bills_and_not_the_pay(pool: PgPool) {
+    async fn who_was_given_the_bills_without_the_pay_there_has_neither_yet(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
         let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
         let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
@@ -188,7 +188,7 @@ mod tests {
         let directory = PartyOwnerDirectory::new(pool);
 
         for (user_id, permission, allowed) in [
-            (carla, "title:read", true),
+            (carla, "title:read", false),
             (carla, "salary:read", false),
             (rita, "title:read", true),
             (rita, "salary:read", true),

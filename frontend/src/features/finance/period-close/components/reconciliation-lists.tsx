@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
+import { PayrollLine } from "@/features/finance/components/payroll-line";
 import { usePoliteText } from "@/features/finance/lib/use-polite-text";
 
 import type { ListTotal, StatementLine, StatementMatch, SystemRow } from "../api/types";
@@ -341,8 +342,14 @@ export function RowsPane({
                       ) : null}
                       <TableCell className="align-top tabular-nums max-md:order-2">{formatShortDate(row.occurred_on)}</TableCell>
                       <TableCell className="min-w-0 align-top whitespace-normal max-md:order-1 max-md:flex-1">
-                        <span className="block wrap-anywhere">{rowTitle(row)}</span>
-                        <span className="block text-sm text-muted-foreground wrap-anywhere">{originLine(row)}</span>
+                        {row.payroll_hidden ? (
+                          <PayrollLine text={row.description} />
+                        ) : (
+                          <>
+                            <span className="block wrap-anywhere">{rowTitle(row)}</span>
+                            <span className="block text-sm text-muted-foreground wrap-anywhere">{originLine(row)}</span>
+                          </>
+                        )}
                       </TableCell>
                       <TableCell className="text-right align-top max-md:order-3 max-md:ml-auto">
                         <Signed value={row.amount_cents} />
@@ -535,7 +542,11 @@ export function MatchedSection({
                     <Stack>
                       {match.transactions.map((row) => (
                         <span key={row.transaction_id} className="flex items-center gap-1 pl-3 md:pl-0">
-                          <span className="wrap-anywhere">{rowTitle(row)}</span>
+                          {row.payroll_hidden ? (
+                            <PayrollLine text={row.description} />
+                          ) : (
+                            <span className="wrap-anywhere">{rowTitle(row)}</span>
+                          )}
                           <OpenRowLink row={row} />
                         </span>
                       ))}

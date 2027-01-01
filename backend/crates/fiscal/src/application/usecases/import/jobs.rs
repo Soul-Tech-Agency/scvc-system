@@ -21,7 +21,8 @@ use crate::enterprise::entities::invoice_import::{
     ImportBatch, ImportRow, StagedObject, object_key, place_xml,
 };
 use crate::enterprise::value_objects::import::{
-    ImportMedia, ImportStatus, MAX_FILES, ResultCode, RowStatus, kept_for, stalled_after,
+    ImportMedia, ImportStatus, MAX_EXPAND_ATTEMPTS, MAX_FILES, ResultCode, RowStatus, kept_for,
+    stalled_after,
 };
 
 const ZIP_BUDGET: Duration = Duration::from_secs(60);
@@ -84,11 +85,10 @@ async fn refuse_zip(
     deps: &ImportDeps,
     zip: &ImportRow,
     code: ResultCode,
-    extra: Vec<String>,
+    failed_here: bool,
 ) -> Result<(), UseCaseError> {
     let zip_id = zip.id;
-    let mut tombstones = extra;
-    tombstones.extend(zip.storage_key());
+    let tombstones: Vec<String> = zip.storage_key().into_iter().collect();
     let changes = deps
         .imports
         .change(
@@ -101,6 +101,7 @@ async fn refuse_zip(
                     .find(|row| row.id == zip_id && row.status == RowStatus::Expanding)
                 {
                     row.analysed(code);
+                    row.analysis.failed_here = failed_here;
                     updates.push(row.clone());
                 }
                 Ok(BatchChanges {
@@ -117,8 +118,6 @@ async fn refuse_zip(
 
 /// Zips tried per run: when one fails, the next one (of any company) is tried.
 const ZIP_CANDIDATES: i64 = 3;
-/// After this many failed expansions the zip is refused (`zip_invalid`).
-pub const MAX_EXPAND_ATTEMPTS: i16 = 5;
 
 /// Expands at most one zip per run. A failing zip never blocks the others: what it
 /// stored is released, its attempt is counted (it then waits behind the zips with
@@ -146,13 +145,19 @@ pub async fn expand_one(
 ) -> Result<(), UseCaseError> {
     let mut written = Vec::new();
     let expanded = expand_staged(deps, &zip, slow, &mut written).await;
-    if expanded.is_err() {
-        expansion_failed(deps, &zip, written).await;
+    if let Err(error) = &expanded {
+        let failed_here = matches!(error, UseCaseError::Gateway { .. });
+        expansion_failed(deps, &zip, written, failed_here).await;
     }
     expanded
 }
 
-async fn expansion_failed(deps: &ImportDeps, zip: &ImportRow, written: Vec<String>) {
+async fn expansion_failed(
+    deps: &ImportDeps,
+    zip: &ImportRow,
+    written: Vec<String>,
+    failed_here: bool,
+) {
     if !written.is_empty() {
         let unrecorded = written.clone();
         let company_id = zip.company_id;
@@ -188,7 +193,7 @@ async fn expansion_failed(deps: &ImportDeps, zip: &ImportRow, written: Vec<Strin
         && attempts >= MAX_EXPAND_ATTEMPTS
     {
         tracing::info!(import_file_id = %zip.id, code = "zip_invalid", "zip refused after repeated failures");
-        let _ = refuse_zip(deps, zip, ResultCode::ZipInvalid, Vec::new()).await;
+        let _ = refuse_zip(deps, zip, ResultCode::ZipInvalid, failed_here).await;
     }
 }
 
@@ -200,7 +205,7 @@ async fn expand_staged(
 ) -> Result<(), UseCaseError> {
     let zip = zip.clone();
     let Some(bytes) = staged_bytes(deps.storage.as_ref(), &zip).await? else {
-        return refuse_zip(deps, &zip, ResultCode::ZipInvalid, Vec::new()).await;
+        return refuse_zip(deps, &zip, ResultCode::ZipInvalid, true).await;
     };
     let rows = deps.imports.rows(zip.company_id, zip.import_id).await?;
     let remaining = MAX_FILES.saturating_sub(
@@ -225,7 +230,7 @@ async fn expand_staged(
         Ok(entries) => entries,
         Err(refusal) => {
             tracing::info!(import_file_id = %zip.id, code = refusal.code(), "zip refused");
-            return refuse_zip(deps, &zip, refusal_code(refusal), Vec::new()).await;
+            return refuse_zip(deps, &zip, refusal_code(refusal), false).await;
         }
     };
     let batch = deps.imports.find_any(zip.company_id, zip.import_id).await?;

@@ -37,6 +37,7 @@ import { notify } from "@/lib/notify";
 import { invoiceKeys } from "@/lib/records/invoices";
 import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import { cn } from "@/lib/utils";
 
 import {
   createTitleFromNote,
@@ -82,7 +83,7 @@ export const DUPLICATAS_TEXTS = {
   partnerMissing: "Cadastre o parceiro da nota antes de criar a conta.",
   registerPartner: "Cadastrar parceiro",
   changed: "A nota mudou. Confira as parcelas e confirme de novo.",
-  operationHasTitle: "Esta nota está ligada a uma compra/venda/frete que já gera a conta.",
+  operationHasTitle: "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.",
   unknown: "Não sabemos se a conta foi criada.",
   check: "Conferir",
   refresh: "Atualizar",
@@ -276,6 +277,7 @@ export function DuplicatasDialog({
             setRefusal({ message: DUPLICATAS_TEXTS.changed });
             return;
           case "invoice_operation_has_title":
+            onChanged();
             setRefusal({ message: DUPLICATAS_TEXTS.operationHasTitle });
             return;
           case "invoice_linked_to_title":
@@ -422,9 +424,12 @@ export function DuplicatasDialog({
         />
         <p className="text-muted-foreground">
           {DUPLICATAS_TEXTS.note}
-          {draft.kind === "payable" ? ` ${stockItem}` : null}
+          {draft.kind === "payable" && !draft.warnings.from_producer ? ` ${stockItem}` : null}
         </p>
-        <DialogFooter>
+        <DialogFooter
+          data-bottom-actions
+          className="sticky bottom-0 z-10 -mx-6 mt-auto border-t bg-popover px-6 py-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+        >
           <Button
             type="button"
             variant="outline"
@@ -452,7 +457,10 @@ export function DuplicatasDialog({
       }}
     >
       <DialogContent
-        className="max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-w-lg"
+        className={cn(
+          "max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-w-lg",
+          draft && !existing && "scroll-pb-40 pb-0 max-sm:pb-0",
+        )}
         showCloseButton={!pending}
         onOpenAutoFocus={returnFocus.onOpenAutoFocus}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}

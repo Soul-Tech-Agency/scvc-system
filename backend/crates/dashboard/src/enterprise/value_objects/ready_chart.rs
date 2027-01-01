@@ -288,6 +288,7 @@ pub enum ChartPeriod {
     ThisMonth,
     LastMonth,
     ThisYear,
+    LastYear,
 }
 
 impl ChartPeriod {
@@ -296,13 +297,19 @@ impl ChartPeriod {
             Self::ThisMonth => "this_month",
             Self::LastMonth => "last_month",
             Self::ThisYear => "this_year",
+            Self::LastYear => "last_year",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::ThisMonth, Self::LastMonth, Self::ThisYear]
-            .into_iter()
-            .find(|period| period.as_str() == text)
+        [
+            Self::ThisMonth,
+            Self::LastMonth,
+            Self::ThisYear,
+            Self::LastYear,
+        ]
+        .into_iter()
+        .find(|period| period.as_str() == text)
     }
 }
 

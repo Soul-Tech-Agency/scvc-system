@@ -431,6 +431,7 @@ function SectorEdit({ id }: { id: string }) {
         title={data.name}
         breadcrumb={<PageBreadcrumb trail={TRAIL} current={data.name} />}
         actions={<ActionsMenu label={`Ações do setor ${data.name}`} entries={entries} />}
+        actionsBesideTitle
       />
       {canUpdate && !removed ? (
         <SectorEditForm

@@ -32,6 +32,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 import { formatPercent } from "@/lib/percent";
+import { returnedAdvance } from "@/lib/records/returned-advance";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
@@ -76,6 +77,7 @@ import {
   monthWithholdingsPath,
   withholdingLabel,
 } from "../lib/withholdings";
+import { DeductAdvanceButton, useAdvanceOffers } from "./advance-offers";
 import { TitleSkeleton } from "./detail-parts";
 import { CommercialStatusBadge, WithholdingStatusBadge, commercialStatusLabel } from "./finance-badges";
 import { LateNoteAlert } from "./late-note-alert";
@@ -147,6 +149,8 @@ export const PURCHASE_TEXTS = {
   answerNote: "Informar se há nota",
   changeNote: "Mudar a resposta",
   changeTaxesLocked: "A conta a pagar desta compra já tem baixa. Estorne as baixas para mudar os impostos.",
+  changeTaxesDeducted:
+    "A conta a pagar desta compra tem abatimento de adiantamento. Desfaça o abatimento para mudar os impostos.",
   monthTaxes: "Ver os impostos retidos do mês",
   taxesGoToMonth: "O imposto vai para a guia do mês. A companhia retém e paga.",
   noteOnBill: "A nota está na conta a pagar desta compra.",
@@ -459,7 +463,7 @@ function ChangeTaxesButton({ purchase }: { purchase: Purchase }) {
           {PURCHASE_TEXTS.changeTaxes}
         </Button>
         <p id={reasonId} className="max-w-xs text-sm text-muted-foreground md:text-right">
-          {advice(PURCHASE_TEXTS.changeTaxesLocked)}
+          {advice(returnedAdvance(purchase) > 0 ? PURCHASE_TEXTS.changeTaxesDeducted : PURCHASE_TEXTS.changeTaxesLocked)}
         </p>
       </div>
     );
@@ -558,11 +562,23 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
   );
 }
 
-function MoneyAndStock({ purchase }: { purchase: Purchase }) {
+function MoneyAndStock({
+  purchase,
+  onDeduct,
+}: {
+  purchase: Purchase;
+  onDeduct: ((titleId: string) => void) | null;
+}) {
   const canSeeMovements = useCan("movement:read");
   let title: ReactNode;
   if (purchase.status === "canceled" && purchase.title_id === null) title = PURCHASE_TEXTS.canceledNoTitle;
-  else if (purchase.title_id) title = <TitleSummary record={purchase} kind="payable" reverted={purchase.status === "reverted"} />;
+  else if (purchase.title_id)
+    title = (
+      <span className="flex flex-col gap-2">
+        <TitleSummary record={purchase} kind="payable" reverted={purchase.status === "reverted"} />
+        <DeductAdvanceButton bill={purchase} onDeduct={onDeduct} />
+      </span>
+    );
   else if (purchase.status === "pending") title = PURCHASE_TEXTS.noTitleYet;
   else title = null;
   let movement: ReactNode = null;
@@ -628,7 +644,7 @@ function FixSection({
     body = (
       <>
         <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPriced(canRedo)}</p>
-        {purchase.title_has_settlements ? (
+        {purchase.title_has_settlements && returnedAdvance(purchase) === 0 ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription className="flex flex-col items-start gap-1">
@@ -703,6 +719,7 @@ function PurchaseView({
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [pricing, setPricing] = useState(false);
+  const advances = useAdvanceOffers(purchase);
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const title = operationTitle("Compra", purchase.product_name);
   const description = `${purchase.producer_name ?? REMOVED_PRODUCER_LABEL} · ${purchaseMomentText(purchase)}`;
@@ -801,7 +818,7 @@ function PurchaseView({
       </DetailSection>
       <ValuesSection purchase={purchase} />
       <WithholdingsSection purchase={purchase} />
-      <MoneyAndStock purchase={purchase} />
+      <MoneyAndStock purchase={purchase} onDeduct={advances.onDeduct} />
       <OperationInvoices
         operation="purchase"
         operationId={purchase.id}
@@ -818,11 +835,13 @@ function PurchaseView({
         open={pricing}
         onOpenChange={setPricing}
         purchase={purchase}
-        onPriced={() => {
+        onPriced={(priced) => {
           finished.current = true;
+          advances.saved(priced);
         }}
         onCloseAutoFocus={focusStatus}
       />
+      {advances.dialog}
       <OperationReverse
         target={reversing}
         onClose={() => setReversing(null)}

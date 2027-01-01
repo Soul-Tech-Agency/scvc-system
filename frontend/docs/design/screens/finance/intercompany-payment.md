@@ -199,7 +199,7 @@ A lançamento with `origin: intercompany` and `intercompany: { payment_id, compa
 - `DELETE /intercompany-payments/{payment_id}` from A. It works even when the companies no longer share an owner (no shared-owner check on A's side, D2.2) and after the offer was withdrawn.
 - 204: toast "Pagamento estornado."; the extrato reloads; focus to the page heading.
 - 404 (B estornou first): close, toast "Este pagamento já foi estornado.", reload.
-- 422 `refund_proof_required`: `Alert` with the API's message (the proof goes in the baixa, in the other company), and the two radios of `settlement-dialog.md` appear, without the file field: "Foi digitado por engano…" sends `no_money_moved: true`.
+- 422 `refund_proof_required`: `Alert` with the API's message (the proof goes in the baixa, in the other company), and the three radios of `settlement-dialog.md` appear, without the file field: "Foi digitado por engano…" sends `no_money_moved: true`, "O pagamento existe, lancei com dado errado" sends `wrong_data: true`.
 - 422 `intercompany_title_has_settlements`: `Alert` with the API's message and the link "Ver a conta a receber".
 - 422 `intercompany_payment_side_purged`: `Alert` with the API's message, only "Fechar".
 - 403 (no longer an owner): `Alert` with the API's message; the role is refreshed and the item disappears.

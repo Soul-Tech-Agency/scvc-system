@@ -4,7 +4,7 @@
 
 ## Context
 
-The scales screen offers the Windows installer of the scale app with its version and SHA-256 (ADR 0006 Decision 11: downloaded from our domain over HTTPS, SHA-256 next to it). The host was public object storage behind EasyPanel; since Amendment 1 it is the public repository `LvDias/scvc-balanca-releases` (GitHub Releases), and since Amendment 2 the GitHub Releases of this repository, `Soul-Tech-Agency/scvc-system`. The release produces `latest.json` (the Tauri updater manifest: `version`, `platforms.<key>.{url,signature}`) and, per version, the installer, its `.sig`, and `SHA256SUMS`. Three gaps:
+The scales screen offers the Windows installer of the scale app with its version and SHA-256 (ADR 0006 Decision 11: downloaded from our domain over HTTPS, SHA-256 next to it). The host was public object storage behind EasyPanel; since Amendment 1 it is the public repository `Lv--Ex/scvc-balanca-releases` (GitHub Releases), and since Amendment 2 the GitHub Releases of this repository, `Soul-Tech-Agency/scvc-system`. The release produces `latest.json` (the Tauri updater manifest: `version`, `platforms.<key>.{url,signature}`) and, per version, the installer, its `.sig`, and `SHA256SUMS`. Three gaps:
 
 1. The browser can read those files only if the host sends `Access-Control-Allow-Origin` for the web's origin; `release.md` sets no CORS, and the bucket's CORS sits on infrastructure the user configures by hand.
 2. The web has no runtime configuration: `NEXT_PUBLIC_*` values are baked at `docker build` (`frontend/Dockerfile`), so an address there needs a rebuild per change and per environment.
@@ -31,7 +31,7 @@ The release job writes a third file, **`download.json`**, for people (the update
   "schema": 1,
   "version": "1.2.0",
   "file": "scvc-balanca_1.2.0_x64-setup.exe",
-  "url": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+  "url": "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
   "sha256": "3b7c…e91f"
 }
 ```
@@ -46,7 +46,7 @@ The release job writes a third file, **`download.json`**, for people (the update
 **`GET /scale-program`** (weighing module; a top-level path so it never meets `/scales/{id}`).
 
 - **Auth:** session only (`security(("session" = []))`); `actor.require("scale:read")`, the same gate as the scales list (the owner passes). The body has no company data; it is the same for every company.
-- **Configuration:** optional `SCALE_APP_DOWNLOAD_BASE_URL` in `app/src/config.rs`, the same value as the release's `SCALE_UPDATE_BASE_URL` (Amendment 1: `https://github.com/LvDias/scvc-balanca-releases/releases`, no trailing slash). Absent or empty: not configured. Present but not `https://` (production) or with a query, fragment, or trailing slash: startup fails with "invalid environment variable", as the other URLs.
+- **Configuration:** optional `SCALE_APP_DOWNLOAD_BASE_URL` in `app/src/config.rs`, the same value as the release's `SCALE_UPDATE_BASE_URL` (Amendment 1: `https://github.com/Lv--Ex/scvc-balanca-releases/releases`, no trailing slash). Absent or empty: not configured. Present but not `https://` (production) or with a query, fragment, or trailing slash: startup fails with "invalid environment variable", as the other URLs.
 - **`200`** (one schema, `status` discriminates; the web picks the state, never parses the host):
 
 | `status` | Fields | When |
@@ -57,7 +57,7 @@ The release job writes a third file, **`download.json`**, for people (the update
 
 ```json
 { "status": "available", "version": "1.2.0", "file": "scvc-balanca_1.2.0_x64-setup.exe",
-  "url": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+  "url": "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
   "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881" }
 ```
 
@@ -79,11 +79,11 @@ The release job writes a third file, **`download.json`**, for people (the update
 
 ## Amendment 1 (2026-10-31): the host is GitHub Releases
 
-**Context.** User decision 2026-10-31 ([decisions](../delivery/decisions.md)): the installer and the update files live in the **public, binaries-only** repository `LvDias/scvc-balanca-releases`; the code stays in the private repository. The bucket `scvc-downloads` and `downloads.<domain>` are rejected. GitHub answers a release asset with `302` to a CDN host, and `releases/latest/download/…` first redirects to the tag's URL, so the API must follow redirects, under rules.
+**Context.** User decision 2026-10-31 ([decisions](../delivery/decisions.md)): the installer and the update files live in the **public, binaries-only** repository `Lv--Ex/scvc-balanca-releases`; the code stays in the private repository. The bucket `scvc-downloads` and `downloads.<domain>` are rejected. GitHub answers a release asset with `302` to a CDN host, and `releases/latest/download/…` first redirects to the tag's URL, so the API must follow redirects, under rules.
 
 ### A1.1 URLs
 
-Base (`<B>`): `https://github.com/LvDias/scvc-balanca-releases/releases`.
+Base (`<B>`): `https://github.com/Lv--Ex/scvc-balanca-releases/releases`.
 
 | What | URL |
 |---|---|
@@ -111,15 +111,15 @@ Tests add: `latest` → tag → CDN chain `200`; 4 redirects; redirect to `http`
 
 ### A1.3 Variables
 
-- **API** `SCALE_APP_DOWNLOAD_BASE_URL=https://github.com/LvDias/scvc-balanca-releases/releases` (no trailing slash). The gateway reads `<value>/latest/download/download.json`; the validation of `url` (Decision 2) uses `<value>/download/scale-app-v<version>/`.
+- **API** `SCALE_APP_DOWNLOAD_BASE_URL=https://github.com/Lv--Ex/scvc-balanca-releases/releases` (no trailing slash). The gateway reads `<value>/latest/download/download.json`; the validation of `url` (Decision 2) uses `<value>/download/scale-app-v<version>/`.
 - **Release** (`scale-release` environment variable) `SCALE_UPDATE_BASE_URL`: the **same value**. The job derives the updater endpoint `<value>/latest/download/latest.json` (replacing `SET_BY_RELEASE_PIPELINE` with it) and each asset URL `<value>/download/scale-app-vX.Y.Z/<file>`; it fails if the value is unset, not `https://github.com/`, or ends in `/`.
 
 ### A1.4 Publishing
 
 A `publish` job in the private repository's workflow, after `release`, same environment `scale-release` (its required reviewers already approved the run), tag `scale-app-v*` only:
 
-- Secret **`SCALE_RELEASES_TOKEN`** (environment `scale-release`): fine-grained personal access token, resource owner `LvDias`, **only** the repository `LvDias/scvc-balanca-releases`, permission **Contents: Read and write** (Metadata: read is implied), with an expiry; the user creates it and renews it before it expires (an expired token fails the job clearly, nothing is half-published). Never in repository secrets.
-- Steps (`gh` with `GH_TOKEN=${{ secrets.SCALE_RELEASES_TOKEN }}`, `--repo LvDias/scvc-balanca-releases`):
+- Secret **`SCALE_RELEASES_TOKEN`** (environment `scale-release`): fine-grained personal access token, resource owner `Lv--Ex`, **only** the repository `Lv--Ex/scvc-balanca-releases`, permission **Contents: Read and write** (Metadata: read is implied), with an expiry; the user creates it and renews it before it expires (an expired token fails the job clearly, nothing is half-published). Never in repository secrets.
+- Steps (`gh` with `GH_TOKEN=${{ secrets.SCALE_RELEASES_TOKEN }}`, `--repo Lv--Ex/scvc-balanca-releases`):
   1. stop if the tag `scale-app-vX.Y.Z` already exists in the public repository (assets are never replaced; a fix is a higher version, ADR 0006 Decision 11);
   2. create the release as a **draft** with that tag (target: the public repository's default branch; the empty repository needs one first commit, a `README.md` saying it holds binaries only, made once by DevOps or the user);
   3. upload, in this order: installer, `.sig`, `SHA256SUMS`, `download.json`, `latest.json` (kept last, as before);
@@ -139,7 +139,7 @@ A `publish` job in the private repository's workflow, after `release`, same envi
 
 ## Amendment 2 (2026-12-11): releases of this repository, with `GITHUB_TOKEN`
 
-**Context.** User decision 2026-12-11 ([decisions](../delivery/decisions.md)): the first publish failed with HTTP 403 because the personal token lacked write access to `LvDias/scvc-balanca-releases`. The code repository `Soul-Tech-Agency/scvc-system` is now public on purpose (code, history, and docs visible is intentional), so a separate binaries-only repository is unnecessary. Rejected: keeping the separate repository and renewing the personal token. No release was ever published in the old repository, so no installed client depends on its URL.
+**Context.** User decision 2026-12-11 ([decisions](../delivery/decisions.md)): the first publish failed with HTTP 403 because the personal token lacked write access to `Lv--Ex/scvc-balanca-releases`. The code repository `Soul-Tech-Agency/scvc-system` is now public on purpose (code, history, and docs visible is intentional), so a separate binaries-only repository is unnecessary. Rejected: keeping the separate repository and renewing the personal token. No release was ever published in the old repository, so no installed client depends on its URL.
 
 **Supersedes** in Amendment 1: the base URL of A1.1 and A1.3, the "public tag equals the private tag" line of A1.1, and the token, target repository, and steps 1–2 of A1.4. A1.2 (redirect rule), the rest of A1.4, and A1.5 stand; the web, the endpoint's contract, and the Tauri updater do not change, only the host.
 
@@ -149,7 +149,7 @@ A `publish` job in the private repository's workflow, after `release`, same envi
 
 ### A2.2 Publishing
 
-- The `publish` job uses the workflow's built-in **`GITHUB_TOKEN`** (`GH_TOKEN: ${{ github.token }}`) with **`permissions: contents: write` on that job only**; the workflow's default stays `contents: read`. It keeps the environment `scale-release`, so after `release` finishes it asks for its own approval, and the reviewer approves it again; before approving either job, the reviewer confirms that the tag's commit is on `main`. The secret `SCALE_RELEASES_TOKEN` and the repository `LvDias/scvc-balanca-releases` are retired; no personal token is used.
+- The `publish` job uses the workflow's built-in **`GITHUB_TOKEN`** (`GH_TOKEN: ${{ github.token }}`) with **`permissions: contents: write` on that job only**; the workflow's default stays `contents: read`. It keeps the environment `scale-release`, so after `release` finishes it asks for its own approval, and the reviewer approves it again; before approving either job, the reviewer confirms that the tag's commit is on `main`. The secret `SCALE_RELEASES_TOKEN` and the repository `Lv--Ex/scvc-balanca-releases` are retired; no personal token is used.
 - Steps (replacing A1.4 steps 1–2; steps 3–6 unchanged):
   1. stop if `SCALE_UPDATE_BASE_URL` names a repository other than the one running the workflow;
   2. stop if a release (even a draft) for `scale-app-vX.Y.Z` already exists (assets are never replaced; a fix is a higher version). The tag itself exists already, since it started the run, so it is no longer a reason to stop;

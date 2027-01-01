@@ -64,16 +64,18 @@ export function notChargedSchema({ openAmount, today }: { openAmount: number; to
 export type ReverseNotChargedFormInput = { reason: string };
 export type ReverseNotChargedFormValues = { reason: string };
 
-export const reverseNotChargedSchema = z
-  .object({ reason: z.string() })
-  .transform((values, context): ReverseNotChargedFormValues => {
-    const issue = reasonIssue(values.reason, NOT_CHARGED_MESSAGES.reverseReason);
+export function reasonSchema(shortMessage: string) {
+  return z.object({ reason: z.string() }).transform((values, context): ReverseNotChargedFormValues => {
+    const issue = reasonIssue(values.reason, shortMessage);
     if (issue) {
       context.addIssue({ code: "custom", message: issue, path: ["reason"], input: values.reason });
       return z.NEVER;
     }
     return { reason: values.reason.trim() };
   });
+}
+
+export const reverseNotChargedSchema = reasonSchema(NOT_CHARGED_MESSAGES.reverseReason);
 
 export function missingCharacters(reason: string): string | null {
   const length = characterCount(reason.trim());

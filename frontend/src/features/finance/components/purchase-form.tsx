@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
 import {
@@ -72,6 +73,7 @@ import {
   REGISTER_PURCHASE_PATH,
   purchaseDraftQueryOptions,
   useRegisterPurchase,
+  type Purchase,
   type PurchaseDraft,
 } from "../api/purchases";
 import { useClockOffset } from "../api/server-clock";
@@ -90,6 +92,7 @@ import {
   partOrigin,
   partsText,
 } from "../lib/commercial";
+import { offerOnArrival } from "../lib/advance-offers";
 import { isPricing, termsOf } from "../lib/contracts";
 import { COMMERCIAL_PATHS, WITHOUT_HARVEST_PARAM, contractPath, purchasePath } from "../lib/paths";
 import { brasiliaParts } from "../lib/moment";
@@ -961,6 +964,7 @@ function PurchaseForm({
     lastAnother.current = again;
     if (blockers.length > 0) return;
     let id = "";
+    let registered = null as Purchase | null;
     let alreadySaved = false;
     const save = async (body: PurchaseFormValues & { confirm_over_contract?: boolean }) => {
       const saved = await register.mutateAsync({
@@ -969,6 +973,7 @@ function PurchaseForm({
         answerLost: answerLost.current,
       });
       id = saved.purchase.id;
+      registered = saved.purchase;
       alreadySaved = saved.alreadySaved;
     };
     let purchase = valid;
@@ -1027,6 +1032,7 @@ function PurchaseForm({
       return;
     }
     if (!again) {
+      if (canReadPurchases && registered) offerOnArrival(registered);
       const next = canReadPurchases ? purchasePath(id) : (notePath ?? leavePath);
       if (prefill.ticket || draft) router.replace(next);
       else router.push(next);
@@ -1476,7 +1482,12 @@ function PurchaseForm({
             <p className="text-sm text-muted-foreground">{WITHHOLDING_TEXTS.laterAmounts}</p>
           ) : null}
           {guide ? <p className="text-sm tabular-nums">{guide}</p> : null}
-          {noteTotal ? <p className="text-sm tabular-nums">{noteTotal}</p> : null}
+          {noteTotal ? (
+            <p className="flex items-start gap-1.5 text-sm tabular-nums">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+              {noteTotal}
+            </p>
+          ) : null}
           <p role="status" className="sr-only">
             {withoutNote ? "" : taxDefaults.notice}
           </p>

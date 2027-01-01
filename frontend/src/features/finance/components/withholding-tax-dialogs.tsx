@@ -2,6 +2,7 @@
 
 import { CircleAlert } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { FieldErrorMessage } from "@/components/shared/form-field";
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -46,6 +48,7 @@ export const WITHHOLDING_TAX_DIALOG_TEXTS = {
   removing: "Removendo…",
   removed: "Imposto removido.",
   deactivateInstead: "Desativar em vez de remover",
+  askToDeactivate: "Peça a quem pode editar os impostos para desativá-lo.",
 };
 
 const REASON_FIELDS: readonly (string | null)[] = ["reason", "withholding_reason"];
@@ -116,6 +119,7 @@ export function RemoveWithholdingTaxDialog({
 }) {
   const remove = useRemoveWithholdingTax();
   const update = useUpdateWithholdingTax();
+  const canUpdate = useCan("withholding_tax:update");
   const texts = WITHHOLDING_TAX_DIALOG_TEXTS;
   const [pending, setPending] = useState<"remove" | "deactivate" | null>(null);
   const [inUse, setInUse] = useState<string | null>(null);
@@ -136,7 +140,8 @@ export function RemoveWithholdingTaxDialog({
     }
   }
 
-  const canDeactivate = inUse !== null && target?.active === true;
+  const deactivable = inUse !== null && target?.active === true;
+  const canDeactivate = deactivable && canUpdate;
 
   const refuseReason = (message: string) => {
     setReasonError(message);
@@ -155,7 +160,8 @@ export function RemoveWithholdingTaxDialog({
 
   const fail = (error: unknown) => {
     if (isApiError(error) && error.code === "withholding_tax_in_use") {
-      setInUse(error.message);
+      flushSync(() => setInUse(error.message));
+      reasonField.current?.focus();
       return;
     }
     if (isApiError(error) && error.code === "invalid" && REASON_FIELDS.includes(error.field)) {
@@ -223,7 +229,10 @@ export function RemoveWithholdingTaxDialog({
         {inUse ? (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />
-            <AlertDescription>{inUse}</AlertDescription>
+            <AlertDescription>
+              <p>{inUse}</p>
+              {deactivable && !canUpdate ? <p>{texts.askToDeactivate}</p> : null}
+            </AlertDescription>
           </Alert>
         ) : null}
         <Field data-invalid={reasonError !== null || undefined}>

@@ -26,12 +26,15 @@ type SuggestionCandidateData = components["schemas"]["SuggestionCandidateData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
 type ContractBrokerageData = components["schemas"]["ContractBrokerageData"];
 type CommissionData = components["schemas"]["CommissionData"];
+type BrokerDebitData = components["schemas"]["BrokerDebitData"];
+type BrokerDebitDetailData = components["schemas"]["BrokerDebitDetailData"];
 type QualityItemData = components["schemas"]["QualityItemData"];
 
 export const BROKER_ID = "01960000-0000-7000-8000-0000000000b9";
 export const BROKERAGE_ID = "01960000-0000-7000-8000-0000000004a1";
 export const COMMISSION_ID = "01960000-0000-7000-8000-0000000004b1";
 export const BROKER_TITLE_ID = "01960000-0000-7000-8000-0000000004c1";
+export const BROKER_DEBIT_ID = "01960000-0000-7000-8000-0000000004d1";
 
 export function aBrokerage(overrides: Partial<ContractBrokerageData> = {}): ContractBrokerageData {
   return {
@@ -82,6 +85,48 @@ export function aCommission(overrides: Partial<CommissionData> = {}): Commission
     due_on: "2026-06-30",
     title_id: BROKER_TITLE_ID,
     title_status: "open",
+    ...overrides,
+  };
+}
+
+export function aBrokerDebit(overrides: Partial<BrokerDebitData> = {}): BrokerDebitData {
+  return {
+    id: BROKER_DEBIT_ID,
+    version: 1,
+    status: "waiting",
+    broker_id: BROKER_ID,
+    broker_name: "João",
+    contract_id: "01960000-0000-7000-8000-0000000002a2",
+    contract_number: "004/2026",
+    contract_kind: "sale",
+    contract_partner_name: "Empresa B",
+    product_name: "Soja",
+    harvest_name: "Soja 2025/26",
+    sale_id: "01960000-0000-7000-8000-0000000002f1",
+    sold_on: "2026-03-12",
+    quantity: 30_000_000,
+    undone_on: "2026-03-20",
+    undone_reason: "sale_canceled",
+    commission_amount: 5_000,
+    proposed_amount: 4_000,
+    amount: 4_000,
+    last_change: null,
+    decided_at: null,
+    decided_by_name: null,
+    decline_reason: null,
+    title_id: null,
+    title_amount: null,
+    title_open_amount: null,
+    ...overrides,
+  };
+}
+
+export function aBrokerDebitDetail(overrides: Partial<BrokerDebitDetailData> = {}): BrokerDebitDetailData {
+  return {
+    ...aBrokerDebit(),
+    events: [
+      { kind: "proposed", cause: null, amount_before: 0, amount_after: 4_000, by_name: null, at: "2026-03-20T14:10:00Z" },
+    ],
     ...overrides,
   };
 }
@@ -381,6 +426,10 @@ export const SETTLEMENT_ID = "01960000-0000-7000-8000-0000000001b1";
 export const FREIGHT_ID = "01960000-0000-7000-8000-0000000001c1";
 export const INPUT_PURCHASE_ID = "01960000-0000-7000-8000-0000000001d1";
 export const TICKET_ID = "01960000-0000-7000-8000-0000000001e1";
+export const REQUEST_EXPENSE = {
+  purchase_request_id: "01960000-0000-7000-8000-0000000001f1",
+  purchase_request_number: "012/2026",
+};
 export const CARRIER_ID = "01960000-0000-7000-8000-0000000000b2";
 export const DIESEL_ID = "01960000-0000-7000-8000-0000000000d2";
 

@@ -25,12 +25,18 @@ import {
   ADVANCE_TEXTS,
   advanceMovesLabel,
   advanceReversalText,
+  billOriginText,
+  otherDeductions,
   registeredByText,
   reverseAdvanceName,
+  reverseReturnName,
+  undoMoveName,
+  unlinkAdvanceName,
 } from "../lib/contract-advances";
 import { kindOfContract, type ContractKind } from "../lib/contracts";
 import { titleHref } from "../lib/paths";
 import { SectionHeading } from "./contract-sections";
+import type { DeductionToUndo } from "./deduct-advance-dialog";
 
 const REVERSED_VALUE = "text-muted-foreground line-through";
 
@@ -73,17 +79,62 @@ function Reversal({ reversal }: { reversal: AdvanceReversal }) {
   );
 }
 
-function MoveLine({ move, kind }: { move: ContractAdvanceMove; kind: ContractKind }) {
+type UndoMove = (move: ContractAdvanceMove, offsetId: string, titleId: string) => void;
+type ReverseReturn = (move: ContractAdvanceMove) => void;
+
+function MoveLine({
+  move,
+  kind,
+  onUndo,
+  onReverseReturn,
+}: {
+  move: ContractAdvanceMove;
+  kind: ContractKind;
+  onUndo: UndoMove | null;
+  onReverseReturn: ReverseReturn | null;
+}) {
   const what = move.kind === "return" ? ADVANCE_TEXTS.returned : ADVANCE_TEXTS.deducted;
+  const { offset_id: offsetId, title_id: titleId } = move;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className={cn("tabular-nums", move.reversal && REVERSED_VALUE)}>
-        {[formatDate(move.moved_on), `${what} ${formatMoney(move.amount)}`, move.account_name].filter(Boolean).join(" · ")}
+        {[
+          formatDate(move.moved_on),
+          `${what} ${formatMoney(move.amount)}`,
+          move.account_name,
+          move.load_on ? billOriginText(move.load_on, move.fixation) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </span>
       {move.title_id ? (
         <TextLink href={titleHref(move.title_id, kind === "purchase" ? "payable" : "receivable")}>
           {ADVANCE_TEXTS.seeTitle}
         </TextLink>
+      ) : null}
+      {onUndo && move.kind === "deduction" && !move.reversal && offsetId && titleId ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="max-sm:h-11 max-sm:w-full"
+          aria-label={undoMoveName(move)}
+          onClick={() => onUndo(move, offsetId, titleId)}
+        >
+          {ADVANCE_TEXTS.undo}
+        </Button>
+      ) : null}
+      {onReverseReturn && move.kind === "return" && !move.reversal ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="max-sm:h-11 max-sm:w-full"
+          aria-label={reverseReturnName(move)}
+          onClick={() => onReverseReturn(move)}
+        >
+          {ADVANCE_TEXTS.reverse}
+        </Button>
       ) : null}
       {move.reversal ? <Reversal reversal={move.reversal} /> : null}
     </li>
@@ -95,11 +146,15 @@ function AdvanceRow({
   kind,
   showReversed,
   onReverse,
+  onUndo,
+  onReverseReturn,
 }: {
   advance: ContractAdvance;
   kind: ContractKind;
   showReversed: boolean;
   onReverse: ((advance: ContractAdvance) => void) | null;
+  onUndo: UndoMove | null;
+  onReverseReturn: ReverseReturn | null;
 }) {
   const reasonId = useId();
   const inUse = advance.moves.some((move) => !move.reversal);
@@ -125,25 +180,25 @@ function AdvanceRow({
       {moves.length > 0 ? (
         <ul aria-label={advanceMovesLabel(advance)} className="flex flex-col gap-2 border-l pl-3">
           {moves.map((move) => (
-            <MoveLine key={move.id} move={move} kind={kind} />
+            <MoveLine key={move.id} move={move} kind={kind} onUndo={onUndo} onReverseReturn={onReverseReturn} />
           ))}
         </ul>
       ) : null}
-      {onReverse && !advance.reversal && !advance.linked ? (
+      {onReverse && !advance.reversal ? (
         <>
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="self-start aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11 max-sm:w-full"
-            aria-label={reverseAdvanceName(advance)}
+            aria-label={advance.linked ? unlinkAdvanceName(advance) : reverseAdvanceName(advance)}
             aria-disabled={inUse || undefined}
             aria-describedby={inUse ? reasonId : undefined}
             onClick={() => {
               if (!inUse) onReverse(advance);
             }}
           >
-            {ADVANCE_TEXTS.reverse}
+            {advance.linked ? ADVANCE_TEXTS.unlink : ADVANCE_TEXTS.reverse}
           </Button>
           {inUse ? (
             <p id={reasonId} className="text-muted-foreground">
@@ -160,10 +215,14 @@ function AdvancesList({
   contract,
   advances,
   onReverse,
+  onUndo,
+  onReverseReturn,
 }: {
   contract: Contract;
   advances: ContractAdvances;
   onReverse: ((advance: ContractAdvance) => void) | null;
+  onUndo: UndoMove | null;
+  onReverseReturn: ReverseReturn | null;
 }) {
   const checkboxId = useId();
   const [showReversed, setShowReversed] = useState(false);
@@ -172,7 +231,6 @@ function AdvancesList({
   const hasReversed =
     live.length < advances.items.length || live.some((advance) => advance.moves.some((move) => move.reversal));
   const rows = showReversed ? advances.items : live;
-  const saleToBeFixed = kind === "sale" && contract.pricing === "to_be_fixed" && contract.agreed_value == null;
   return (
     <>
       {live.length > 0 ? (
@@ -180,9 +238,6 @@ function AdvancesList({
       ) : (
         <p className="surface p-4 font-medium">{ADVANCE_TEXTS.none}</p>
       )}
-      {saleToBeFixed && advances.balance > 0 ? (
-        <p className="text-sm text-muted-foreground">{ADVANCE_TEXTS.saleToBeFixed}</p>
-      ) : null}
       {hasReversed ? (
         <div className="flex min-h-11 items-center gap-2 md:min-h-9">
           <Checkbox
@@ -202,6 +257,8 @@ function AdvancesList({
               kind={kind}
               showReversed={showReversed}
               onReverse={onReverse}
+              onUndo={onUndo}
+              onReverseReturn={onReverseReturn}
             />
           ))}
         </ul>
@@ -218,7 +275,12 @@ export function ContractAdvancesSection({
   headingRef,
   onRetry,
   onRegister,
+  onLink,
+  onDeduct,
+  onReturn,
   onReverse,
+  onUndoDeduction,
+  onReverseReturn,
 }: {
   contract: Contract;
   advances: ContractAdvances;
@@ -227,7 +289,12 @@ export function ContractAdvancesSection({
   headingRef: RefObject<HTMLHeadingElement | null>;
   onRetry: () => void;
   onRegister: (() => void) | null;
+  onLink: (() => void) | null;
+  onDeduct: (() => void) | null;
+  onReturn: (() => void) | null;
   onReverse: ((advance: ContractAdvance) => void) | null;
+  onUndoDeduction: ((deduction: DeductionToUndo) => void) | null;
+  onReverseReturn: ReverseReturn | null;
 }) {
   return (
     <section aria-labelledby="adiantamentos" className="flex flex-col gap-3">
@@ -235,17 +302,52 @@ export function ContractAdvancesSection({
         <SectionHeading id="adiantamentos" headingRef={headingRef}>
           {ADVANCE_TEXTS.section}
         </SectionHeading>
-        {onRegister ? (
-          <Button type="button" variant="outline" className="max-sm:w-full" onClick={onRegister}>
-            {ADVANCE_TEXTS.register}
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap gap-2 empty:hidden max-sm:w-full">
+          {onRegister ? (
+            <Button type="button" variant="outline" className="max-sm:w-full" onClick={onRegister}>
+              {ADVANCE_TEXTS.register}
+            </Button>
+          ) : null}
+          {onLink ? (
+            <Button type="button" variant="outline" className="max-sm:w-full" onClick={onLink}>
+              {ADVANCE_TEXTS.link}
+            </Button>
+          ) : null}
+          {onDeduct ? (
+            <Button type="button" variant="outline" className="max-sm:w-full" onClick={onDeduct}>
+              {ADVANCE_TEXTS.deduct}
+            </Button>
+          ) : null}
+          {onReturn ? (
+            <Button type="button" variant="outline" className="max-sm:w-full" onClick={onReturn}>
+              {ADVANCE_TEXTS.giveBack}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {failed ? (
         <ErrorAlert message={ADVANCE_TEXTS.loadError} onRetry={onRetry} />
       ) : (
         <div aria-busy={refreshing || undefined} className={cn("flex flex-col gap-3", refreshing && "opacity-60")}>
-          <AdvancesList contract={contract} advances={advances} onReverse={onReverse} />
+          <AdvancesList
+            contract={contract}
+            advances={advances}
+            onReverse={onReverse}
+            onReverseReturn={onReverseReturn}
+            onUndo={
+              onUndoDeduction
+                ? (move, offsetId, titleId) =>
+                    onUndoDeduction({
+                      offsetId,
+                      titleId,
+                      amount: move.amount,
+                      installments: 1,
+                      others: otherDeductions(advances, move),
+                      asksLoad: move.fixation,
+                    })
+                : null
+            }
+          />
         </div>
       )}
     </section>

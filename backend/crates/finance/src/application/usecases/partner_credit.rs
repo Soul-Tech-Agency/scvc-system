@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::reversal::waits_only_for_its_payments;
+use super::reversal::{owes_nothing_more, waits_only_for_its_payments};
 use super::{Ports, Repositories, reads_reasons, require_on_screen, rule};
 use crate::application::repositories::traits::settlement_repository::PartnerCreditLine;
 use crate::enterprise::entities::title::Title;
@@ -166,6 +166,12 @@ pub async fn credits_of_title(
         .collect())
 }
 
+/// Whether the bill takes no credit, because what it is of was undone.
+async fn is_bill_undone(repositories: &Repositories, title: &Title) -> Result<bool, UseCaseError> {
+    Ok(waits_only_for_its_payments(repositories, title).await?
+        || owes_nothing_more(repositories, title).await?)
+}
+
 /// Tells of each credit with a balance whether the caller may use it on this bill or return it.
 pub async fn allow_moves(
     repositories: &Repositories,
@@ -176,7 +182,7 @@ pub async fn allow_moves(
     let can_use = require_person(actor, "settlement:create").is_ok()
         && title.open_amount() > 0
         && !title.origin().is_intercompany()
-        && !waits_only_for_its_payments(repositories, title).await?;
+        && !is_bill_undone(repositories, title).await?;
     let can_return = require_keeper(actor).is_ok();
     for credit in credits {
         let left = credit.line.balance() > 0;

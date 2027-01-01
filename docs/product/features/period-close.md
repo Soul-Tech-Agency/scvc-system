@@ -42,7 +42,7 @@ The glossary is in [finance glossary](../../../backend/crates/finance/docs/gloss
 | Q-5 | 2 MB, 5.000 lines, one account per file, the bank, branch and account checked. **Sample (user, 2026-12-15): OFX only, no CSV.** Delivered: a full-month Sicredi OFX (August 2026, 55 entries, BANKID 748, OFX 1.02 SGML, CHARSET 1252), stored privately and never committed, because its memos carry third parties' names and CPFs; any sample in the repository is masked as in `docs/adr/0045-samples/`. |
 | Q-6 | To close: no difference in the lists **and** equal balances. |
 | Q-7 | In order: closing M needs M−1 closed; reopening M reopens the later months. |
-| Q-8 | The first month to close is chosen by the owner per account, after the corrections (ADR 0038, Dr. Magno, stock). |
+| Q-8 | The first month to close is chosen by the owner per account, after the corrections (ADR 0038, the sócio account history, stock). |
 | Q-9 | Required accounts: active at the month's end, plus removed ones with movement in the month; a new account opening in a closed month is refused. |
 | Q-9b | "Reabrir mês" alone (fiscal, Funrural, stock, payroll) with a reason, and "Fechar mês" again, both by the owner. |
 | Q-10 | A SEFAZ cancellation of a note of a closed month is always recorded; the owner is told; the month is marked "alterado após o fechamento". |
@@ -202,7 +202,7 @@ Other transactions, transfers, settlements and card entries are locked by the cl
 ## Rollout and production data
 
 - The release adds tables and checks only; no existing row changes ([production data](../../../backend/docs/production-data.md)).
-- Before the first close of a month, these must be applied in production, or later only through an authorized reopen: the ADR 0038 reclassification of contracts 045 and 036 and its settlement title; the Dr. Magno history in the sócio current account (#128, P-2: his old bills, the corn sale of 2026-09-23 included); the inventory fixes of [manual-movement-reversal](manual-movement-reversal.md) (the correction transfer of 71.226,04 kg **dated 29/09/2026** would be refused once 09/2026 is closed, from slice 2b on).
+- Before the first close of a month, these must be applied in production, or later only through an authorized reopen: the ADR 0038 reclassification of the partner sales and its settlement title; a sócio's history in the sócio current account (#128, P-2: his old bills, the grain bought from him included); the inventory fixes of [manual-movement-reversal](manual-movement-reversal.md) (a correction transfer **dated in a month** is refused once that month is closed, from slice 2b on; the transfer's weight and date are a decision kept by the owner).
 - The scale tickets 2148 to 2156 (2026-12-04 to 12-10) enter before 12/2026 is closed.
 - Each account's first month to close is the owner's choice (Q-8).
 

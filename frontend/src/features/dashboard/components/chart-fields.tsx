@@ -12,6 +12,7 @@ import {
   choiceFields,
   goneChoices,
   grainProducts,
+  periodOptions,
   type ChartChoice,
   type ReadableChoices,
 } from "../lib/chart-choice";
@@ -118,7 +119,7 @@ export function ChartFields({
           )
         : null}
       {takes?.months ? select("months", CHART_FIELDS.period, CHART_FIELDS.months) : null}
-      {takes?.period ? select("period", CHART_FIELDS.period, CHART_FIELDS.periods) : null}
+      {takes?.period ? select("period", CHART_FIELDS.period, periodOptions(choice.period)) : null}
     </FieldSet>
   );
 }

@@ -50,12 +50,17 @@ impl MonthlyWithholdingRepository for FakeFinance {
         company_id: Uuid,
         title_ids: &[Uuid],
     ) -> Result<HashSet<Uuid>, RepositoryError> {
-        Ok(self
-            .state()
+        let state = self.state();
+        Ok(state
             .settlements
             .iter()
             .filter(|settlement| {
                 settlement.company_id() == company_id && title_ids.contains(&settlement.title_id())
+            })
+            .filter(|settlement| {
+                !state.offsets.iter().any(|offset| {
+                    Some(offset.id()) == settlement.offset_id() && offset.is_reversal()
+                })
             })
             .map(|settlement| settlement.title_id())
             .collect())

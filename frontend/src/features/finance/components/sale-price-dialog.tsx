@@ -202,7 +202,7 @@ function SalePriceForm({
 }: {
   sale: Sale;
   update: ReturnType<typeof useUpdateSale>;
-  onDone: () => void;
+  onDone: (updated?: Sale) => void;
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -359,7 +359,7 @@ function SalePriceForm({
     const saved = (updated: Sale) => {
       const priced = updated.buyer_id === body.buyer_id ? SALE_PRICE_TEXTS.priced : pricedForText(updated.buyer_name);
       notify.success(updated.status === "priced" ? priced : SALE_PRICE_TEXTS.saved);
-      onDone();
+      onDone(updated);
     };
     const confirmed: Pick<UpdateSaleBody, "version" | "confirm_end_allocations" | "confirm_over_contract"> = {};
     const send = async () => saved(await update.mutateAsync({ ...changed, ...confirmed }));
@@ -579,7 +579,7 @@ export function SalePriceDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sale: Sale | null;
-  onDone?: () => void;
+  onDone?: (updated?: Sale) => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
@@ -621,9 +621,9 @@ export function SalePriceDialog({
               key={`${sale.id}-${opening}`}
               sale={sale}
               update={update}
-              onDone={() => {
+              onDone={(updated) => {
                 onOpenChange(false);
-                onDone?.();
+                onDone?.(updated);
               }}
               onCancel={() => onOpenChange(false)}
             />

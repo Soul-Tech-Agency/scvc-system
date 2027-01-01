@@ -63,6 +63,26 @@ pub struct PaidBillLine {
     pub marked_at: DateTime<Utc>,
 }
 
+/// What is left of what was advanced to the sócio on one purchase contract, open or closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvanceLine {
+    pub contract_id: Option<Uuid>,
+    pub contract_number: Option<String>,
+    pub closed: bool,
+    pub balance: i128,
+}
+
+/// The money paid on a bill of an undone operation, to be returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReturnLine {
+    pub title_id: Uuid,
+    pub description: String,
+    /// Of a payroll title, by its category of now.
+    pub payroll: bool,
+    pub last_settled_on: NaiveDate,
+    pub amount: i128,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lines<T> {
     pub items: Vec<T>,
@@ -91,6 +111,10 @@ pub struct PartnerLines {
     pub open_payables: Lines<TitleLine>,
     pub open_receivables: Lines<TitleLine>,
     pub paid_bills: Lines<PaidBillLine>,
+    pub advances: Lines<AdvanceLine>,
+    /// What he paid of undone operations, and what was paid to him.
+    pub returns_to_him: Lines<ReturnLine>,
+    pub returns_from_him: Lines<ReturnLine>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

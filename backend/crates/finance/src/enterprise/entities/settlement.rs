@@ -49,22 +49,57 @@ const REVERSAL_REASON_CEILING: usize = 5_000;
 /// Why a payment carries interest or a discount: optional, and only when it has one of them.
 const ADJUSTMENT_REASON_MAX: usize = 10_000;
 
-/// Why a person reverses a payment: any text, with line breaks, trimmed.
-pub fn reversal_reason(input: &str) -> Result<String, DomainError> {
+/// Why an input purchase or one receipt of it is undone, or why more came than was bought.
+const INPUT_REASON_MAX: usize = 10_000;
+
+/// Any text, with line breaks, trimmed; empty when nothing was typed.
+fn typed_reason<'a>(
+    input: &'a str,
+    field: &'static str,
+    (max, too_long): (usize, &str),
+) -> Result<&'a str, DomainError> {
     let text = input.trim_matches(is_reason_space);
-    if text.is_empty() {
-        return Err(invalid("reason", REVERSAL_REASON_MISSING));
-    }
     if text
         .chars()
         .any(|c| is_reason_forbidden(c) && !matches!(c, '\n' | '\r' | '\t'))
     {
-        return Err(invalid("reason", "O motivo tem caracteres inválidos."));
+        return Err(invalid(field, "O motivo tem caracteres inválidos."));
     }
-    if text.chars().count() > REVERSAL_REASON_CEILING {
-        return Err(invalid("reason", "O motivo é grande demais para guardar."));
+    if text.chars().count() > max {
+        return Err(invalid(field, too_long));
     }
-    Ok(text.to_string())
+    Ok(text)
+}
+
+/// Why a person reverses a payment.
+pub fn reversal_reason(input: &str) -> Result<String, DomainError> {
+    let ceiling = (
+        REVERSAL_REASON_CEILING,
+        "O motivo é grande demais para guardar.",
+    );
+    match typed_reason(input, "reason", ceiling)? {
+        "" => Err(invalid("reason", REVERSAL_REASON_MISSING)),
+        text => Ok(text.to_string()),
+    }
+}
+
+/// `None` when nothing was typed.
+pub fn input_undo_reason(input: &str) -> Result<Option<String>, DomainError> {
+    input_reason(input, "reason")
+}
+
+/// Why more of an input came than was bought; `None` when nothing was typed.
+pub fn input_excess_reason(input: &str) -> Result<Option<String>, DomainError> {
+    input_reason(input, "excess_reason")
+}
+
+fn input_reason(input: &str, field: &'static str) -> Result<Option<String>, DomainError> {
+    let max = (
+        INPUT_REASON_MAX,
+        "O motivo deve ter no máximo 10.000 caracteres.",
+    );
+    let text = typed_reason(input, field, max)?;
+    Ok((!text.is_empty()).then(|| text.to_string()))
 }
 
 /// The reason where it is all the person gives, with no proof: as `reversal_reason`, 10 characters
@@ -362,24 +397,21 @@ impl Settlement {
     }
 
     pub fn explain(&mut self, input: &str) -> Result<(), DomainError> {
-        let text = input.trim_matches(is_reason_space);
-        if text.is_empty() {
+        const FIELD: &str = "adjustment_reason";
+        if input.trim_matches(is_reason_space).is_empty() {
             return Ok(());
         }
-        let refused = |message| Err(invalid("adjustment_reason", message));
         if self.interest == 0 && self.discount == 0 {
-            return refused("Só há motivo quando há juros, multa ou desconto.");
+            return Err(invalid(
+                FIELD,
+                "Só há motivo quando há juros, multa ou desconto.",
+            ));
         }
-        if text
-            .chars()
-            .any(|c| is_reason_forbidden(c) && !matches!(c, '\n' | '\r' | '\t'))
-        {
-            return refused("O motivo tem caracteres inválidos.");
-        }
-        if text.chars().count() > ADJUSTMENT_REASON_MAX {
-            return refused("O motivo pode ter até 10.000 caracteres.");
-        }
-        self.adjustment_reason = Some(text.to_string());
+        let max = (
+            ADJUSTMENT_REASON_MAX,
+            "O motivo pode ter até 10.000 caracteres.",
+        );
+        self.adjustment_reason = Some(typed_reason(input, FIELD, max)?.to_string());
         Ok(())
     }
 

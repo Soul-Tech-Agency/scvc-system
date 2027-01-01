@@ -248,6 +248,7 @@ fn claims(
         reverse_commission: false,
         commissions: Vec::new(),
         broker_payables: Vec::new(),
+        charged_brokers: Vec::new(),
     }
 }
 

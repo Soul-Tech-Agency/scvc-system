@@ -203,6 +203,7 @@ mod tests {
                 ReopenServiceContractRequest {
                     id: closed.id(),
                     version: closed.version(),
+                    reason: "O extrato foi estornado.".to_string(),
                 },
             )
             .await

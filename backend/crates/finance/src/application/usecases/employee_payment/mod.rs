@@ -1,9 +1,21 @@
+pub mod advance_carries;
+#[cfg(test)]
+mod advance_carries_tests;
+pub mod advance_carry;
+#[cfg(test)]
+mod advance_carry_tests;
+pub mod advance_split;
+#[cfg(test)]
+mod advance_split_tests;
 pub mod cancel;
 #[cfg(test)]
 mod closed_month_tests;
 pub mod deduct_advances;
 pub mod get;
 pub mod list;
+pub mod month_salary;
+#[cfg(test)]
+mod month_salary_tests;
 pub mod register;
 pub mod repeating_lines;
 #[cfg(test)]

@@ -9,6 +9,9 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import { ENCONTRO_LABEL } from "../lib/encontro-texts";
+import { NOT_CHARGED_KIND_TEXTS } from "../lib/not-charged-texts";
+import { PAID_BY_OTHER_TEXTS } from "../lib/paid-by-other-texts";
 import { PLANTING_ID, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
 import { giveReason, farmCompany, renderPage, serveAccounts, serveTitle } from "../test/helpers";
 import { TitlePage } from "./title-page";
@@ -198,6 +201,73 @@ describe("TitlePage", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto.");
     expect(dialog).not.toHaveTextContent("volta a ficar em aberto");
+  });
+
+  const undone = {
+    ...purchase,
+    origin_status: "reverted",
+    open_amount: 0,
+    overdue: false,
+    next_due_on: null,
+    no_longer_owed_amount: 1_098_000,
+    can_not_charge: true,
+    can_encontro: true,
+    installments: [
+      ...purchase.installments.slice(0, 1),
+      anInstallment({ number: 2, due_on: "2026-10-14", amount: 1_098_000, open: 0 }),
+    ],
+  };
+  const OWED = "R$ 10.980,00 não são mais devidos. Estorne as baixas para fechar a conta.";
+
+  it("offers no payment on a bill nobody owes any more, and leads to the baixas to reverse", async () => {
+    serveTitle(() => undone);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByText(OWED)).toBeInTheDocument();
+    expect(screen.queryByText("Vencida")).not.toBeInTheDocument();
+    expect(screen.getByText("Não é mais devida")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Dar baixa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Corrigir a baixa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ENCONTRO_LABEL })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    await screen.findByRole("menuitem", { name: "Ver histórico" });
+    expect(screen.queryByRole("menuitem", { name: PAID_BY_OTHER_TEXTS.action })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: NOT_CHARGED_KIND_TEXTS.payable.action })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await screen.findByRole("button", { name: "Ver as baixas" }));
+    expect(screen.getByRole("heading", { level: 2, name: "Baixas" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Estornar a baixa de 13/10/2026" })).toBeInTheDocument();
+  });
+
+  it("sends who can't reverse to who can, on a bill nobody owes any more", async () => {
+    serveTitle(() => undone);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
+    expect(
+      await screen.findByText(
+        "R$ 10.980,00 não são mais devidos. Peça a quem pode estornar as baixas para fechar a conta.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("lets who can only pay attach a document to a bill nobody owes any more", async () => {
+    serveTitle(() => undone);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "settlement:read", "settlement:create"),
+    });
+    expect(await screen.findByText(/não são mais devidos/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Dar baixa/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Anexar documento" })).toBeEnabled();
+  });
+
+  it("keeps every offer while the API doesn't send what is no longer owed", async () => {
+    serveTitle(() => ({ ...purchase, origin_status: "reverted", can_not_charge: true, can_encontro: true }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByRole("button", { name: "Dar baixa" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ENCONTRO_LABEL })).toBeInTheDocument();
+    expect(screen.queryByText(/não são mais devidos/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver as baixas" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    expect(await screen.findByRole("menuitem", { name: PAID_BY_OTHER_TEXTS.action })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: NOT_CHARGED_KIND_TEXTS.payable.action })).toBeInTheDocument();
   });
 
   it.each([

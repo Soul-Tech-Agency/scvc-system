@@ -14,6 +14,12 @@ export const handlers = [
   http.get("/permissions", ({ response }) =>
     response(200).json({ data: [], implied: {}, not_configured: [] }),
   ),
+  http.get("/employee-payments/advance-split", ({ response }) => response(200).json({ data: null })),
+  http.get("/employee-payments/month-salary", ({ response }) =>
+    response(200).json({
+      data: { will_launch: false, has_advances: false, left_amount: null, advances_amount: 0 },
+    }),
+  ),
   http.get("/payroll/cost-centers", ({ response }) => response(200).json({ data: [] })),
   http.get("/health", ({ response }) =>
     response(200).json({ data: { status: "ok" } }),
@@ -24,11 +30,25 @@ export const handlers = [
   http.get("/fiscal-profile", ({ response }) =>
     response(404).json({ error: { code: "not_found", message: "Registro não encontrado.", field: null } }),
   ),
+  http.get("/invoices/{id}/future-delivery", ({ response }) =>
+    response(200).json({
+      data: {
+        kind: null,
+        company_role: null,
+        invoice_note: null,
+        link_suggestion: null,
+        another_input_purchase: false,
+      },
+    }),
+  ),
   http.get("/producer-withholdings/{producer_id}", ({ params, response }) =>
     response(200).json({ data: { producer_id: params.producer_id, producer_name: null, taxes: [] } }),
   ),
   http.get("/cards", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
+  ),
+  http.get("/broker-debits", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),
   http.get("/purchase-requests/{id}/quotes/{quote_id}/files", ({ response }) =>
     response(200).json({ data: [], meta: { can_send: true } }),
@@ -45,6 +65,9 @@ export const handlers = [
   ),
   http.get("/finance/reports/contracts-totals", ({ response }) =>
     response(200).json({ company_kind: "grain_merchant", groups: [] }),
+  ),
+  http.get("/purchase-withholdings", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0, totals: [] } }),
   ),
   http.get("/purchase-withholdings/guides", ({ response }) =>
     response(200).json({ data: [], meta: { in_force: 0, paid: 0, open: 0, count: 0, reversed_count: 0 } }),
@@ -81,9 +104,25 @@ export const handlers = [
   http.get("/movements/{id}/reversal-preview", ({ response }) =>
     response(404).json({ error: { code: "not_found", message: "Registro não encontrado.", field: null } }),
   ),
+  http.get("/change-records", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
+  ),
   http.get("/payment-account-changes", ({ response }) => response(200).json({ data: [], total: 0 })),
   http.get("/payment-account-changes/companies", ({ response }) => response(200).json({ data: [] })),
   http.get("/withholding-notices", ({ response }) => response(200).json({ data: [] })),
+  http.get("/finance/settings", ({ response }) =>
+    response(200).json({
+      data: {
+        shareholder_withdrawals_fee_free: false,
+        drying_cleaning_fee_per_sack: null,
+        withdrawal_markup_per_sack: 1_000,
+        shareholders: [],
+        buyer_payment_business_days: null,
+        producer_payment_business_days: null,
+        shortfall_charge_term_business_days: null,
+      },
+    }),
+  ),
   http.get("/finance/default-due", ({ response }) => response(200).json({ data: { sale: null, purchase: null } })),
   http.get("/tickets", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),

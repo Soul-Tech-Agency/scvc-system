@@ -4,8 +4,9 @@ use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
-use super::readable_by;
+use super::as_read_by;
 use crate::application::ports::actor_directory::ActorDirectory;
+use crate::application::ports::pay_directory::PayDirectory;
 use crate::application::repositories::traits::change_record_repository::{
     ChangeRecordFilter, ChangeRecordRepository,
 };
@@ -35,16 +36,19 @@ pub struct ListChangeRecordsResponse {
 pub struct ListChangeRecordsUseCase {
     change_record_repository: Arc<dyn ChangeRecordRepository>,
     actor_directory: Arc<dyn ActorDirectory>,
+    pay_directory: Arc<dyn PayDirectory>,
 }
 
 impl ListChangeRecordsUseCase {
     pub fn new(
         change_record_repository: Arc<dyn ChangeRecordRepository>,
         actor_directory: Arc<dyn ActorDirectory>,
+        pay_directory: Arc<dyn PayDirectory>,
     ) -> Self {
         Self {
             change_record_repository,
             actor_directory,
+            pay_directory,
         }
     }
 
@@ -73,11 +77,7 @@ impl ListChangeRecordsUseCase {
         let data = name_actors(
             self.actor_directory.as_ref(),
             actor.company_id(),
-            records
-                .items
-                .into_iter()
-                .map(|record| readable_by(actor, record))
-                .collect(),
+            as_read_by(actor, self.pay_directory.as_ref(), records.items).await?,
             ChangeRecord::actor,
         )
         .await?;
@@ -96,6 +96,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::actor_directory::FakeActorDirectory;
+    use crate::application::ports::fakes::pay_directory::FakePayDirectory;
     use crate::application::repositories::fakes::change_record_repository::FakeChangeRecordRepository;
     use crate::application::usecases::fixtures::{
         change_record, change_record_fields, minutes_ago, movement_line, movement_record, owner_of,
@@ -125,6 +126,7 @@ mod tests {
         ListChangeRecordsUseCase::new(
             Arc::new(FakeChangeRecordRepository::with(records)),
             Arc::new(directory),
+            Arc::new(FakePayDirectory::default()),
         )
     }
 
@@ -533,6 +535,7 @@ mod tests {
             let usecase = ListChangeRecordsUseCase::new(
                 repository.clone(),
                 Arc::new(FakeActorDirectory::default()),
+                Arc::new(FakePayDirectory::default()),
             );
 
             let response = usecase
@@ -560,13 +563,17 @@ mod tests {
         let protected = payment_account_record(company_id, Some("partner_payment_account:read"));
         let repository = Arc::new(FakeChangeRecordRepository::with(vec![protected.clone()]));
 
-        ListChangeRecordsUseCase::new(repository.clone(), Arc::new(FakeActorDirectory::default()))
-            .handle(
-                &restricted_in(company_id, &["change_record:read"]),
-                everything(),
-            )
-            .await
-            .unwrap();
+        ListChangeRecordsUseCase::new(
+            repository.clone(),
+            Arc::new(FakeActorDirectory::default()),
+            Arc::new(FakePayDirectory::default()),
+        )
+        .handle(
+            &restricted_in(company_id, &["change_record:read"]),
+            everything(),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(repository.all(), [protected]);
     }

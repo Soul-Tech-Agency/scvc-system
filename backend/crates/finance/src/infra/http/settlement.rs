@@ -1,6 +1,6 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
@@ -9,6 +9,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, PaymentCardData};
+use super::intercompany_both_sides::{OneSide, one_side_refused};
+use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use crate::application::repositories::traits::credit_card_repository::SettlementBill;
 use crate::application::usecases::Labels;
 use crate::application::usecases::settlement::get::{GetSettlementRequest, GetSettlementUseCase};
@@ -39,6 +41,9 @@ pub struct RemoveSettlementBody {
     /// `true`: typed by mistake, no money moved: no proof is asked, `reason` takes 10 characters
     #[serde(default)]
     no_money_moved: bool,
+    /// `true`: the payment exists, typed with wrong data: no proof is asked, `reason` takes 10 characters
+    #[serde(default)]
+    wrong_data: bool,
     /// `true`: a sale's money stays in the account as the customer's credit
     #[serde(default)]
     keep_as_credit: bool,
@@ -324,16 +329,18 @@ pub struct SettlementListQuery {
         (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title, the account or the card doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`)", body = ErrorBody),
-        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`); an open balance between two companies, off in this version (`settlement_one_side_only`): who can pay it in both does (`POST /intercompany-settlements/both-sides`), except with interest, a discount or a credit card, and a key or the assistant can't pay it", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
+    owners: Owners,
+    one_side: OneSide,
     actor: Actor,
     IdempotentJson(body, retry): IdempotentJson<RegisterSettlementBody>,
 ) -> Result<(StatusCode, Json<SettlementBody>), UseCaseError> {
-    let response =
+    let mut register =
         RegisterSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .with_adjustment_reason(body.adjustment_reason)
             .with_commissions(
@@ -341,24 +348,30 @@ pub async fn register(
                     .iter()
                     .map(|mark| (mark.commission_id, mark.amount))
                     .collect(),
-            )
-            .handle(
-                &actor,
-                RegisterSettlementRequest {
-                    retry,
-                    title_id: body.title_id,
-                    version: body.version,
-                    installment_number: body.installment_number,
-                    account_id: body.account_id,
-                    card_id: body.card_id,
-                    installments: body.installments,
-                    amount: body.amount,
-                    interest: body.interest,
-                    discount: body.discount,
-                    settled_on: body.settled_on,
-                },
-            )
-            .await?;
+            );
+    if let Some(Extension(OwnerDirectoryHandle(owners))) =
+        owners.filter(|_| one_side_refused(one_side))
+    {
+        register = register.refusing_one_side(owners);
+    }
+    let response = register
+        .handle(
+            &actor,
+            RegisterSettlementRequest {
+                retry,
+                title_id: body.title_id,
+                version: body.version,
+                installment_number: body.installment_number,
+                account_id: body.account_id,
+                card_id: body.card_id,
+                installments: body.installments,
+                amount: body.amount,
+                interest: body.interest,
+                discount: body.discount,
+                settled_on: body.settled_on,
+            },
+        )
+        .await?;
     let status = if response.replayed {
         StatusCode::OK
     } else {
@@ -457,10 +470,10 @@ pub async fn get(
         (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed, except with `keep_as_credit`; an offset (`kind: offset`) is reversed whole", body = SettlementBody),
         (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` from an integration key (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` or `wrong_data` from an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; `invalid` on `no_money_moved`: with `keep_as_credit`, or on an offset; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved` or `wrong_data`, fewer than 10 characters; `invalid` on `no_money_moved` or `wrong_data`: with `keep_as_credit`, on an offset, or both together (on `wrong_data`); paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved` or `wrong_data`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -470,12 +483,13 @@ pub async fn remove(
     ApiPath(id): ApiPath<Uuid>,
     body: Option<ApiJson<RemoveSettlementBody>>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
-    let (reason, confirmed, no_money, keep, to_correct, load) = body
+    let (reason, confirmed, no_money, wrong_data, keep, to_correct, load) = body
         .map(|ApiJson(body)| {
             (
                 body.reason,
                 body.confirm_refund_amount,
                 body.no_money_moved,
+                body.wrong_data,
                 body.keep_as_credit,
                 body.to_correct,
                 body.load_sale_id,
@@ -486,6 +500,7 @@ pub async fn remove(
         RemoveSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_refund_amount(confirmed)
             .stating_no_money_moved(no_money)
+            .stating_wrong_data(wrong_data)
             .keeping_as_credit(keep)
             .stating_correction(to_correct)
             .of_load(load)

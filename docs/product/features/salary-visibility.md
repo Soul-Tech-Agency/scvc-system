@@ -1,6 +1,6 @@
 # A permission to see each person's pay ("Ver o salário de cada pessoa") (backlog #158, number proposed)
 
-**Status:** slice 1 built (2026-12-31: the two codes, who has them and who can give them; nothing hides the pay yet); slices 2 to 4 can start; Q1 and Q2 open, neither blocks them; slice 5 exists only if Q2 is (b) · **Track:** Full (permissions, personal data) · **Modules:** `finance` (owns the data), `shared_kernel`, `party`, `auth`, `audit`, `app`, frontend · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FOL-P2, "pode sim"; FOL-C2, "Precisa haver essa permissão") and 2026-12-30 (question 7) · **Replaces:** "Nothing is hidden from them" in [employee payments](../../../backend/crates/finance/docs/employee-payments.md), AC-8 of [employee-pay](employee-pay.md), and the residual accepted in [ADR 0017](../../adr/0017-payroll-and-employer-charges.md), Decision 12 · **Rules:** [Authorization](../../../backend/docs/authorization.md), [audit, Protected values](../../../backend/crates/audit/CLAUDE.md)
+**Status:** slice 1 built (2026-12-31: the two codes, who has them and who can give them; the narrow code opens nothing until slices 2 to 4 hide the pay) and slices 2 and 3 built (the bills, the categories, Baixas, Lançamentos, the payments between companies and the bank matching, seen by nobody until then); the screens of slices 2 and 3 built (the line without a link or an action, and the payroll categories only in the payment to an employee); slice 4 built (Auditoria), with the narrow code still opening nothing until the switch's release takes the rule out; Q1 and Q2 open, neither blocks them; slice 5 exists only if Q2 is (b) · **Track:** Full (permissions, personal data) · **Modules:** `finance` (owns the data), `shared_kernel`, `party`, `auth`, `audit`, `app`, frontend · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FOL-P2, "pode sim"; FOL-C2, "Precisa haver essa permissão") and 2026-12-30 (question 7) · **Replaces:** "Nothing is hidden from them" in [employee payments](../../../backend/crates/finance/docs/employee-payments.md), AC-8 of [employee-pay](employee-pay.md), and the residual accepted in [ADR 0017](../../adr/0017-payroll-and-employer-charges.md), Decision 12 · **Rules:** [Authorization](../../../backend/docs/authorization.md), [audit, Protected values](../../../backend/crates/audit/CLAUDE.md)
 
 All names and figures here are invented.
 
@@ -32,6 +32,8 @@ Saved permissions don't change. "Ver" in "Contas a pagar e a receber" (`title:re
 | `salary:read`, new | not by the screens; it comes with `title:read`, `employee_payment:read` or `payroll:read` | the pay |
 
 `title:read` also brings `title_without_salary:read`, and `title_without_salary:read` brings `title:read`. The list is applied once and never in a chain, so the narrow code opens Contas a pagar but doesn't bring `salary:read`, and no place that checks `title:read` changes.
+
+**Until the last of slices 2 to 4, the narrow code opens nothing.** Who ends with it and without `salary:read` ends without `title:read` and without Lançamentos, Baixas, Auditoria and the changes that answer a bill, an entry or a baixa, even when they were given (`effective_codes`, one place for people, keys and the assistant). Nobody changes: `title:read` brings `salary:read`. That slice takes the rule out, with its tests.
 
 **The rule: the pay is hidden from who has `title:read` and not `salary:read`**, person or key. The assistant is left out of it and keeps its own filter (Notes). It is how "Entradas e saídas de estoque" was split from "Movimentos" (EST-P2), when nobody lost access and nothing saved changed.
 
@@ -85,7 +87,7 @@ Maria Souza has a salary of R$ 3.000,00 to pay, and there is a power bill of R$ 
 ### The first day and the switch
 
 - **AC-1** Given the release, then every member and key sees exactly what they saw before, and no saved permission is changed.
-- **AC-2** Given a member or key with "Ver" in "Contas a pagar e a receber", then under the matrix there is "Ver o salário de cada pessoa", on, with "Salários, vales, férias, 13º, diárias e as guias de FGTS, INSS e IRRF, em Contas a pagar, Baixas, Lançamentos e Auditoria.".
+- **AC-2** Given a member or key with "Ver" in "Contas a pagar e a receber", then under the matrix there is "Ver o salário de cada pessoa", on, with "Salários, vales, férias, 13º, diárias e as guias de FGTS, INSS e IRRF, em Contas a pagar, Baixas, Lançamentos e Auditoria.". In Lançamentos it takes away only whose pay it is and what for: the date and the amount of each payment stay, as "Pagamento de pessoal" (see What this doesn't hide).
 - **AC-3** Given the owner turns it off for Carla and saves, then from her next request she doesn't see the pay. Turning it on again gives it back. Both are in the audit.
 - **AC-4** Given "Ver" is marked in Pagamentos a funcionários or in Folha, then the switch is on and locked with "Incluído em «Ver Pagamentos a funcionários»." (or Folha), as the matrix already does. The owner unmarks those first.
 - **AC-5** Given someone new gets "Ver" in Contas a pagar, then the switch starts off. "Marcar tudo" turns it on, because it marks Folha too.
@@ -110,11 +112,15 @@ Maria Souza has a salary of R$ 3.000,00 to pay, and there is a power bill of R$ 
 
 - Who has Baixas, Lançamentos or Auditoria without Contas a pagar keeps what he sees today; in the first two, "Salário 09/2026" and the amount, without the name. So does who may change a bill, an entry or a baixa: the answer is the record. To take it away, the owner takes that permission.
 - With a single employee, a total of salaries is his pay (accepted, above).
-- A salary typed in an ordinary category is an ordinary bill. The bank may write the person's name in its own line.
+- In Lançamentos, the payments between companies, the card's bill and the bank matching, each payment of pay keeps its own line, with the date and the amount, as "Pagamento de pessoal". With few employees, that shows whose it is: with João and Maria alone, who knows the team tells the two lines apart. Who must not know even the amount can't have Lançamentos nor the bank matching.
+- In the bank matching the line sits beside the bank's own, whose text can show the person's name ("PIX MARIA SOUZA"), with any number of employees.
+- An input purchase in a payroll category keeps its total and its category in Compras de insumos: it is a supplier's amount, not a person's pay. Its bill is hidden like any other in that category.
+- A salary typed in an ordinary category is an ordinary bill, in Auditoria too.
+- Auditoria hides a little more than pay: the history of a bill, a baixa, an entry or a document that was deleted for good, whatever it was, and that of an input purchase in a payroll category. Nothing says any longer what a deleted bill was. A note no longer tied to a payroll bill shows again, but for the records that name the bill.
 
 ## What an older version does with the new data
 
-There is no migration, so any version starts normally. The switch goes live after slices 1 to 4, so going back one release finds a version that knows the code and already hides the pay.
+There is no migration, so any version starts normally. The switch goes live after slices 1 to 4, so going back one release finds a version that knows the code and already hides the pay. A version with slice 1 and without slices 2 to 4 opens nothing to who has the narrow code (above).
 
 A version from before slice 1 ignores `title_without_salary:read`. Carla doesn't open Contas a pagar until the new version is back, but Lançamentos, Baixas and Auditoria, if she has them, show what they show today. Saving her permissions there answers "Permissão desconhecida." and changes nothing.
 
@@ -135,10 +141,10 @@ Each is at most a day and can go live alone. None has a migration. The switch is
 
 | # | What goes live | Module | Depends on | With the others |
 |---|---|---|---|---|
-| 1 | The two codes, what they imply, who can give them (AC-1, AC-6). Nobody notices. **Built** | `shared_kernel`, `party`, `auth`, `finance` (its list of permissions), `app`, one line in the frontend | nothing | integration task, alone |
-| 2 | Contas a pagar, the bill, the categories (AC-7, AC-8, AC-11, AC-15) | `finance` | 1 | yes, except with `finance` |
-| 3 | Baixas, Lançamentos, between companies, bank matching (AC-9, AC-10, AC-14, AC-15) | `finance` | 1 | yes, except with `finance` |
-| 4 | Auditoria (AC-12, AC-14, AC-15) | `audit`, `app` | 1 | yes |
+| 1 | The two codes, what they imply, who can give them (AC-1, AC-6). Nobody notices. **Built**, with the narrow code opening nothing until the last of 2 to 4 | `shared_kernel`, `party`, `auth`, `finance` (its list of permissions), `app`, one line in the frontend | nothing | integration task, alone |
+| 2 | Contas a pagar, the bill, the categories (AC-7 without its notice, AC-8 for the bill, AC-11, AC-15). **Built:** also hidden are the bills between companies of a salary another company paid, and the payment to an employee from who only cancels them; who has `employee_payment:create` still gets the payroll categories, only for that form; an encontro de contas, "pago por outra pessoa", a customer's credit and the sócio's mark answer as for a bill that doesn't exist | `finance` | 1 | yes, except with `finance` |
+| 3 | Baixas, Lançamentos, between companies, bank matching (AC-8 for the baixa and the entry, AC-9, AC-10, AC-14, AC-15). **Built:** a filter by category or by plantio doesn't find a hidden line, or it would tell which one is pay; the balances that differ between companies leave the payroll ones out, also for who may not see the pay in the other company; the card's bill keeps the line without the bill, the baixa and the payment between companies it opened | `finance` | 1 | yes, except with `finance` |
+| 4 | Auditoria (AC-12, AC-14, AC-15). **Built:** a record of pay is found by its action, by its permission, or by any id in it, old ones included; the history of a note tied to a payroll bill follows it; the record stays in the list and in the count. The rule that keeps the narrow code closed is still there | `audit`, `app`, `finance` (one query) | 1 | yes |
 | 5 | Only if Q2 is (b): the guides stay in the places of slices 2 to 4 | `finance`, `app` | 2, 3, 4 and Q2 | yes, except with `finance` |
 | 6 | The switch for people and keys, the notice, the texts (AC-2 to AC-5, AC-13) | frontend | the others in production | yes |
 

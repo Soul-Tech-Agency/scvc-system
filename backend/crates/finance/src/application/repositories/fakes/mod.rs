@@ -68,6 +68,7 @@ use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
+use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
@@ -104,6 +105,8 @@ pub struct ContractMarks {
 
 #[derive(Default)]
 pub struct State {
+    /// As a release that has `UNDONE_LEFT_ZERO_ACTIVE` on.
+    pub undone_left_zero: bool,
     /// ADR 0045: the live account closes.
     pub period_closes: Vec<FakeClose>,
     /// ADR 0045 R9.3: the live month closes, (company, 1st of the month).
@@ -150,6 +153,8 @@ pub struct State {
     pub company_withdrawals: Vec<CompanyWithdrawal>,
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
+    /// By purchase.
+    pub input_deliveries: std::collections::HashMap<Uuid, Deliveries>,
     pub employee_payments: Vec<EmployeePayment>,
     pub repeating_salary_lines: Vec<RepeatingSalaryLines>,
     pub freights: Vec<Freight>,
@@ -162,6 +167,8 @@ pub struct State {
     pub commission_reversals: Vec<CommissionReversal>,
     pub broker_debit_proposals: Vec<BrokerDebitProposal>,
     pub broker_debit_events: Vec<BrokerDebitEvent>,
+    /// Lets the tests pay a load that comes back with its debit while a release has it off.
+    pub pays_loads_with_debits: bool,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
@@ -212,6 +219,17 @@ pub struct State {
 #[derive(Default)]
 pub struct FakeFinance {
     state: Mutex<State>,
+}
+
+/// Whether the entry gave back what was left of a contract's advance.
+fn gives_an_advance_back(state: &State, transaction_id: Uuid) -> bool {
+    state.contract_advance_moves.iter().any(|entry| {
+        entry.is_live()
+            && entry.target
+                == crate::enterprise::entities::contract_advance::AdvanceMoveTarget::Return {
+                    transaction_id,
+                }
+    })
 }
 
 impl FakeFinance {

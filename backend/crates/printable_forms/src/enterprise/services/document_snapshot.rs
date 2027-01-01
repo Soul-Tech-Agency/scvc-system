@@ -916,10 +916,10 @@ mod tests {
                 joao(),
             )
         };
-        let record = with(Some("Carlos Corretor"), Commission::PerSack { cents: 10 });
+        let record = with(Some("Cassio Corretor"), Commission::PerSack { cents: 10 });
         assert_eq!(
             text_of(ContractBroker, &company(true), &record),
-            some("Carlos Corretor")
+            some("Cassio Corretor")
         );
         assert_eq!(
             text_of(ContractBrokerCommission, &company(true), &record),

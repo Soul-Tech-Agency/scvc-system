@@ -126,6 +126,7 @@ impl CategoryRepository for FakeFinance {
         &self,
         company_id: Uuid,
         kind: Option<CategoryKind>,
+        hide_payroll: bool,
         page: &PageRequest,
     ) -> Result<Page<Category>, RepositoryError> {
         let mut categories: Vec<Category> = self
@@ -134,6 +135,7 @@ impl CategoryRepository for FakeFinance {
             .iter()
             .filter(|category| category.company_id() == company_id && !category.is_removed())
             .filter(|category| kind.is_none_or(|kind| category.kind() == kind))
+            .filter(|category| !hide_payroll || !category.is_payroll())
             .cloned()
             .collect();
         categories.sort_by(|a, b| {
@@ -290,7 +292,12 @@ impl FakeFinance {
                 && within(transaction.occurred_on())
         }) {
             if let TransactionOrigin::Manual(category_id) = transaction.origin() {
-                totals.entry(category_id).or_default().1 += transaction.amount();
+                totals.entry(category_id).or_default().1 +=
+                    if super::gives_an_advance_back(&state, transaction.id()) {
+                        -transaction.amount()
+                    } else {
+                        transaction.amount()
+                    };
             }
         }
         let mut categories: Vec<&Category> = state

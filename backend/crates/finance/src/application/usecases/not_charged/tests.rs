@@ -736,6 +736,7 @@ async fn an_expired_or_forged_token_is_stale() {
         reverse_commission: false,
         commissions: Vec::new(),
         broker_payables: Vec::new(),
+        charged_brokers: Vec::new(),
     };
     let expired = key().sign(&claims, Utc::now() - TimeDelta::minutes(1));
     let forged = PreviewKey::new(&[1u8; 32])
@@ -1759,16 +1760,20 @@ async fn a_fixation_whose_not_charged_was_reversed_goes_and_its_receivable_is_re
     .await
     .unwrap();
 
-    RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &owner,
-            RemoveFixationRequest {
-                id: fixation.id(),
-                reason: None,
-            },
-        )
-        .await
-        .unwrap();
+    RemoveFixationUseCase::new(
+        kit.repositories.clone(),
+        kit.ports.clone(),
+        kit.fiscal_notes.clone(),
+    )
+    .handle(
+        &owner,
+        RemoveFixationRequest {
+            id: fixation.id(),
+            reason: None,
+        },
+    )
+    .await
+    .unwrap();
 
     assert!(kit.store.state().fixations.is_empty());
     let titles = kit.store.live_titles();

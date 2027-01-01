@@ -26,7 +26,9 @@ use crate::application::usecases::shareholder::set_reference_price::{
 use crate::application::usecases::shareholder::unmark_bill_mark::{
     UnmarkShareholderBillMarkRequest, UnmarkShareholderBillMarkUseCase,
 };
-use crate::application::usecases::shareholder::{GrainDebt, PaidBill, PositionTitleLine};
+use crate::application::usecases::shareholder::{
+    GrainDebt, PaidBill, PositionAdvance, PositionReturn, PositionTitleLine, Section,
+};
 
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = ShareholderPositionSummary)]
@@ -36,10 +38,10 @@ pub struct PositionSummaryData {
     partner_name: Option<String>,
     #[schema(example = 15_000_000)]
     company_owes_total: i64,
-    #[schema(example = 21_077_980)]
+    #[schema(example = 23_405_980)]
     shareholder_owes_total: i64,
     /// > 0 a favor do sócio; < 0 a favor da empresa; 0 zerado
-    #[schema(example = -6_077_980)]
+    #[schema(example = -8_405_980)]
     net: i64,
     grain_value_missing: bool,
 }
@@ -66,7 +68,7 @@ pub struct ShareholderPositionListBody {
 #[schema(as = TitleLine)]
 pub struct TitleLineData {
     title_id: Uuid,
-    #[schema(example = "Compra de milho 23/09/2026")]
+    #[schema(example = "Compra de milho 16/09/2026")]
     description: String,
     #[schema(example = "manual")]
     origin: String,
@@ -198,12 +200,12 @@ pub struct GrainDebtLineData {
     #[schema(required = true, example = "Milho safrinha 2026")]
     harvest_name: Option<String>,
     /// The debt, positive
-    #[schema(example = 170_779_800)]
+    #[schema(example = 194_059_800)]
     quantity_grams: i64,
     #[schema(required = true)]
     reference_price: Option<GrainReferencePriceData>,
     /// quantity_grams × price_per_sack / 60000, half up
-    #[schema(required = true, example = 17_077_980)]
+    #[schema(required = true, example = 19_405_980)]
     reference_value: Option<i64>,
 }
 
@@ -251,6 +253,46 @@ pub struct NotChargedLineData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = PositionReturnLine)]
+pub struct ReturnLineData {
+    title_id: Uuid,
+    #[schema(example = "Compra de milho 16/09/2026")]
+    description: String,
+    /// The last payment to be returned
+    last_settled_on: NaiveDate,
+    #[schema(example = 40_000)]
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = PositionReturns)]
+pub struct ReturnsData {
+    total: i64,
+    truncated: bool,
+    #[schema(max_items = 500)]
+    items: Vec<ReturnLineData>,
+}
+
+impl ReturnsData {
+    fn of(returns: Section<PositionReturn>) -> Option<Self> {
+        (!returns.items.is_empty()).then(|| Self {
+            total: returns.total,
+            truncated: returns.truncated,
+            items: returns
+                .items
+                .into_iter()
+                .map(|line| ReturnLineData {
+                    title_id: line.title_id,
+                    description: line.description,
+                    last_settled_on: line.last_settled_on,
+                    amount: line.amount,
+                })
+                .collect(),
+        })
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct CompanyOwesData {
     /// Over every line, not only the returned ones
     total: i64,
@@ -261,6 +303,9 @@ pub struct CompanyOwesData {
     open_payables: Vec<PayableLineData>,
     /// True when the sócio has more than 500 open payables
     open_payables_truncated: bool,
+    /// What he paid of undone operations, still to be returned to him; in `total`. Absent when none
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to_return: Option<ReturnsData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -289,16 +334,57 @@ pub struct GrainDebtsData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ShareholderAdvanceLine)]
+pub struct AdvanceLineData {
+    /// `null` without `contract:read` and `title:read`
+    #[schema(required = true)]
+    contract_id: Option<Uuid>,
+    /// `null` without `contract:read` and `title:read`, or for a contract without a number
+    #[schema(required = true, example = "012/2027")]
+    contract_number: Option<String>,
+    /// The contract's: `open` or `closed`
+    #[schema(example = "open")]
+    status: String,
+    #[schema(example = 2_000_000)]
+    balance: i64,
+}
+
+impl AdvanceLineData {
+    fn new(line: &PositionAdvance) -> Self {
+        Self {
+            contract_id: line.contract_id,
+            contract_number: line.contract_number.clone(),
+            status: if line.closed { "closed" } else { "open" }.to_string(),
+            balance: line.balance,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ShareholderAdvances)]
+pub struct AdvancesOwedData {
+    total: i64,
+    truncated: bool,
+    #[schema(max_items = 500)]
+    items: Vec<AdvanceLineData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct ShareholderOwesData {
     total: i64,
     paid_bills: PaidBillsData,
     open_receivables: OpenReceivablesData,
+    #[schema(required = false)]
+    advances: AdvancesOwedData,
     grain_debts: GrainDebtsData,
+    /// What he was paid of undone operations, still to be returned by him; in `total`. Absent when none
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to_return: Option<ReturnsData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PositionNetData {
-    #[schema(example = -6_077_980)]
+    #[schema(example = -8_405_980)]
     amount: i64,
     grain_value_missing: bool,
 }
@@ -380,6 +466,7 @@ impl From<ShareholderPosition> for PositionData {
                     .map(PayableLineData::new)
                     .collect(),
                 open_payables_truncated: detail.open_payables.truncated,
+                to_return: ReturnsData::of(detail.returns_to_him),
             },
             shareholder_owes: ShareholderOwesData {
                 total: detail.totals.shareholder_owes,
@@ -403,6 +490,16 @@ impl From<ShareholderPosition> for PositionData {
                         .map(TitleLineData::new)
                         .collect(),
                 },
+                advances: AdvancesOwedData {
+                    total: detail.advances.total,
+                    truncated: detail.advances.truncated,
+                    items: detail
+                        .advances
+                        .items
+                        .iter()
+                        .map(AdvanceLineData::new)
+                        .collect(),
+                },
                 grain_debts: GrainDebtsData {
                     total_value: detail.grain_debts.total,
                     truncated: detail.grain_debts.truncated,
@@ -413,6 +510,7 @@ impl From<ShareholderPosition> for PositionData {
                         .map(GrainDebtLineData::new)
                         .collect(),
                 },
+                to_return: ReturnsData::of(detail.returns_from_him),
             },
             net: PositionNetData {
                 amount: detail.totals.net,

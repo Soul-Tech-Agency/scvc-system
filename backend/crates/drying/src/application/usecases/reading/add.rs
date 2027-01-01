@@ -84,17 +84,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn carlos_records_the_seven_thirty_reading_on_its_slot_with_the_silo() {
+    async fn cassio_records_the_seven_thirty_reading_on_its_slot_with_the_silo() {
         let world = World::new();
         world.now("2026-03-15T07:31:00-03:00");
         let dryer = world.dryer("Secador 1");
         let silo = world.silo("Silo 3");
-        let carlos = world.operator("Carlos", &["drying_shift:create"]);
-        let shift = world.open_shift(&carlos, dryer, "day").await;
+        let cassio = world.operator("Cassio", &["drying_shift:create"]);
+        let shift = world.open_shift(&cassio, dryer, "day").await;
 
         let response = AddReadingUseCase::new(world.sources())
             .handle(
-                &carlos,
+                &cassio,
                 request(shift.id(), "2026-03-15T07:30:00-03:00", Some(silo)),
             )
             .await

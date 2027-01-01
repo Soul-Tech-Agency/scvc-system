@@ -8,7 +8,14 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { INPUT_PURCHASE_ID, TITLE_ID, anInputPurchase, anInputPurchaseItem } from "../test/factories";
+import type { InputPurchase } from "../api/input-purchases";
+import {
+  INPUT_PURCHASE_ID,
+  REQUEST_EXPENSE,
+  TITLE_ID,
+  anInputPurchase,
+  anInputPurchaseItem,
+} from "../test/factories";
 import { renderPage, serveInputPurchase, serveMovements } from "../test/helpers";
 import { InputPurchasePage } from "./input-purchase-page";
 
@@ -135,9 +142,85 @@ describe("InputPurchasePage", () => {
     expect(movements.queries[0]?.get("origin_id")).toBe(INPUT_PURCHASE_ID);
   });
 
+  it("leads to its purchase request, and says in the estorno that it waits for an expense again", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase(REQUEST_EXPENSE));
+    serveMovements(() => [entry]);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await screen.findByRole("link", { name: "Pedido 012/2026" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/pedidos/${REQUEST_EXPENSE.purchase_request_id}`,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar compra" }));
+    expect(await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" })).toHaveTextContent(
+      "O pedido 012/2026 volta para “Falta lançar”.",
+    );
+  });
+
+  it("says what is still to come, and doesn't wait for the stock, while nothing came", async () => {
+    serveNoInvoices();
+    serveMovements(() => []);
+    const missing = anInputPurchaseItem({ line: 1, missing_quantity: 2_000_000 });
+    serveInputPurchase(() => anInputPurchase({ awaits_delivery: true, delivery: "awaiting", items: [missing] }));
+    const { unmount } = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    const sentence = await screen.findByText(/^A compra está registrada/);
+    expect(plain(sentence)).toBe("A compra está registrada: R$ 12.000,00 a pagar a Posto Boa Estrada.");
+    expect(plain(screen.getAllByText(/^Falta receber:/)[0])).toBe("Falta receber: 2.000 L");
+    expect(screen.getAllByRole("link", { name: "Ver a conta a pagar" })[0]).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver os movimentos" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aguardando o estoque/)).not.toBeInTheDocument();
+    unmount();
+
+    const others = [
+      anInputPurchaseItem({ line: 2, missing_quantity: 5_000, product_name: "Óleo Exemplo" }),
+      anInputPurchaseItem({ line: 3, missing_quantity: 0, product_name: "Filtro Exemplo", product_unit: "unit" }),
+    ];
+    serveInputPurchase(() =>
+      anInputPurchase({ awaits_delivery: true, delivery: "awaiting", items: [missing, ...others] }),
+    );
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    await screen.findByText(/^A compra está registrada/);
+    expect(screen.getAllByText(/^Falta receber:/).slice(0, 2).map(plain)).toEqual([
+      "Falta receber: 2.000 L de Diesel S10",
+      "Falta receber: 5 L de Óleo Exemplo",
+    ]);
+  });
+
+  it("doesn't say that the stock has the entries when every one of them was undone", async () => {
+    serveNoInvoices();
+    serveMovements(() => [{ ...entry, reversed_by_id: "r1" }]);
+    serveInputPurchase(() =>
+      anInputPurchase({
+        awaits_delivery: true,
+        delivery: "awaiting",
+        items: [anInputPurchaseItem({ line: 1, missing_quantity: 2_000_000 })],
+      }),
+    );
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    expect(plain((await screen.findAllByText(/^Falta receber:/))[0])).toBe("Falta receber: 2.000 L");
+    expect(screen.queryByText(/O estoque registrou as entradas/)).not.toBeInTheDocument();
+  });
+
+  it("waits for the stock as before when an older server doesn't say whether the goods came", async () => {
+    serveNoInvoices();
+    serveMovements(() => []);
+    const older: Partial<InputPurchase> = anInputPurchase();
+    delete older.awaits_delivery;
+    delete older.delivery;
+    serveInputPurchase(() => older as InputPurchase);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    expect(await screen.findByText(/^Aguardando o estoque/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Falta receber/)).not.toBeInTheDocument();
+  });
+
   it("warns that a baixa keeps the conta when the purchase is reversed", async () => {
     serveNoInvoices();
-    serveInputPurchase(() => anInputPurchase({ title_has_settlements: true, title_status: "partial" }));
+    serveInputPurchase(() =>
+      anInputPurchase({ ...REQUEST_EXPENSE, title_has_settlements: true, title_status: "partial" }),
+    );
     serveMovements(() => [entry]);
     server.use(
       http.get("/titles/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
@@ -151,6 +234,7 @@ describe("InputPurchasePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" });
     expect(await within(dialog).findByText(/A conta a pagar desta compra tem baixa\./)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("Falta lançar");
   });
 
   it("sends who can't reverse a baixa to who can", async () => {

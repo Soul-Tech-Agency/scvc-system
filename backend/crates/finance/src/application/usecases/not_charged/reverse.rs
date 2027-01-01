@@ -4,8 +4,12 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{READ_PERMISSION, offset_summary, require_owner_on_screen, title_summary};
+use super::{
+    READ_PERMISSION, offset_summary, require_owner, require_owner_on_screen, title_summary,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::contract_advance::require_person;
+use crate::application::usecases::contract_advance::undo_deduction::undo_deduction;
 use crate::application::usecases::paid_by_other::check_reversal;
 use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::period_lock;
@@ -24,6 +28,15 @@ pub const OFFSET_IS_INTERCOMPANY: &str =
 
 pub fn offset_is_intercompany() -> UseCaseError {
     rule("offset_is_intercompany", OFFSET_IS_INTERCOMPANY)
+}
+
+/// The owner reverses any offset; who reverses payments, only the deduction of an advance. Which one
+/// it is, `ReverseOffsetUseCase` checks.
+pub fn may_reverse(actor: &Actor) -> Result<(), UseCaseError> {
+    match require_owner(actor) {
+        Err(refused) if require_person(actor, "settlement:delete").is_err() => Err(refused),
+        _ => Ok(()),
+    }
 }
 
 pub struct ReverseOffsetRequest {
@@ -73,16 +86,31 @@ impl ReverseOffsetUseCase {
         actor: &Actor,
         request: ReverseOffsetRequest,
     ) -> Result<ReverseOffsetResponse, UseCaseError> {
-        let user_id = require_owner_on_screen(actor)?;
-        let reason = NotChargedReason::parse_reversal(&request.reason)?;
+        may_reverse(actor)?;
         let company_id = actor.company_id();
-
-        let mut offset = self
+        let found = self
             .repositories
             .settlements
             .offset(company_id, request.id)
-            .await?
-            .ok_or(UseCaseError::NotFound("offset"))?;
+            .await?;
+        if let Some(offset) = &found
+            && offset.purpose() == OffsetPurpose::ContractAdvance
+        {
+            let title_id = undo_deduction(
+                &self.repositories,
+                &self.ports,
+                actor,
+                offset.clone(),
+                &request.reason,
+                request.version,
+                self.load,
+            )
+            .await?;
+            return self.respond(company_id, title_id).await;
+        }
+        let user_id = require_owner_on_screen(actor)?;
+        let reason = NotChargedReason::parse_reversal(&request.reason)?;
+        let mut offset = found.ok_or(UseCaseError::NotFound("offset"))?;
         if offset.is_reversal() {
             return Err(reversal_is_final().into());
         }
@@ -213,7 +241,14 @@ impl ReverseOffsetUseCase {
         )
         .await?;
         period_lock::commit(&self.repositories, changes).await?;
+        self.respond(company_id, title_id).await
+    }
 
+    async fn respond(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<ReverseOffsetResponse, UseCaseError> {
         let title = self
             .repositories
             .titles

@@ -164,7 +164,7 @@ pub struct ShiftSummaryData {
     starts_at: DateTime<Utc>,
     ends_at: DateTime<Utc>,
     operator_user_id: Uuid,
-    #[schema(required = true, example = "Carlos")]
+    #[schema(required = true, example = "Cassio")]
     operator_name: Option<String>,
     #[schema(required = true, example = "João")]
     helper_name: Option<String>,

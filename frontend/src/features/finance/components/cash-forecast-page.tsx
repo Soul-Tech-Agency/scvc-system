@@ -30,6 +30,7 @@ import {
   FORECAST_DAY_OPTIONS,
   FORECAST_GROUPS,
   FORECAST_GROUP_OPTIONS,
+  advancesText,
   lineLabel,
   notCounted,
   overdueInBalance,
@@ -146,6 +147,7 @@ function ForecastFigures({
   const lowestDay =
     forecast.lowest_on === forecast.today ? "Hoje" : `Em ${formatCalendarDate(forecast.lowest_on)}`;
   const missing = notCounted(forecast, counted);
+  const advances = advancesText(forecast.advances);
   return (
     <section aria-label={TEXTS.figures} className="flex flex-col gap-3">
       <dl className="grid gap-3 sm:grid-cols-3">
@@ -154,6 +156,7 @@ function ForecastFigures({
         <Figure label={TEXTS.end} value={end} note={`Em ${formatCalendarDate(to)}`} />
       </dl>
       <div className="flex max-w-prose flex-col gap-2 text-sm">
+        {advances ? <p>{advances}</p> : null}
         {lowest < 0 ? <p className="font-medium">{TEXTS.short}</p> : null}
         <p>{TEXTS.lowestMeaning}</p>
         {counted.receivable && forecast.overdue.receivable > 0 ? <p>{TEXTS.countingReceivable}</p> : null}

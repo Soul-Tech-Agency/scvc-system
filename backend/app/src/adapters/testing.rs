@@ -18,6 +18,7 @@ async fn call(pool: &PgPool, request: Request<Body>) -> Value {
             pool.clone(),
         )),
         std::sync::Arc::new(crate::adapters::PartyEmployeeHistory::new(pool.clone())),
+        std::sync::Arc::new(crate::adapters::FiscalNoteDirectory::new(pool.clone())),
     )
     .oneshot(request)
     .await

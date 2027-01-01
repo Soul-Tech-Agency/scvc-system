@@ -1,4 +1,4 @@
-# Perguntas para o Luan — 2026-12-10
+# Perguntas para o Lauro — 2026-12-10
 
 Responda "ok para todas" e liste só as que mudar (ex.: "inventário Q-6: b"). As recomendações vêm dos POs e do Arquiteto; nada disso é implementado antes da resposta.
 
@@ -31,7 +31,7 @@ Responda "ok para todas" e liste só as que mudar (ex.: "inventário Q-6: b"). A
 | Q-15 | Aporte separado de acerto em dinheiro? | sim: tipos "Aporte" e "Acerto em dinheiro", ambos por conta | dois tipos / um tipo "Entrada do sócio" |
 | #108 | O item #108 "Retirada de sócio" (26/11) abatia primeiro as compras de grão em aberto do sócio; conflita com a conta corrente | substituir o #108 pela conta corrente de sócio | substituir / manter os dois |
 
-Pendentes com você e o contador (já anotados, não decididos): P-1 nota fiscal e tributação do milho da empresa entregue ao sócio; P-2 mover as contas antigas do Dr. Magno de despesa para a conta dele; aporte do Clovis (R$ 40.000,00) já está lançado em produção? como?
+Pendentes com você e o contador (já anotados, não decididos): P-1 nota fiscal e tributação do milho da empresa entregue ao sócio; P-2 mover as contas antigas de um sócio de despesa para a conta dele; o aporte de um sócio já está lançado em produção? como?
 Para o contador: A-1 aporte é aumento de capital ou empréstimo (mútuo/AFAC)? retirada é lucro, pró-labore ou empréstimo? A-2 Funrural e NF no grão do sócio; A-3 IOF/juros em saldo devedor do sócio (Lucro Real).
 
 ## C. Conciliação bancária e fechamento de mês (22)
@@ -41,12 +41,12 @@ Para o contador: A-1 aporte é aumento de capital ou empréstimo (mútuo/AFAC)? 
 | Q-1 | Janela de conciliação automática | mesmo valor e sentido, data ±3 dias, um único candidato | mesmo dia / ±3 dias / configurável |
 | Q-2 | Uma linha do extrato com vários lançamentos (e vice-versa) | sim, só à mão, com totais iguais | 1 para 1 / à mão / automático também |
 | Q-2b | Botão "Lançar" para linha que falta no sistema (tarifa, rendimento) | sim, numa fatia 4 | fatia 4 / não |
-| Q-3 | Contas sem extrato (caixa, cartão, "Sicredi - Magno Filho") | marcação por conta feita pelo dono; caixa e cartão "sem extrato" por padrão | pelo tipo da conta / marcação do dono |
+| Q-3 | Contas sem extrato (caixa, cartão, conta no nome de outra pessoa) | marcação por conta feita pelo dono; caixa e cartão "sem extrato" por padrão | pelo tipo da conta / marcação do dono |
 | Q-4 | Saldo comparado (OFX costuma vir com saldo do dia do download) | o do OFX se for do último dia do mês, senão o funcionário digita o saldo do extrato | sempre digitado / só OFX / digitado como reserva |
 | Q-5 | Limites do arquivo | 2 MB, 5.000 linhas, uma conta por arquivo, confere banco/agência/conta; você manda um OFX e um CSV de exemplo (sem dados sensíveis) | esses / outros |
 | Q-6 | Para fechar | nenhuma diferença nas listas E saldo igual | só saldo / os dois |
 | Q-7 | Fechar em ordem | sim: fechar M exige M−1 fechado; reabrir M reabre os seguintes | em ordem / qualquer mês |
-| Q-8 | Primeiro mês a fechar | por conta, o mês que o dono escolher, depois das correções (ADR 0038, Dr. Magno, estoque) | desde a abertura / mês escolhido / só a partir de 12/2026 |
+| Q-8 | Primeiro mês a fechar | por conta, o mês que o dono escolher, depois das correções (ADR 0038, conta de sócio, estoque) | desde a abertura / mês escolhido / só a partir de 12/2026 |
 | Q-9 | Quais contas precisam fechar para o mês fechar | contas ativas no fim do mês + removidas com movimento no mês; conta nova com abertura num mês fechado é recusada | só ativas / a recomendação |
 | Q-9b | NF atrasada: reabrir só o mês (fiscal, Funrural, estoque, folha) sem reabrir as contas? | sim, "Reabrir mês" com motivo e "Fechar mês" de novo pelo dono | só reabrindo uma conta / reabrir só o mês |
 | Q-10 | Cancelamento na SEFAZ de nota de mês fechado | sempre registrar, avisar o dono e marcar o mês "alterado após fechamento" | registrar e avisar / recusar até reabrir |
@@ -65,8 +65,6 @@ Para o contador: A-1 aporte é aumento de capital ou empréstimo (mútuo/AFAC)? 
 
 ## D. #127 Estoque igual à realidade (27)
 
-Nomes de pessoas físicas no documento aparecem como códigos (LGPD): P1 = Magno Filho, P2 = Anselmo, P3 = Palhares, S1 = Dr. Magno.
-
 | # | Pergunta | Recomendado | Opções |
 |---|---|---|---|
 | Q-1 | Saída de grão de terceiro baixa do depositante; comprador e transportadora só como destino/transportadora | sim | sim / não |
@@ -74,15 +72,15 @@ Nomes de pessoas físicas no documento aparecem como códigos (LGPD): P1 = Magno
 | Q-3 | Abater dívida de grão na próxima entrega | (a) ação que o funcionário confirma (transferência entre safras) | (a) / (b) automático / (c) não |
 | Q-4 | Quem perdoa ("deixar de cobrar") | só o dono, com motivo | dono / permissão nova |
 | Q-5 | Valor da perda perdoada | quantidade, com a lousa do dia registrada como referência | (a) / (b) despesa no financeiro pela lousa |
-| Q-6 | Cobrar/perdoar quando o estoque próprio não tem o grão (S1 deve 2.846 sc; estoque próprio de milho ~1.214 sc) | recusar; corrigir antes o histórico que falta | recusar / deixar o estoque próprio ficar negativo nessa ação |
-| Q-7 | Dr. Magno | segue a mesma regra, acertado pela conta corrente de sócio (seção B) | conta corrente de sócio / conta a receber comum |
+| Q-6 | Cobrar/perdoar quando o estoque próprio não tem o grão | recusar; corrigir antes o histórico que falta | recusar / deixar o estoque próprio ficar negativo nessa ação |
+| Q-7 | Dívida de um sócio | segue a mesma regra, acertado pela conta corrente de sócio (seção B) | conta corrente de sócio / conta a receber comum |
 | Q-8 | Permissão para cobrar dívida de grão | a de movimentação de estoque | movimentação / permissão nova / só dono |
 | Q-9 | Desconto de impureza vira resíduo no estoque da empresa? (a taxa de retirada e a de limpeza já pagam a limpeza) | sim | sim / não |
 | Q-10 | Quanto resíduo | 100% do peso da impureza, corrigido por perda em cada contagem física | 100% / rendimento % por produto |
 | Q-11 | Em qual produto entra | um produto existente por grão, escolhido nas configurações | escolher / o sistema cria "Resíduo de {cultura}" |
 | Q-12 | Impureza de cliente de serviço (Prado) | é da empresa | da empresa / do cliente |
 | Q-13 | Estornar ticket cujo resíduo já foi vendido | deixar o resíduo ficar negativo só nesse estorno | permitir / recusar o estorno |
-| Q-14 | Entrega acima do contrato (CTR9006 122%, CTR9012 117%) | recusar; o excesso vai para outro contrato ou venda avulsa (o que já passou fica como está) | recusar / manter "Acima do contrato" com confirmação (#121) |
+| Q-14 | Entrega acima do contrato | recusar; o excesso vai para outro contrato ou venda avulsa (o que já passou fica como está) | recusar / manter "Acima do contrato" com confirmação (#121) |
 | Q-15 | Um ticket com grão de vários donos | no #121 parte 2, quando houver um caso real | #121 / item separado / não precisa |
 | Q-16 | "Pagamento por filial" | o devedor continua o parceiro; contas a receber mostram e filtram por filial (#124) | (a) / (b) cada filial é devedora |
 | Q-17 | Serviço sem contrato | usar o contrato de serviço do #84 como tabela de preço, sem prazo, cobrança automática por ticket | (a) / (b) tabela nova por parceiro |
@@ -90,8 +88,8 @@ Nomes de pessoas físicas no documento aparecem como códigos (LGPD): P1 = Magno
 | Q-19 | Peso cobrado por ticket | líquido antes dos descontos | líquido / peso final |
 | Q-20 | O que um pagamento parcial quita | as cobranças de serviço em aberto, mais antigas primeiro | (a) / (b) qualquer conta a receber do parceiro |
 | Q-21 | Taxa de retirada do Prado | manter W1 (isenta até a quantidade medida) | manter / sempre cobrada |
-| Q-22 | De quem são os ~512 sc (P1 ou empresa) e os 2,35 sc do P2 | — (você informa) | sua resposta |
-| Q-23 | Os −2.846 sc de S1: quanto é histórico faltando e quanto é dívida | você informa a quantidade inicial; o resto é dívida | (a) / (b) tudo é dívida |
+| Q-22 | De quem é o grão das diferenças de P1 e de P2 | — (você informa) | sua resposta |
+| Q-23 | O saldo negativo de S1: quanto é histórico faltando e quanto é dívida | você informa a quantidade inicial; o resto é dívida | (a) / (b) tudo é dívida |
 | Q-24 | Safra da soja do Prado | tudo em Soja verão 2026/27 | juntar / deixar dividido |
 | Q-25 | Venda de semente ao P3 | venda do produto semente, com produto e preço que você informar | semente / soja pela lousa |
 | Q-26 | Sobras de arredondamento | até 10 kg vão para o estoque próprio, sem dinheiro | mover / deixar |

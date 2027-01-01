@@ -52,7 +52,7 @@ Desktop, a purchase priced by a contract a fixar (the example of AC-4):
 | nova for lançada depois, o preço dela não muda.                              |
 |                                                                              |
 | No financeiro e no estoque                                                   |
-|   Conta a pagar   Compra de Soja em 10/03/2026 · vence em 10/03/2026 [Em aberto] |
+|   Conta a pagar   Compra de Soja em 10/03/2026  vence em 10/03/2026 [Em aberto] |
 |   Movimento       Aguardando o estoque                                       |
 |                                                                              |
 | Como corrigir                                                                |
@@ -215,6 +215,8 @@ When `competence_pending` equals `competence` the purchase was undone, checked b
 
 The server keeps the reason until the owner applies the change: reopening a month or undoing a payment does not erase it. So whether a month is closed is read now, from `GET /period-closes/months?year={aaaa}` (one read per year, only when a purchase on the screen has `held_period_closed`), and the payment is told in the past ("já tinha pagamento"): the simulation says what holds today.
 
+**A tax on more than one guide of the month** (#155) has its own notice under this one: `guides-history.md`, section 3.
+
 **Correcting the month** (#172, slice 2). While the mark shows, the owner has "Simular a mudança" (`outline`) under the sentence; anyone else reads "Só o dono pode corrigir o mês do imposto.", with no button. It is the simulation of "Funrural deste mês" (`period-close-month.md`) for this purchase alone: one call, nothing saved. Under the alert, `role="status"`:
 
 - "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), with the texts of that page; a closed month says "Há um mês fechado nesta mudança. Reabra-o e simule de novo." (*proposed*). Below 768 px each guide is a list item with its values as pairs.
@@ -230,6 +232,8 @@ The button "Mudar os impostos retidos" (`outline` `sm`, owner or `purchase:updat
 |---|---|---|
 | Conta a pagar | the description as a link to `/financeiro/contas-a-pagar/{title_id}`, "vence em {title_next_due_on}" (or "{title_installments_count} parcelas") and the situation badge (`title_status`, with the mark Vencida when `title_overdue`); "Ainda não há: ela nasce quando o preço for definido." while Sem preço; when Cancelada, the reversed conta with the badge "Estornada", or "Nada a pagar: a compra foi cancelada." when the API sends no `title_id` | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without a conta) |
 | Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{stock_movement_id}`, with `movement:read`); "Aguardando o estoque" while it does not exist | `stock_movement_id` |
+
+With an advance to deduct from the conta (`title_advance_available`), "Abater adiantamento" (`outline`, `sm`) under it: `contract-advances.md`, section 5. The dialog opens by itself once after "Registrar compra", when the conta appears.
 
 ### Notas fiscais
 
@@ -274,14 +278,14 @@ The fields are the price block of `purchase-form.md` ("Pela lousa do dia" or "Po
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir preço (submit; pending "Salvando…") | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) with `due_on` (the date shown), or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; never `purchased_at`: any other field is a 400 (`finance_purchase_update`). Above a fixed-price contract, also `price_per_sack`, `over_contract_quantity` and `confirm_over_contract` (`purchase-form.md`) |
+| Definir preço (submit; pending "Salvando…") | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta); with an advance to deduct from the new conta, "Abater adiantamento" opens (`contract-advances.md`, section 5) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) with `due_on` (the date shown), or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; never `purchased_at`: any other field is a 400 (`finance_purchase_update`). Above a fixed-price contract, also `price_per_sack`, `over_contract_quantity` and `confirm_over_contract` (`purchase-form.md`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
 Errors: `purchase_not_pending` ("Esta compra já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with the button "Atualizar"; `board_price_missing`, `board_price_not_in_effect`, `contract_mismatch`, `contract_harvest_mismatch`, and `contract_closed` under their fields, as in the form; 409 `conflict` (the purchase or the contract changed at the same time) as an `Alert` with "Atualizar"; the rest as in section 9.
 
 ## Estornar compra
 
-Opens the `ReverseMovementDialog` (kind "purchase") of `screens/inventory/movement.md`, on the purchase's movement, with its sentences about what the financeiro does. The dialog is the same one the movement's page uses. When the conta has a baixa the dialog adds the warning of "Como corrigir". On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
+Opens the `ReverseMovementDialog` (kind "purchase") of `screens/inventory/movement.md`, on the purchase's movement, with its sentences about what the financeiro does. The dialog is the same one the movement's page uses, and asks the required "Motivo do estorno". When the conta has a baixa the dialog adds the warning of "Como corrigir". On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
 
 ## Actions
 

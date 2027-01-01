@@ -1,6 +1,6 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
@@ -8,7 +8,8 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, fixation_offset_only, fixation_title_status};
+use super::common::{FinanceState, TitleSummaryData, fixation_offset_only, fixation_title_status};
+use super::sale::SaleNotes;
 use crate::application::usecases::Labels;
 use crate::application::usecases::fixation::FixationView;
 use crate::application::usecases::fixation::get::{GetFixationRequest, GetFixationUseCase};
@@ -53,6 +54,20 @@ pub struct FixationData {
     /// What an encontro de contas settled of the receivable
     #[schema(required = false)]
     receivable_encontro_amount: i64,
+    /// Only for who has `title:read`, as the next two: what was received or deducted from the
+    /// receivable, in cents
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receivable_settled_amount: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receivable_open_amount: Option<i64>,
+    /// The part of `receivable_settled_amount` deducted from the contract's advance; absent at zero,
+    /// or without `contract:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receivable_advance_amount: Option<i64>,
+    /// What can be deducted now from the contract's advance; absent when nothing can, or without
+    /// `contract:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receivable_advance_available: Option<i64>,
     created_at: DateTime<Utc>,
 }
 
@@ -60,6 +75,7 @@ impl FixationData {
     fn new(view: &FixationView, labels: &Labels) -> Self {
         let fixation = &view.fixation;
         let receivable = labels.title_of(fixation.id());
+        let money = TitleSummaryData::of_load(labels, fixation.id(), Some(fixation.contract_id()));
         Self {
             id: fixation.id(),
             contract_id: fixation.contract_id(),
@@ -77,6 +93,10 @@ impl FixationData {
                 .map_or(0, |title| labels.encontro_share(title.id(), None)),
             receivable_offset_only: receivable
                 .is_some_and(|title| fixation_offset_only(title, labels)),
+            receivable_settled_amount: money.title_settled_amount,
+            receivable_open_amount: money.title_open_amount,
+            receivable_advance_amount: money.title_advance_amount,
+            receivable_advance_available: money.title_advance_available,
             created_at: fixation.created_at(),
         }
     }
@@ -255,20 +275,22 @@ pub async fn get(
         (status = 403, description = "Missing `fixation:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such fixation in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A sale took it at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again)", body = ErrorBody),
+        (status = 422, description = "A sale it gave the price to has an NF-e authorized or in processing (`sale_invoiced`, with `invoice_id` and `invoice_number` of each note in `error.details` for who has `invoice:read`; cancel it first); its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn remove(
     State(finance): FinanceState,
+    Extension(SaleNotes(notes)): Extension<SaleNotes>,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     body: Option<ApiJson<RemoveFixationBody>>,
 ) -> Result<Json<FixationBody>, UseCaseError> {
     let reason = body.map(|ApiJson(body)| body.reason);
-    let response = RemoveFixationUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .handle(&actor, RemoveFixationRequest { id, reason })
-        .await?;
+    let response =
+        RemoveFixationUseCase::new(finance.repositories.clone(), finance.ports.clone(), notes)
+            .handle(&actor, RemoveFixationRequest { id, reason })
+            .await?;
     Ok(Json(FixationBody {
         data: FixationData::removed(&response.data),
     }))

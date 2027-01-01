@@ -12,7 +12,12 @@ import { FormField } from "@/components/shared/form-field";
 import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { PendingButton } from "@/components/shared/pending-button";
-import { RefusedTitleLink, TITLE_HAS_SETTLEMENTS } from "@/components/shared/settled-title-notice";
+import {
+  RefusedNoteLinks,
+  RefusedTitleLink,
+  SALE_INVOICED,
+  TITLE_HAS_SETTLEMENTS,
+} from "@/components/shared/settled-title-notice";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -77,14 +82,21 @@ const FIELDSET_OUT_OF_LAYOUT_SO_THE_SCROLL_AREA_SHRINKS = "contents";
 
 const API_ERRORS: ApiErrorOptions<ReverseReasonInput> = {
   codes: Object.fromEntries(
-    [NOT_REVERSIBLE, EXIT_COVERS_TICKET, TITLE_HAS_SETTLEMENTS, CLOSING_IN_FORCE, INSUFFICIENT_STOCK, NEGATIVE_UNCONFIRMED, NETWORK_ERROR_CODE].map(
-      (code) => [code, "none" as const],
-    ),
+    [
+      NOT_REVERSIBLE,
+      EXIT_COVERS_TICKET,
+      TITLE_HAS_SETTLEMENTS,
+      SALE_INVOICED,
+      CLOSING_IN_FORCE,
+      INSUFFICIENT_STOCK,
+      NEGATIVE_UNCONFIRMED,
+      NETWORK_ERROR_CODE,
+    ].map((code) => [code, "none" as const]),
   ),
 };
 
 type Refusal =
-  | { kind: "blocked"; message: string; ticket?: CoveredTicket | null; settled?: unknown }
+  | { kind: "blocked"; message: string; ticket?: CoveredTicket | null; settled?: unknown; invoiced?: unknown }
   | { kind: "closing"; message: string; harvestId: string | null }
   | { kind: "stock"; message: string; numbers: string | null }
   | { kind: "network" };
@@ -203,6 +215,7 @@ function RefusalAlert({
           </TextLink>
         ) : null}
         {refusal.kind === "blocked" && refusal.settled ? <RefusedTitleLink error={refusal.settled} /> : null}
+        {refusal.kind === "blocked" && refusal.invoiced ? <RefusedNoteLinks error={refusal.invoiced} /> : null}
         {refusal.kind === "stock" ? (
           <>
             {isIncreaseAdjustment(kind, line) ? <p>{TEXTS.companyStockLacks}</p> : null}
@@ -295,6 +308,9 @@ export function ManualReverseDialog({
     }
     if (error.code === TITLE_HAS_SETTLEMENTS) {
       return { kind: "blocked", message: error.message, settled: error };
+    }
+    if (error.code === SALE_INVOICED) {
+      return { kind: "blocked", message: error.message, invoiced: error };
     }
     if (error.code === CLOSING_IN_FORCE) {
       return { kind: "closing", message: error.message, harvestId: closingHarvestId(error, movement, line) };

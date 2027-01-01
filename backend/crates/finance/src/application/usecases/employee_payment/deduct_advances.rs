@@ -2,6 +2,8 @@ use serde_json::json;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carries::AdvanceCarries;
+use super::advance_carry::{carried_into, count_again};
 use super::label_ids;
 use super::salary_advances::{Recompute, amount_due, deducted_from, recompute, undeducted};
 use super::salary_month::{ROUNDS, contention, month_changed};
@@ -19,6 +21,7 @@ pub struct DeductAdvancesRequest {
 pub struct DeductAdvancesResponse {
     pub data: EmployeePayment,
     pub labels: Labels,
+    pub carries: AdvanceCarries,
 }
 
 /// "Descontar" (FOL F1): takes the month's advances still not deducted off a scheduled salary
@@ -79,12 +82,9 @@ impl DeductAdvancesUseCase {
             .await?;
         let missing = undeducted(&month);
         let mut advances = deducted_from(&month, salary.id());
-        if missing.is_empty() && amount_due(&salary, &advances)? == salary.amount() {
-            return Err(rule(
-                "no_advance_to_deduct",
-                "Não há vale deste mês para descontar.",
-            ));
-        }
+        let carried = carried_into(&self.repositories, &salary).await?;
+        let right =
+            missing.is_empty() && amount_due(&salary, &advances)? == salary.amount() + carried;
         let cause = json!({
             "advance_ids": missing.iter().map(EmployeePayment::id).collect::<Vec<_>>(),
         });
@@ -100,19 +100,34 @@ impl DeductAdvancesUseCase {
             ..Changes::default()
         };
         changes.periods.extend(period_lock::due_months(&title));
-        recompute(
+        if !right {
+            recompute(
+                actor,
+                Recompute {
+                    gross: salary.gross(),
+                    salary: &salary,
+                    title,
+                    advances,
+                    added: None,
+                    lines: None,
+                    cause,
+                },
+                &mut changes,
+            )?;
+        }
+        count_again(
+            &self.repositories,
             actor,
-            Recompute {
-                gross: salary.gross(),
-                salary: &salary,
-                title,
-                advances,
-                added: None,
-                lines: None,
-                cause,
-            },
+            salary.employee_id(),
             &mut changes,
-        )?;
+        )
+        .await?;
+        if changes.employee_payments.is_empty() {
+            return Err(rule(
+                "no_advance_to_deduct",
+                "Não há vale deste mês para descontar.",
+            ));
+        }
         self.repositories.unit_of_work.commit(changes).await?;
         Ok(())
     }
@@ -131,6 +146,12 @@ impl DeductAdvancesUseCase {
         id: Uuid,
     ) -> Result<DeductAdvancesResponse, UseCaseError> {
         let data = self.find(actor, id).await?;
+        let carries = AdvanceCarries::load(
+            &self.repositories,
+            actor.company_id(),
+            &[data.employee_id()],
+        )
+        .await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -138,6 +159,10 @@ impl DeductAdvancesUseCase {
             label_ids(std::iter::once(&data)),
         )
         .await?;
-        Ok(DeductAdvancesResponse { data, labels })
+        Ok(DeductAdvancesResponse {
+            data,
+            labels,
+            carries,
+        })
     }
 }

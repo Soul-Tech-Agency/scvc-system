@@ -1,8 +1,9 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::label_ids;
+use super::{INPUT_RECEIPT_ACTIVE, with_deliveries};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 
 pub struct GetInputPurchaseRequest {
@@ -13,11 +14,13 @@ pub struct GetInputPurchaseResponse {
     pub data: InputPurchase,
     pub labels: Labels,
     pub barter_contract_id: Option<Uuid>,
+    pub deliveries: Deliveries,
 }
 
 pub struct GetInputPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
+    receipts: bool,
 }
 
 impl GetInputPurchaseUseCase {
@@ -25,7 +28,13 @@ impl GetInputPurchaseUseCase {
         Self {
             repositories,
             ports,
+            receipts: INPUT_RECEIPT_ACTIVE,
         }
+    }
+
+    /// Whether who only receives the goods reads the purchases too.
+    pub fn with_receipts(self, receipts: bool) -> Self {
+        Self { receipts, ..self }
     }
 
     pub async fn handle(
@@ -33,21 +42,31 @@ impl GetInputPurchaseUseCase {
         actor: &Actor,
         request: GetInputPurchaseRequest,
     ) -> Result<GetInputPurchaseResponse, UseCaseError> {
-        actor.require("input_purchase:read")?;
+        if !(self.receipts && actor.has("input_receipt:create")) {
+            actor.require("input_purchase:read")?;
+        }
+        self.read(actor, request.id).await
+    }
 
-        let purchase = self
+    /// The purchase as `actor`, already allowed to change it, sees it after the change.
+    pub(super) async fn read(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+    ) -> Result<GetInputPurchaseResponse, UseCaseError> {
+        let mut purchase = self
             .repositories
             .input_purchases
-            .find(actor.company_id(), request.id)
+            .find(actor.company_id(), id)
             .await?
             .ok_or(UseCaseError::NotFound("input_purchase"))?;
-        let labels = load_labels(
+        let (mut deliveries, ids) = with_deliveries(
             &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&purchase)),
+            actor,
+            std::slice::from_mut(&mut purchase),
         )
         .await?;
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
 
         let barter_contract_id = self
             .repositories
@@ -57,6 +76,7 @@ impl GetInputPurchaseUseCase {
             .remove(&purchase.id());
         Ok(GetInputPurchaseResponse {
             barter_contract_id,
+            deliveries: deliveries.remove(&purchase.id()).unwrap_or_default(),
             data: purchase,
             labels,
         })
@@ -102,23 +122,30 @@ mod tests {
         );
 
         let other = Kit::new();
-        assert!(matches!(
-            GetInputPurchaseUseCase::new(other.repositories.clone(), other.ports.clone())
-                .handle(
-                    &other.owner(),
-                    GetInputPurchaseRequest { id: purchase.id() }
-                )
-                .await,
-            Err(UseCaseError::NotFound("input_purchase"))
-        ));
-        assert!(matches!(
+        for stranger in [other.owner(), other.member(&["input_receipt:create"])] {
+            assert!(matches!(
+                GetInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .with_receipts(true)
+                    .handle(&stranger, GetInputPurchaseRequest { id: purchase.id() })
+                    .await,
+                Err(UseCaseError::NotFound("input_purchase"))
+            ));
+        }
+        let receiver = kit.member(&["input_receipt:create"]);
+        for refused in [&kit.member(&[]), &receiver] {
+            assert!(matches!(
+                usecase
+                    .handle(refused, GetInputPurchaseRequest { id: purchase.id() })
+                    .await,
+                Err(UseCaseError::Forbidden("input_purchase:read"))
+            ));
+        }
+        assert!(
             usecase
-                .handle(
-                    &kit.member(&[]),
-                    GetInputPurchaseRequest { id: purchase.id() }
-                )
-                .await,
-            Err(UseCaseError::Forbidden("input_purchase:read"))
-        ));
+                .with_receipts(true)
+                .handle(&receiver, GetInputPurchaseRequest { id: purchase.id() })
+                .await
+                .is_ok()
+        );
     }
 }

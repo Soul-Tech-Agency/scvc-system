@@ -24,7 +24,7 @@ const UNKNOWN: &str = "Operação não disponível para o assistente.";
 const ALONE: &str = "Operações sensíveis vão sozinhas na confirmação. Envie uma por vez.";
 const SAME_REQUEST: &str =
     "Um pedido de compra por vez neste lote. Separe as mudanças do mesmo pedido.";
-const SOFT_REMOVED: &str = "fica registrado, mas não volta para as telas";
+const SOFT_REMOVED: &str = "fica registrado, e só alguns registros, como contratos e contas bancárias, podem voltar para as telas";
 const PHYSICAL_REMOVED: &str = "Este registro não poderá ser recuperado.";
 /// The most pages of a list read to find the record a write starts from.
 const RECORD_PAGES: usize = 10;
@@ -171,7 +171,7 @@ fn read_templates(operation: &Operation) -> Vec<String> {
     {
         templates.push(parent.to_owned());
     }
-    if operation.id == enrichers::REMOVAL_REASON_SET {
+    if operation.id.starts_with("weighing_ticket_scale_removal_") {
         templates.push("/tickets/{id}".to_owned());
     }
     templates
@@ -548,6 +548,12 @@ impl Assistant {
     ) -> Result<Option<Before>, ToolFailure> {
         let operation = prepared.operation;
         let found = match current_read(&self.state.catalog, operation, &identity.scope) {
+            Some(CurrentRead::Record(read)) if enrichers::goes_on_unread(&operation.id) => self
+                .fetch(identity, employees, read, &prepared.path_args, &Map::new())
+                .await
+                .ok()
+                .flatten()
+                .filter(|(_, read)| !employees.named_in(read)),
             Some(CurrentRead::Record(read)) => {
                 self.fetch(identity, employees, read, &prepared.path_args, &Map::new())
                     .await?
@@ -1126,7 +1132,7 @@ impl Assistant {
             {
                 item.query.push(("version".to_owned(), version.to_string()));
             }
-            let extra = self
+            let mut extra = self
                 .enrich(
                     identity,
                     &employees,
@@ -1140,6 +1146,10 @@ impl Assistant {
                 .map_err(at)?;
             if let Some(body) = &extra.body {
                 item.body = body.clone();
+            }
+            if extra.blocked.is_none() {
+                extra.blocked =
+                    enrichers::missing_reason(&operation.id, &item.body, before.as_ref());
             }
             let mut lines = Vec::new();
             match operation.delete {

@@ -1,9 +1,11 @@
 pub mod get;
 pub mod list;
+mod pay;
 pub mod register;
 
-use shared_kernel::Actor;
+use shared_kernel::{Actor, UseCaseError};
 
+use crate::application::ports::pay_directory::PayDirectory;
 use crate::enterprise::entities::change_record::ChangeRecord;
 
 const ASSISTANT_HIDDEN_PREFIXES: &[&str] = &["partner_contract:"];
@@ -13,7 +15,9 @@ const ABSENCE_ACTIONS: &str = "staff.employee.absence_";
 pub const MOVEMENT_ACTIONS: &str = "inventory.movement.";
 /// The values that only a person reads, as in the answer of the record itself, and how their
 /// actions start: the grain merchant's ticket copied on a harvest record, and why the company took
-/// its grain, who received it and who said so.
+/// its grain, who received it and who said so, why a purchase of farm inputs or its receipt was
+/// undone, its rest closed or reopened, or more received than was bought, and why a broker's debit
+/// was declined.
 const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
     ("farming.harvest_record.", &["/ticket"]),
     (
@@ -28,6 +32,12 @@ const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
             "/company_withdrawal/answered_by",
         ],
     ),
+    ("finance.input_purchase.undo", &["/reason"]),
+    ("finance.input_purchase.close_rest", &["/reason"]),
+    ("finance.input_purchase.reopen_rest", &["/reason"]),
+    ("finance.input_receipt.undo", &["/reason"]),
+    ("finance.input_receipt.register", &["/excess_reason"]),
+    ("finance.broker_debit.decline", &["/reason"]),
 ];
 
 fn hidden_from_assistant(actor: &Actor, permission: &str) -> bool {
@@ -43,6 +53,19 @@ fn hidden_from_a_key(actor: &Actor, action: &str) -> bool {
 
 fn is_a_person(actor: &Actor) -> bool {
     actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none()
+}
+
+/// The records as the reader may see them; the stored ones never change.
+async fn as_read_by(
+    actor: &Actor,
+    pay_directory: &dyn PayDirectory,
+    records: Vec<ChangeRecord>,
+) -> Result<Vec<ChangeRecord>, UseCaseError> {
+    let records = pay::hide(actor, pay_directory, records).await?;
+    Ok(records
+        .into_iter()
+        .map(|record| readable_by(actor, record))
+        .collect())
 }
 
 fn readable_by(actor: &Actor, mut record: ChangeRecord) -> ChangeRecord {

@@ -4,7 +4,7 @@
 
 A purchase of supplies (fuel, fertilizer, seeds, parts...) is registered once, in `finance`, usually from the supplier's nota fiscal: the supplier, the items with their quantities and total costs, and how it is paid.
 
-- In one transaction, `register` saves the `InputPurchase`, its payable to the supplier, and the `InputPurchaseRegistered` event. `inventory` then registers one `Entry` per item, with its cost, in the company's own stock, which updates the item's average cost.
+- In one transaction, `register` saves the `InputPurchase`, its payable to the supplier, and, unless the goods are still to come, the `InputPurchaseRegistered` event. `inventory` then registers one `Entry` per item, with its cost, in the company's own stock, which updates the item's average cost.
 - Without a nota, it is the same, with `invoice_number` empty. When it was already paid, the request says from which account and on which date, and the payable is settled in the same transaction.
 - **Freight** (FAZ-27, FAZ-P4, 2026-12-29). A purchase takes an optional freight, which is part of the cost of what was bought. It is either in the supplier's own nota, and then in the same payable, or of a carrier, and then a `Freight` with a payable of its own (see `docs/freights.md`), due on its own date and saved in the same transaction.
   - It is shared among the items by value: `floor(freight × item cost ÷ items' total)`, and the cents left go to the largest item (the first of equal ones), so the shares add up exactly. R$ 1.000 on items of R$ 6.000 and R$ 4.000 is R$ 600 and R$ 400.
@@ -14,8 +14,33 @@ A purchase of supplies (fuel, fertilizer, seeds, parts...) is registered once, i
   - Undoing the purchase takes the freight out of the stock with the entries, and removes the carrier's freight and reverses its payable ("Estornada"). While that payable has settlements, the stock refuses the undo as it does for the supplier's (`check_undo`, `title_has_settlements`). A payment registered between the stock's reversal and its event keeps the freight and its payable, with `freight_kept` in the audit; the purchase's status and its purchase request follow only the supplier's payable, so the purchase is `Canceled` and the request is free again. What is still open of that freight is in the forecast's `undone` (`docs/cash-forecast.md`).
   - A purchase from before has no freight: its cost doesn't change, and a freight registered on its own is not linked to it.
 - **The package of a seed** (#107, AC-43 to AC-45; user, 2026-12-30). Each item keeps the `package_grams` its product had when the purchase was registered, so that the page reads "800 kg (40 embalagens de 20 kg)". The quantity is always what was typed, in grams, and nothing is worked out from the package: not the stock, not the costs. Changing or clearing the product's package later changes no saved purchase. `null` in a product without a package and in every purchase from before.
+- **What is still to come** (#107, part 1a). A purchase with `awaits_delivery` enters the stock at each receipt, and one without it entered whole at its register.
+  - **The register asks** (`awaits_delivery`: `true` for "Ainda não chegou"; absent, `null` or `false` for "Já chegou"). With `true`, the payables, the payment, the freight, the purchase request, and the closed month are the same, and only `InputPurchaseRegistered` isn't sent. The register's answer has `awaits_delivery: true` only when the purchase waits.
+  - `INPUT_RECEIPT_ACTIVE` is off, so `true` is refused (`input_receipt_unavailable`) before anything is saved. `GET /finance/settings` tells the screens in `input_receipts_active`, because a server from before the field ignores it and puts the goods in the stock.
+  - **Receiving** (`receive`, part 5b): what came of some or all items, on `received_on`, which may be before the purchase and never after today. No bill changes. It saves the receipt, a new version of the purchase, and `InputPurchaseRegistered` with the receipt's id, so `inventory` enters each item on that day with its cost.
+    - The cost of what came of an item, up to what is missing of it: all the `missing_cost` when it completes the item; else the smaller of `floor(stock_cost × part ÷ bought)` and `missing_cost`. No cent is lost or repeated.
+    - More than what is missing is the excess: it enters in the same entry at no cost, and needs `excess_reason`, which is dropped when nothing passes. One item never makes up for another.
+    - An item whose rest was closed isn't received until it is reopened (`input_item_closed`).
+    - Only the month of `received_on` is looked at, not the purchase's. A product removed since the purchase is received; one deleted for good is 404 and nothing is saved.
+    - Undoing a receipt never changes the cost of another. Known limit: 10 bought and received, 2 more received at no cost, and the 10 undone: 10 are still missing, with 2 in the stock at no cost. The way out is undoing the excess too and receiving again.
+  - **Closing what won't come** (`close_rest`, part 6): of each item chosen, all that is missing, with its `missing_cost`, and one reason. No stock, no bill, and no month is touched, so a closed month refuses neither it nor the reopening, and the product isn't looked at. An item may be closed again when a receipt undone later leaves something missing of it.
+  - **Reopening** (`reopen_rest`) gives back what the closing took, quantity and cost; the closing stays, with who, when, and why it was reopened.
+  - Of each item (`line`, from 1), from the receipts not undone and the closings not reopened: `received_quantity` (the excess included), `excess_quantity`, `closed_quantity`, `missing_quantity` = bought − (received − excess) − closed, and `missing_cost` = its `stock_cost` − what the receipts and the closings took. Two items of the same product are counted apart. A purchase that entered at its register received the whole quantity and lacks nothing.
+  - `delivery` of the whole: `awaiting` (something missing, nothing received), `partial` (something missing, something received), `received`, `received_with_difference` (nothing missing, with an excess or a closing), or `not_received` (all closed); `null`, with nothing missing, when the purchase is canceled, reversed, or undone.
+  - `Delivered::of` counts it; the filter `pending_delivery` says the same in SQL (`is_delivery_pending!`).
+  - `get` and `list` ask for receipts and closings only when a purchase of the answer has `awaits_delivery`. The undone receipts and the reopened closings are listed and not counted.
+  - Who received, closed, undid, or reopened, and the texts typed, are for a person who opens the purchase: an integration key and the assistant get `null`, and so does the register's retry of who can't open it.
+  - An item says `product_removed` when its product was removed since; the name still comes. Deleted for good, it is `true` with no name.
+  - **Who only receives** (`input_receipt:create` without `input_purchase:read`; until the user answers Q3 of the spec) opens the list and the purchase only while `INPUT_RECEIPT_ACTIVE` is on (off, both ask for `input_purchase:read`), with no price: `total`, `freight_value`, `freight_id`, `barter_contract_id`, `category_id`, `category_name`, `purchase_request_id`, `purchase_request_number`, every `title_*`, and each `cost`, `stock_cost`, and `missing_cost` are empty (`title_offset_only` `false`, `title_encontro_amount` 0), and the payable isn't read. A new field with money goes in `InputPurchaseData::without_values`; a test refuses any other number.
 - With a nota, its XML or PDF can be attached in `fiscal`, linked to the input purchase.
 - A purchase typed wrong is undone in `inventory`, by reversing its entries (all at once, and only while the stock still has them). `finance` then cancels it and reverses its payable ("Estornada", never removed). While the payable has settlements the stock refuses the reversal (`title_has_settlements`): to undo a purchase already paid, remove the settlement first. Only a payment registered between the stock's reversal and its event keeps both, with the purchase `Reverted`; the payable is then reversed with its last settlement.
+- **Undoing** (#107, parts 3a and 3b). The stock asks `check_undo` before it moves anything, and `hold_undo` records the answer in the stock's own transaction, so the goods and the record go back together or not at all.
+  - **The whole purchase** is refused, in this order: a closed month, the purchase's or a live receipt's (`period_closed`); a live receipt whose goods haven't entered the stock (409 `input_purchase_awaiting_stock`); a payment on its bill or on its carrier's (`title_has_settlements`). Then the purchase and its receipts keep who and when, and the purchase the reason; the event cancels it and reverses its bills, dated `purchased_on`, or the first open month after it.
+  - **One receipt** asks nothing about money nor about the purchase's own month: the bill and its payment stay, the receipt keeps who, when and why, and its goods are missing again.
+  - The reason takes 10,000 characters with line breaks (`invalid` on `reason`). The undo of the whole still goes without one, because the screens of before the receipts send none; the stock asks for it when the request says which of the two it is.
+  - **A purchase nothing came of** has no entry to reverse, so it is undone here, by `POST /input-purchases/{id}/undo`, with the refusals of the whole and the same result, except that its bills are reversed on the day of the undo. The reason is required ("Informe o motivo do estorno."). One that entered the stock at its register, or with a live receipt, answers `input_purchase_awaiting_stock` and is undone by one of its entries.
+  - **A receipt the stock refuses** (`InputReceiptRejected`, for example a product deleted for good on the way) is undone by the system, with "O estoque não pôde dar entrada neste recebimento." and the stock's code in the audit (`finance.input_receipt.reject`): its goods are missing again. One already undone changes nothing.
+  - The purchase's `version` goes up with each of them, so a receipt or another undo that read it before conflicts.
 - The payable is described as `Compra de insumos em {dd/mm/aaaa}`, or `Compra de insumos (NF {invoice_number}) em {dd/mm/aaaa}` with a nota.
 - A purchase that names a purchase request tells `procurement` when it is registered or canceled (see `docs/purchase-request-expenses.md`).
 
@@ -37,8 +62,14 @@ A purchase of supplies (see Input purchases).
 | freight_value | `Option<i64>` | the freight, in cents, greater than 0 (`invalid` on `freight.value`) |
 | freight_id | `Option<Uuid>` | the `Freight` of the carrier; `None` when the freight is in the supplier's nota |
 | status | `InputPurchaseStatus` | `Registered`, `Canceled`, or `Reverted`; it always has a payable to the supplier of the purchase's total, the items plus the freight of the same nota (a title with this input purchase as origin) |
+| awaits_delivery | `bool` | `false` in `new`: the goods entered at the register; `true` after `wait_for_delivery` (see What is still to come) |
+| undone | `Option<InputUndo>` | when, who (`None` for an integration key), and why the purchase was undone here; `is_undone` looks only at `status` |
 | purchase_request_id | `Option<Uuid>` | the `procurement` purchase request this purchase is the expense of; set only by `register` (see `docs/purchase-request-expenses.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
+
+### Deliveries
+
+`InputReceipt` (`received_on`, `received_by`, `created_at`, `excess_reason`, its items with `line`, `quantity`, `excess`, and `cost`, and `undone`) and `InputPurchaseClosing` (`line`, `quantity`, `cost`, `reason`, `closed_by`, `closed_at`, and `reopened`), read together as `Deliveries`.
 
 ### Value objects
 
@@ -51,8 +82,13 @@ A purchase of supplies (see Input purchases).
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `input_purchase:create`, and `freight:create` too when the freight is of a carrier | see InputPurchase and Input purchases; `freight` is optional: `value`, and for a carrier `carrier_id` with `due_on` (one without the other is `invalid` on `freight.due_on`); the request has either the payable's installments, whose total must equal the purchase's total (`DomainError::Rule` with code `installments_total_mismatch`), or `paid_from` (`account_id`, `settled_on`, and with a card `card_id` and `installments`, `docs/card-bills.md`) for a purchase already paid: then the payable has one installment, due and settled on that date; with an `Idempotency-Key`, the same request again answers the purchase it saved (see Retries of a register) |
-| get / list | owner or `input_purchase:read` | filters: `supplier_id`, `product_id`, status, a period by `purchased_on` |
-| update / remove / purge | — | not exposed: a purchase typed wrong is reversed in `inventory` (see Input purchases); its payable's installments and category change through title `update` |
+| get / list | owner or `input_purchase:read`; or, while `INPUT_RECEIPT_ACTIVE`, `input_receipt:create`, without the values (see What is still to come) | filters: `supplier_id`, `product_id`, status, a period by `purchased_on`, `pending_delivery` (`true`: only with something still to come; `false`: only without), and `in_barter`, refused without `input_purchase:read` |
+| receive | owner or `input_receipt:create`, a person on the screen: no integration key, no assistant | `{ version, received_on, excess_reason, items: [{ line, quantity }] }`; see What is still to come; with an `Idempotency-Key`, the same request again answers the purchase as it is now, or `idempotency_record_removed` when that receipt was undone; answers the purchase as `get` |
+| close_rest | as `receive` | `{ version, lines, reason }`; see Closing what won't come; answers the purchase as `get` |
+| reopen_rest | as `receive` | `{ version, reason }` on one closing of the purchase; one already reopened is `conflict` |
+| undo | owner or `movement:create` with `input_purchase:read`, integration keys included; no assistant | `{ version, reason }`; only a purchase nothing came of (see Undoing); answers the purchase as `get` |
+| reject_receipt (subscriber) | `System` | see Undoing |
+| update / remove / purge | — | not exposed: a purchase typed wrong is reversed in `inventory`, or undone here when nothing came of it (see Input purchases); its payable's installments and category change through title `update` |
 
 ## Retries of a register
 
@@ -62,11 +98,20 @@ A purchase of supplies (see Input purchases).
 
 | Code | Status | Message | When |
 |---|---|---|---|
+| `input_purchase_awaiting_stock` | 409 | O estoque ainda não deu entrada no recebimento de {dd/mm/aaaa}. / O estoque ainda não deu entrada nesta compra. Tente de novo em instantes; se continuar assim, fale com o suporte. | the undo of the whole with a live receipt the stock hasn't entered; `undo` of a purchase that entered at its register |
+| `input_item_closed` | 422 | O que faltava deste item foi encerrado em {dd/mm/aaaa}. Se ele chegou, reabra antes, para entrar com o custo. | `receive` an item whose rest was closed |
+| `input_purchase_not_waiting` | 422 | Esta compra foi estornada. / Esta compra entrou no estoque quando foi registrada. | `undo`, `receive`, `close_rest`, or `reopen_rest` of a purchase already undone; the last three of one that entered at its register |
+| `input_receipt_unavailable` | 422 | Ainda não é possível registrar uma compra que não chegou. | `register` with `awaits_delivery: true` while `INPUT_RECEIPT_ACTIVE` is off |
 | `product_is_grain` | 422 | Uma compra de insumos não leva grão: a compra de grão do produtor é registrada em Compras. | input purchase `register` with a `Grain` product |
 
 ## Tables
 
 | Table | Description |
 |---|---|
-| `finance.input_purchases` | input purchases; with `version`; `freight_value` and `freight_id` (unique) are `NULL` in every purchase without a freight |
+| `finance.input_purchases` | input purchases; with `version`; `freight_value` and `freight_id` (unique) are `NULL` in every purchase without a freight; `awaits_delivery` (`false` in every purchase from before), `undone_at`, `undone_by`, `undo_reason` |
 | `finance.input_purchase_items` | the items of each input purchase; `package_grams` is `NULL` in an item without a package, and has no check |
+| `finance.input_receipts` | what came of a purchase, one row per receipt (migration `20270318100000`, as the next two); an undone one stays |
+| `finance.input_receipt_items` | the items of each receipt, by the purchase's `line`; `excess` is between 0 and `quantity` |
+| `finance.input_purchase_closings` | what of a line will not come; when, who, and why it was reopened go together. Two may be in force on one line |
+
+The three are erased with their purchase (`ON DELETE CASCADE`), and the company's purge deletes them before it. A forgotten supplier's purchases lose every reason typed in them (`docs/integration.md`, Events). The migration rewrites no row: its `ALTER` of `finance.input_purchases` and the foreign keys to it and to `finance.input_purchase_items` take a short lock on both, and with `lock_timeout` 5 s it fails instead of waiting.

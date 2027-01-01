@@ -5,9 +5,15 @@ import { notify } from "@/lib/notify";
 
 import { useRemoveTitle, type Title } from "../api/titles";
 import { isNotFound } from "../lib/page-errors";
+import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 
 export const REMOVE_TITLE_TEXTS = {
-  description: "Ela sai da lista de contas. Só é possível enquanto não tem baixa. Esta ação não pode ser desfeita.",
+  description: (requestNumber: string | null) =>
+    [
+      "Ela sai da lista de contas. Só é possível enquanto não tem baixa.",
+      ...(requestNumber ? [PURCHASE_REQUEST_TEXTS.undone(requestNumber)] : []),
+      "Esta ação não pode ser desfeita.",
+    ].join(" "),
   removed: "Conta removida.",
 };
 
@@ -23,7 +29,7 @@ export function RemoveTitleDialog({
   onGone,
   onCloseAutoFocus,
 }: {
-  target: Pick<Title, "id" | "description"> | null;
+  target: Pick<Title, "id" | "description" | "purchase_request_number"> | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRemoved: () => void;
@@ -36,7 +42,7 @@ export function RemoveTitleDialog({
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={target ? removeTitleTitle(target) : ""}
-      description={REMOVE_TITLE_TEXTS.description}
+      description={REMOVE_TITLE_TEXTS.description(target?.purchase_request_number ?? null)}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
       codes={["title_generated", "title_has_settlements", "title_marked_for_reimbursement"]}

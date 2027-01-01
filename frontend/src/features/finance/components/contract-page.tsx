@@ -29,7 +29,7 @@ import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import type { ContractAdvance } from "../api/contract-advances";
+import type { AdvanceOpenTitle, ContractAdvance, ContractAdvanceMove } from "../api/contract-advances";
 import { useContractLinks, type ContractLink } from "../api/contract-links";
 import {
   RemovedContractError,
@@ -43,6 +43,7 @@ import { useContractFixations, type Fixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
 import { LATEST_DELIVERIES, usePurchases } from "../api/purchases";
 import { useSales } from "../api/sales";
+import { fixationToDeduct } from "../lib/advance-offers";
 import { CONTRACT_ADVANCES_OFFERED } from "../lib/contract-advances";
 import { REMOVED_CONTRACT_TEXTS, removedWhen } from "../lib/contract-removal";
 import {
@@ -67,6 +68,7 @@ import {
 } from "../lib/contracts-by-value";
 import { REMOVED_PARTNER_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { brasiliaParts } from "../lib/moment";
+import { takesNothingMore } from "../lib/no-longer-owed";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
@@ -81,6 +83,7 @@ import {
   productPath,
   titleHref,
 } from "../lib/paths";
+import { useCanDeductAdvance } from "../lib/use-can-deduct-advance";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { PrintContractButton } from "./print-contract-button";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
@@ -103,6 +106,7 @@ import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
+import { DeductAdvanceDialog, UndoDeductionDialog, type DeductionToUndo } from "./deduct-advance-dialog";
 import {
   BarterProgressBadge,
   ContractKindBadge,
@@ -111,7 +115,10 @@ import {
   ToBeFixedBadge,
 } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
+import { LinkAdvanceDialog } from "./link-advance-dialog";
+import { NoLongerOwedLine } from "./no-longer-owed-line";
 import { RestoreContractDialog } from "./restore-contract-dialog";
+import { ReturnAdvanceDialog, ReverseReturnDialog } from "./return-advance-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { isSigned } from "../api/contract-attachments-contract";
@@ -450,7 +457,16 @@ function AboutSection({
   );
 }
 
-function OpenAmount({ value }: { value: number }) {
+function OpenAmount({ purchase }: { purchase: BarterPurchase }) {
+  const value = purchase.payable_open_amount;
+  if (takesNothingMore(purchase)) {
+    return (
+      <span className="flex flex-col sm:ml-auto sm:max-w-64 sm:items-end">
+        <span>Nada em aberto</span>
+        <NoLongerOwedLine bill={purchase} className="whitespace-normal" />
+      </span>
+    );
+  }
   return value > 0 ? <Money value={value} /> : <StatusBadge variant="success" icon={CircleCheck} label="Quitada" />;
 }
 
@@ -530,7 +546,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
                     <Money value={purchase.total} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
-                    <OpenAmount value={purchase.payable_open_amount} />
+                    <OpenAmount purchase={purchase} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -548,7 +564,8 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
                 Valor <Money value={purchase.total} />
               </span>
               <span className="flex flex-wrap items-center gap-1">
-                Em aberto <OpenAmount value={purchase.payable_open_amount} />
+                {takesNothingMore(purchase) ? null : "Em aberto "}
+                <OpenAmount purchase={purchase} />
               </span>
             </li>
           ))}
@@ -674,7 +691,12 @@ type Opened =
   | { kind: "broker-date" }
   | { kind: "split-ticket" }
   | { kind: "advance" }
-  | { kind: "reverse-advance"; advance: ContractAdvance };
+  | { kind: "link-advance" }
+  | { kind: "reverse-advance"; advance: ContractAdvance }
+  | { kind: "deduct"; titleId: string; bills: readonly AdvanceOpenTitle[]; byItself?: boolean }
+  | { kind: "undo-deduction"; deduction: DeductionToUndo }
+  | { kind: "return-advance" }
+  | { kind: "reverse-return"; move: ContractAdvanceMove };
 
 function ContractView({ contract, query }: { contract: Contract; query: ReturnType<typeof useContract> }) {
   const router = useRouter();
@@ -706,7 +728,9 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
     commissions: useCan("commission:read"),
     pay: useCan("settlement:create"),
     readAccounts: useCan("account:read"),
+    readTransactions: useCan("transaction:read"),
     reverse: useCan("settlement:delete"),
+    deduct: useCanDeductAdvance(),
   };
   const queryClient = useQueryClient();
   const tolerance = useTolerateContract();
@@ -837,6 +861,8 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
   };
   const refreshContract = () => void queryClient.invalidateQueries({ queryKey: contractKeys.detail(contract.id) });
 
+  const showBills = CONTRACT_ADVANCES_OFFERED && (contract.advances?.advanced ?? 0) > 0;
+  const onDeduct = can.deduct ? (titleId: string) => show({ kind: "deduct", titleId, bills: [] }) : null;
   const fixationsSection = saleToBeFixed ? (
     <SaleFixationsSection
       state={{
@@ -848,9 +874,11 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
       canRead={can.readFixations}
       canRegister={open && can.fix}
       canRemove={can.removeFixation}
+      showBills={showBills}
       headingRef={fixationsHeading}
       onRegister={() => show({ kind: "fix" })}
       onRemove={(fixation) => show({ kind: "remove-fixation", fixation })}
+      onDeduct={onDeduct}
     />
   ) : null;
   const deliveriesSection = (
@@ -872,6 +900,8 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
       }}
       canRead={canReadDeliveries}
       canRegister={open && kind === "purchase" && can.buy}
+      showBills={showBills && !saleToBeFixed}
+      onDeduct={onDeduct}
       onSplitTicket={
         open && kind === "sale" && contract.agreed_value == null && can.readSales && can.updateSale
           ? () => show({ kind: "split-ticket" })
@@ -881,6 +911,7 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
   );
   const removingLink = opened?.kind === "remove-link" ? opened.link : null;
   const hasAdvances = (contract.advances?.items.length ?? 0) > 0;
+  const billsToDeduct = contract.advances?.open_titles ?? [];
   const advancesSection =
     contract.advances && (hasAdvances || CONTRACT_ADVANCES_OFFERED) ? (
       <ContractAdvancesSection
@@ -896,7 +927,24 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
         onRegister={
           CONTRACT_ADVANCES_OFFERED && open && can.pay && can.readAccounts ? () => show({ kind: "advance" }) : null
         }
+        onLink={
+          CONTRACT_ADVANCES_OFFERED && open && can.pay && can.readTransactions
+            ? () => show({ kind: "link-advance" })
+            : null
+        }
+        onDeduct={
+          can.deduct && contract.advances.balance > 0 && billsToDeduct.length > 0
+            ? () => show({ kind: "deduct", titleId: billsToDeduct[0].title_id, bills: billsToDeduct })
+            : null
+        }
+        onReturn={
+          CONTRACT_ADVANCES_OFFERED && can.pay && can.readAccounts && contract.advances.balance > 0
+            ? () => show({ kind: "return-advance" })
+            : null
+        }
         onReverse={can.reverse ? (advance) => show({ kind: "reverse-advance", advance }) : null}
+        onUndoDeduction={can.reverse ? (deduction) => show({ kind: "undo-deduction", deduction }) : null}
+        onReverseReturn={can.reverse ? (move) => show({ kind: "reverse-return", move }) : null}
       />
     ) : null;
 
@@ -985,6 +1033,12 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
         open={visible && opened?.kind === "fix"}
         onOpenChange={changeVisible}
         contract={opened?.kind === "fix" ? contract : null}
+        onRegistered={(fixation) => {
+          const titleId = can.deduct ? fixationToDeduct(fixation) : null;
+          if (titleId === null) return;
+          show({ kind: "deduct", titleId, bills: [], byItself: true });
+          focusAfter.current = "fixations";
+        }}
       />
       <ContractLinkDialog
         open={visible && opened?.kind === "link"}
@@ -1077,9 +1131,56 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
         }}
         onCloseAutoFocus={closeAutoFocus}
       />
+      <LinkAdvanceDialog
+        contract={contract}
+        open={visible && opened?.kind === "link-advance"}
+        onOpenChange={changeVisible}
+        onLinked={() => {
+          focusAfter.current = "advances";
+        }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
       <ReverseAdvanceDialog
         target={opened?.kind === "reverse-advance" ? opened.advance : null}
         open={visible && opened?.kind === "reverse-advance"}
+        onOpenChange={changeVisible}
+        onReversed={() => {
+          focusAfter.current = "advances";
+        }}
+        onRefresh={() => void query.refetch()}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <DeductAdvanceDialog
+        titleId={visible && opened?.kind === "deduct" ? opened.titleId : null}
+        choice={opened?.kind === "deduct" ? { description: title, bills: opened.bills } : undefined}
+        byItself={opened?.kind === "deduct" && opened.byItself}
+        onClose={() => setVisible(false)}
+        onDeducted={() => {
+          focusAfter.current = "advances";
+        }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <UndoDeductionDialog
+        target={opened?.kind === "undo-deduction" ? opened.deduction : null}
+        open={visible && opened?.kind === "undo-deduction"}
+        onOpenChange={changeVisible}
+        onUndone={() => {
+          focusAfter.current = "advances";
+        }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <ReturnAdvanceDialog
+        contract={contract}
+        open={visible && opened?.kind === "return-advance"}
+        onOpenChange={changeVisible}
+        onReturned={() => {
+          focusAfter.current = "advances";
+        }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <ReverseReturnDialog
+        target={opened?.kind === "reverse-return" ? opened.move : null}
+        open={visible && opened?.kind === "reverse-return"}
         onOpenChange={changeVisible}
         onReversed={() => {
           focusAfter.current = "advances";

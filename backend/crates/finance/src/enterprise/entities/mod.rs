@@ -20,6 +20,7 @@ pub mod employee_payment;
 pub mod fixation;
 pub mod freight;
 pub mod harvest_closing;
+pub mod input_delivery;
 pub mod input_purchase;
 pub mod intercompany_payment;
 pub mod intercompany_refund;

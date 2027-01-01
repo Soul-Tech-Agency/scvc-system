@@ -18,4 +18,4 @@
 - Closing vs reversal race at the same instant (ADR 0032, accepted by the user, Q-8).
 - The assistant cannot confirm a negative reversal; it must be done on the screen (ADR D6).
 - S4 company setting "Defensivos só saem do estoque por aplicação" later (Q-5); seeds question recorded.
-- Production: after deploy, reverse adjustment 0196000c-… and the correction transfer Magno Antônio → Magno Filho 71.226,04 kg (29/09) only on the user's "pode aplicar"; the manual "Uso na Soja 2026/27" exits are reversed before recording field applications.
+- Production: after deploy, reverse the wrong increase adjustment and register the correction transfer between the two partners (a decision kept by the owner) only on the user's "pode aplicar"; the manual "Uso na Soja 2026/27" exits are reversed before recording field applications.

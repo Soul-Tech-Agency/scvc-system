@@ -62,6 +62,17 @@ describe("CategoriesPage", () => {
     expect(within(rows[3]).getByText("Receita")).toBeInTheDocument();
   });
 
+  it("leaves the payroll categories out, and out of the count, for who may not see the pay (#158)", async () => {
+    serveCategories([energy, aCategory({ id: "c-pay", name: "Salários", is_payroll: true })]);
+    renderPage(<CategoriesPage />, {
+      membership: restrictedTo("category:read", "employee_payment:create", "title:read", "title_without_salary:read"),
+    });
+    const table = await screen.findByRole("table", { name: "Lista de categorias" });
+    expect(within(table).getByText("Energia")).toBeInTheDocument();
+    expect(within(table).queryByText("Salários")).not.toBeInTheDocument();
+    expect(screen.getByText("1 categoria")).toBeInTheDocument();
+  });
+
   it("shows six skeleton rows on the first load", () => {
     server.use(http.get("/categories", () => new Promise(() => undefined)));
     renderPage(<CategoriesPage />);

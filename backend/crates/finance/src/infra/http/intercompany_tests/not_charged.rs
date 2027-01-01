@@ -9,6 +9,7 @@ use crate::infra::http::{
 use axum::Extension;
 
 mod both_sides;
+mod one_side;
 
 const REASON: &str = "Despesa da outra companhia que não será cobrada.";
 const UNDO: &str = "Lançado na conta errada.";

@@ -35,3 +35,19 @@ export function salaryParts(payment: Pick<EmployeePayment, "amount" | "gross_amo
   const deducted = sum("deduct");
   return { gross, added, deducted, advances: gross + added - deducted - payment.amount, net: payment.amount };
 }
+
+export type AdvanceOrigin = { month: string; amount: number };
+
+export function advanceOrigins(
+  payment: Pick<
+    EmployeePayment,
+    "amount" | "gross_amount" | "salary_lines" | "reference_month" | "advances_from_other_months"
+  >,
+): AdvanceOrigin[] {
+  const others = payment.advances_from_other_months ?? [];
+  if (others.length === 0) return [];
+  const own = salaryParts(payment).advances - others.reduce((total, part) => total + part.amount, 0);
+  const months = new Map<string, number>(own > 0 ? [[payment.reference_month, own]] : []);
+  for (const { month, amount } of others) months.set(month, (months.get(month) ?? 0) + amount);
+  return [...months].map(([month, amount]) => ({ month, amount })).sort((a, b) => a.month.localeCompare(b.month));
+}

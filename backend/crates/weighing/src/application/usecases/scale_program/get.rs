@@ -98,9 +98,9 @@ mod tests {
     use crate::application::ports::fakes::scale_program_source::FakeScaleProgramSource;
     use crate::application::usecases::fixtures::{integration, member, owner};
 
-    const BASE: &str = "https://github.com/LvDias/scvc-balanca-releases/releases";
+    const BASE: &str = "https://github.com/Lv--Ex/scvc-balanca-releases/releases";
     const FILE: &str = "scvc-balanca_1.2.0_x64-setup.exe";
-    const URL: &str = "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe";
+    const URL: &str = "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe";
     const SHA256: &str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
 
     fn manifest() -> Value {
@@ -257,7 +257,7 @@ mod tests {
                 with(
                     "url",
                     json!(
-                        "https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+                        "https://evil.example.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
                     ),
                 ),
                 "url is not under the base URL",
@@ -266,7 +266,7 @@ mod tests {
                 with(
                     "url",
                     json!(
-                        "http://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+                        "http://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
                     ),
                 ),
                 "url is not under the base URL",
@@ -275,7 +275,7 @@ mod tests {
                 with(
                     "url",
                     json!(
-                        "https://github.com/LvDias/scvc-balanca-releases/releases/latest/download/scvc-balanca_1.2.0_x64-setup.exe"
+                        "https://github.com/Lv--Ex/scvc-balanca-releases/releases/latest/download/scvc-balanca_1.2.0_x64-setup.exe"
                     ),
                 ),
                 "url is not the base URL + /download/scale-app-v<version>/<file>",

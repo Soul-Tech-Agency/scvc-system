@@ -2,7 +2,7 @@
 
 User policy of 2026-11-30 (America/Sao_Paulo), for the Maestro and every agent of this project. Where it differs from the agent order in the root `CLAUDE.md`, this policy wins.
 
-Goal: deliver faster, keep the full safety where it matters, and stop overloading the server (12 cores shared by SCVC and All Win; load peaks reached 20–42).
+Goal: deliver faster, keep the full safety where it matters, and stop overloading the server (12 cores shared by SCVC and All West; load peaks reached 20–42).
 
 ## 1. Tracks by risk
 
@@ -46,7 +46,7 @@ The Maestro classifies every request before it starts and writes the track in `d
 - Never rerun the same suite without a code change between the runs.
 - Every heavy command goes through the global queue: `heavy <command>` (e.g. `heavy cargo test -p core`, `heavy pnpm vitest run`). If the queue is full, wait; never work around it. If `heavy` is not installed, report it to the Maestro and run with `nice -n 10` and the limits below.
 - Fixed limits: `vitest --maxWorkers=2`, `playwright --workers=2`, `CARGO_BUILD_JOBS=4`.
-- Full suites of the two projects never run at the same time: the Maestro agrees the slot with the All Win Maestro.
+- Full suites of the two projects never run at the same time: the Maestro agrees the slot with the All West Maestro.
 - Test databases run in memory (user, 2026-12-15): every Postgres container started for tests (`sqlx::test`, local verification, e2e) uses `--tmpfs /var/lib/postgresql/data:rw,size=4g` and `-c fsync=off -c synchronous_commit=off -c full_page_writes=off`. The SSD is the server's bottleneck; test data is disposable. Never for a container holding data to keep.
 
 ## 7. Cleanup when a task ends

@@ -70,6 +70,7 @@ pub trait CategoryRepository: Send + Sync {
         &self,
         company_id: Uuid,
         kind: Option<CategoryKind>,
+        hide_payroll: bool,
         page: &PageRequest,
     ) -> Result<Page<Category>, RepositoryError>;
 

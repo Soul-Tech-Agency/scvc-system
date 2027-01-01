@@ -200,6 +200,7 @@ describe("WithholdingTaxesPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
     const reason = within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" });
+    expect(reason).toHaveFocus();
     expect(reason).toHaveValue("Cadastrado em dobro");
     expect(reason).toHaveAccessibleDescription(
       "Pelo menos 10 caracteres. Os donos da companhia recebem um aviso com este motivo.",

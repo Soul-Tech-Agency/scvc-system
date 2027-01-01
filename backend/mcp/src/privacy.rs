@@ -37,12 +37,13 @@ pub(crate) const PARTNER_NAMES: [&str; 13] = [
 /// `printable_forms_issued_form_list` isn't open to the assistant; its line is reviewed before
 /// it opens.
 const SEARCHES: [&str; 2] = ["q", "search"];
-const SEARCHED: [(&str, &[&str]); 24] = [
+const SEARCHED: [(&str, &[&str]); 25] = [
     ("drying_dryer_list", &["name"]),
     ("drying_silo_list", &["name"]),
     ("farming_field_list", &["name"]),
     ("farming_machine_list", &["identification", "name"]),
     ("farming_property_list", &["name"]),
+    ("finance_contract_advance_linkable", &["description"]),
     ("finance_document_list", &["description", "original_name"]),
     ("finance_payable_list", &["card_name", "description"]),
     ("finance_title_list", &["description"]),
@@ -570,6 +571,15 @@ impl Employees {
                         .any(|word| !word.is_empty() && self.is_id(word))
             }
             _ => false,
+        }
+    }
+
+    /// Whether any value at any depth has an employee's name, CPF, CNPJ or id.
+    pub fn named_in(&self, value: &Value) -> bool {
+        match value {
+            Value::Object(fields) => fields.values().any(|value| self.named_in(value)),
+            Value::Array(items) => items.iter().any(|item| self.named_in(item)),
+            value => self.mentions(value) || self.referenced_in(value),
         }
     }
 
@@ -1295,14 +1305,14 @@ mod tests {
                     "figures": { "open": open } })
         };
         let mut body = json!({ "data": { "responsibles": [
-            line("Ana", 1), hidden("Beto", 5), line("Carlos", 4), hidden("Alex", 2),
+            line("Ana", 1), hidden("Beto", 5), line("Cassio", 4), hidden("Alex", 2),
         ] } });
         apply("tasks_task_summary", &mut body, &with_the_employee()).unwrap();
         assert_eq!(
             body["data"]["responsibles"],
             json!([
                 { "kind": "member", "id": "Ana", "name": "Ana", "figures": { "open": 1 } },
-                { "kind": "member", "id": "Carlos", "name": "Carlos", "figures": { "open": 4 } },
+                { "kind": "member", "id": "Cassio", "name": "Cassio", "figures": { "open": 4 } },
                 { "kind": "employee", "hidden": true, "figures": { "open": 5 } },
                 { "kind": "employee", "hidden": true, "figures": { "open": 2 } },
             ])
@@ -1983,16 +1993,16 @@ mod tests {
     fn i1_a_member_who_was_once_an_employee_keeps_his_user_id_and_loses_his_name() {
         let former = "0192f0aa-0000-7000-8000-00000000cccc";
         let mut employees = Employees::default();
-        employees.add(&[json!({ "id": partner_id(), "name": "Carlos Antigo" })]);
+        employees.add(&[json!({ "id": partner_id(), "name": "Cassio Antigo" })]);
         let mut body = json!({ "data": { "responsibles": [
-            { "kind": "member", "id": former, "user_id": former, "name": "Carlos Antigo",
+            { "kind": "member", "id": former, "user_id": former, "name": "Cassio Antigo",
               "member": true, "access": true, "status": "active" },
         ] } });
         apply("tasks_task_get", &mut body, &employees).unwrap();
         let line = &body["data"]["responsibles"][0];
         assert_eq!(line["kind"], "member");
         assert_eq!(line["user_id"], former);
-        assert!(!body.to_string().contains("Carlos Antigo"), "{body}");
+        assert!(!body.to_string().contains("Cassio Antigo"), "{body}");
     }
 
     #[test]

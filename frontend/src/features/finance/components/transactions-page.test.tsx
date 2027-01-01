@@ -543,6 +543,61 @@ describe("TransactionsPage", () => {
     ]);
   });
 
+  describe("a payroll line the member may not see (#158)", () => {
+    const reader = restrictedTo(
+      "transaction:read",
+      "transaction:update",
+      "transaction:delete",
+      "title:read",
+      "change_record:read",
+      "account:read",
+      "category:read",
+    );
+    const hidden = aTransaction({
+      id: "01960000-0000-7000-8000-0000000000e7",
+      amount: 300_000,
+      occurred_on: "2026-10-05",
+      description: "Pagamento de pessoal",
+      category_id: null,
+      category_name: null,
+      payroll_hidden: true,
+    });
+
+    it.each<[string, Partial<typeof hidden>]>([
+      ["a baixa", { origin: "settlement" }],
+      ["a manual lançamento", {}],
+      [
+        "another company's payment",
+        { origin: "intercompany", intercompany: { payment_id: "p1", company_name: "Fazenda Exemplo", refund_id: null } },
+      ],
+    ])("keeps the date, the account and the amount of %s, with no origin, link or menu", async (_, origin) => {
+      setup([{ ...hidden, ...origin }, fee]);
+      renderPage(<TransactionsPage />, { membership: reader });
+
+      const table = await screen.findByRole("table", { name: "Lançamentos das contas" });
+      const [, row, other] = within(table).getAllByRole("row");
+      expect(within(row).getAllByRole("cell")[1]).toHaveTextContent(/^Pagamento de pessoal$/);
+      expect(within(row).getByText("R$ 3.000,00")).toBeInTheDocument();
+      expect(within(row).queryByRole("link")).not.toBeInTheDocument();
+      expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+      expect(within(other).getByRole("button", { name: "Ações do lançamento Tarifa bancária" })).toBeInTheDocument();
+    });
+
+    it("shows the same on a phone, with the balance", async () => {
+      setViewportWidth(360);
+      setup([{ ...hidden, origin: "settlement" }]);
+      renderPage(<TransactionsPage />, { membership: reader, searchParams: `?conta=${ACCOUNT_ID}` });
+
+      const list = await screen.findByRole("list", { name: "Lançamentos das contas" });
+      const item = within(list).getByRole("listitem");
+      expect(within(item).getByText("Pagamento de pessoal")).toBeInTheDocument();
+      expect(within(item).getByText("−R$ 3.000,00")).toBeInTheDocument();
+      expect(within(item).getByText(/^Saldo/)).toHaveTextContent("Saldo R$ 119.962,00");
+      expect(item).not.toHaveTextContent("Baixa de conta a pagar");
+      expect(within(item).queryByRole("button")).not.toBeInTheDocument();
+    });
+  });
+
   it("names both sides when reversing a transfer", async () => {
     setup([transferOut]);
     server.use(http.delete("/transactions/{id}", ({ response }) => response(200).json({ data: transferOut })));

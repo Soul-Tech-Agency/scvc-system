@@ -110,6 +110,28 @@ describe("EmployeePaymentFormPage", () => {
     ]);
   });
 
+  it("still offers the payroll categories to who may not see the pay (#158)", async () => {
+    setup();
+    serveCategories([aCategory({ name: "Salários", is_payroll: true })]);
+    renderPage(<EmployeePaymentFormPage />, {
+      membership: restrictedTo(
+        "employee_payment:create",
+        "partner:read",
+        "account:read",
+        "category:read",
+        "title:read",
+        "title_without_salary:read",
+      ),
+    });
+    await choose("Funcionário", "José da Silva");
+    await choose("Tipo", "Salário");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor" }), "250000");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    await choose("Categoria", "Salários");
+    expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Salários");
+  });
+
   it("proposes Diária for a diarista and sends the days of a payment already made", async () => {
     const bodies = setup();
     renderPage(<EmployeePaymentFormPage />);

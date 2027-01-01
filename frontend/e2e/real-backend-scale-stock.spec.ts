@@ -372,6 +372,7 @@ test("refuses to undo a purchase of a closed harvest and links to the harvest", 
   await page.getByRole("button", { name: "Mais ações", exact: true }).click();
   await page.getByRole("menuitem", { name: "Estornar compra" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Estornar a compra de Soja E2E?" });
+  await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada por engano");
   await dialog.getByRole("button", { name: "Estornar", exact: true }).click();
   await expect(dialog).toContainText(
     "A Safra E2E está fechada. Reabra o fechamento da safra antes de estornar esta compra.",

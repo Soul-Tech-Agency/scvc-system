@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, InboxEntry, MovementRegistered, ORIGIN_GRAIN_DEBT,
@@ -16,12 +15,11 @@ use crate::application::usecases::commercial::{
     UndoneSale, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
 };
 use crate::application::usecases::company_withdrawal;
-use crate::application::usecases::freight::freight_json;
-use crate::application::usecases::input_purchase::input_purchase_json;
+use crate::application::usecases::contract_advance::undo_deduction::give_back_deductions;
+use crate::application::usecases::input_purchase::undo::undo_purchase;
 use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::purchase::purchase_json;
-use crate::application::usecases::purchase_request_expense::input_purchase_changed;
 use crate::application::usecases::reversal::{caused_by_event, retire_undone, reversals_json};
 use crate::application::usecases::sale::automatic::{LOAD_TO_CONTRACT_ACTIVE, into_only_contract};
 use crate::application::usecases::sale::sale_json;
@@ -31,7 +29,6 @@ use crate::application::usecases::withdrawal::{of_the_same_ticket, withdrawal_js
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, rule, system_category, withholding,
 };
-use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
@@ -53,7 +50,6 @@ const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
-const ACTION_FREIGHT: &str = "finance.freight.apply_movement";
 const ACTION_COMPANY_WITHDRAWAL: &str = "finance.company_withdrawal.apply_movement";
 
 /// The price a person typed for a sale by transfer: the movement comes from no grain-debt action
@@ -175,6 +171,7 @@ pub struct ApplyMovementUseCase {
     repositories: Repositories,
     ports: Ports,
     loads_to_contracts: bool,
+    guide_reversal: bool,
 }
 
 impl ApplyMovementUseCase {
@@ -183,7 +180,15 @@ impl ApplyMovementUseCase {
             repositories,
             ports,
             loads_to_contracts: LOAD_TO_CONTRACT_ACTIVE,
+            guide_reversal: withholding::GUIDE_REVERSAL_ACTIVE,
         }
+    }
+
+    /// As the release that writes what leaves a guide as a reversal.
+    #[cfg(test)]
+    pub fn reversing_guides(mut self) -> Self {
+        self.guide_reversal = true;
+        self
     }
 
     #[cfg(test)]
@@ -209,8 +214,7 @@ impl ApplyMovementUseCase {
         let outcome = if movement.category != GRAIN && !charges_a_debt(movement) {
             match (movement.kind, movement.input_purchase_id) {
                 (MovementKind::Reversal, Some(id)) => {
-                    self.undo_input_purchase(actor, id, movement.occurred_at, &mut changes)
-                        .await?
+                    self.undo_input_purchase(actor, id, &mut changes).await?
                 }
                 _ => MovementOutcome::Ignored,
             }
@@ -535,7 +539,7 @@ impl ApplyMovementUseCase {
             if stored.is_undone() {
                 return Ok(MovementOutcome::Ignored);
             }
-            let title = title_of(
+            let mut title = title_of(
                 &self.repositories,
                 actor.company_id(),
                 TitleOrigin::Purchase(stored.id()),
@@ -548,13 +552,25 @@ impl ApplyMovementUseCase {
                 date_of(movement.occurred_at),
             )
             .await?;
+            if let Some(title) = &mut title {
+                give_back_deductions(&self.repositories, actor, cause.created_by, title, changes)
+                    .await?;
+            }
             let kept = undo_title(title, cause, changes)?;
             let mut purchase = stored.clone();
             purchase.undo(kept, None);
             let months = if kept {
                 Vec::new()
             } else {
-                withholding::cancel(&self.repositories, actor, &mut purchase, changes).await?
+                withholding::cancel(
+                    &self.repositories,
+                    actor,
+                    &mut purchase,
+                    cause,
+                    self.guide_reversal,
+                    changes,
+                )
+                .await?
             };
             let commissions = if purchase.status() == CommercialStatus::Canceled {
                 vec![CommissionOrigin::Purchase(purchase.id())]
@@ -946,11 +962,11 @@ impl ApplyMovementUseCase {
         Ok(books)
     }
 
+    /// Dated the day of the purchase, whichever of its receipts comes first.
     async fn undo_input_purchase(
         &self,
         actor: &Actor,
         input_purchase_id: Uuid,
-        occurred_at: DateTime<Utc>,
         changes: &mut Changes,
     ) -> Result<MovementOutcome, UseCaseError> {
         let Some(stored) = self
@@ -964,93 +980,24 @@ impl ApplyMovementUseCase {
         if stored.is_undone() {
             return Ok(MovementOutcome::Ignored);
         }
-        let title = title_of(
-            &self.repositories,
-            actor.company_id(),
-            TitleOrigin::InputPurchase(stored.id()),
-        )
-        .await?;
         let cause = caused_by_event(
             &self.repositories,
             actor.company_id(),
             ReversalReason::InputPurchaseUndone,
-            date_of(occurred_at),
+            stored.purchased_on(),
         )
         .await?;
-        let freight_kept = self
-            .undo_carrier_freight(actor, &stored, cause, changes)
-            .await?;
-        let kept = undo_title(title, cause, changes)?;
-        let mut purchase = stored.clone();
-        purchase.undo(kept);
-        changes.actions.push(
-            ActionPerformed::new(
-                actor,
-                ACTION_INPUT_PURCHASE,
-                "input_purchase",
-                purchase.id(),
-            )
-            .before(input_purchase_json(&stored))
-            .after(json!({
-                "input_purchase": input_purchase_json(&purchase),
-                "title_kept": kept,
-                "freight_kept": freight_kept,
-                "reversals": reversals_json(changes),
-            }))
-            .subject_ids([purchase.supplier_id()]),
-        );
-        if !kept {
-            changes
-                .events
-                .extend(input_purchase_changed(actor, &purchase, false));
-        }
-        changes.input_purchases.push(Stored::Changed(purchase));
-        Ok(MovementOutcome::InputPurchaseUndone(input_purchase_id))
-    }
-
-    /// Removes the freight a carrier was to be paid for, or tells that its payable has money and
-    /// both stay.
-    async fn undo_carrier_freight(
-        &self,
-        actor: &Actor,
-        purchase: &InputPurchase,
-        cause: ReversalCause,
-        changes: &mut Changes,
-    ) -> Result<bool, UseCaseError> {
-        let Some(freight_id) = purchase.freight_id() else {
-            return Ok(false);
-        };
-        let Some(stored) = self
-            .repositories
-            .freights
-            .find(actor.company_id(), freight_id)
-            .await?
-        else {
-            return Ok(false);
-        };
-        let title = title_of(
+        undo_purchase(
             &self.repositories,
-            actor.company_id(),
-            TitleOrigin::Freight(freight_id),
+            actor,
+            &stored,
+            cause,
+            ActionPerformed::new(actor, ACTION_INPUT_PURCHASE, "input_purchase", stored.id()),
+            "finance.freight.apply_movement",
+            changes,
         )
         .await?;
-        if undo_title(title, cause.because(ReversalReason::FreightUndone), changes)? {
-            return Ok(true);
-        }
-        let mut freight = stored.clone();
-        freight.remove();
-        changes.actions.push(
-            ActionPerformed::new(actor, ACTION_FREIGHT, "freight", freight_id)
-                .before(freight_json(&stored))
-                .after(json!({
-                    "freight": freight_json(&freight),
-                    "input_purchase_id": purchase.id(),
-                    "reversals": reversals_json(changes),
-                }))
-                .subject_ids([freight.carrier_id()]),
-        );
-        changes.freights.push(Stored::Changed(freight));
-        Ok(false)
+        Ok(MovementOutcome::InputPurchaseUndone(input_purchase_id))
     }
 }
 
@@ -1083,7 +1030,9 @@ mod tests {
         RemoveSettlementUseCase,
     };
     use crate::application::usecases::undo_check::{UndoTargets, check_undo};
-    use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
+    use crate::enterprise::entities::input_purchase::{
+        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+    };
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -1178,7 +1127,14 @@ mod tests {
             movement_ids: vec![original.movement_id],
             ..UndoTargets::default()
         };
-        match check_undo(&kit.repositories, &kit.owner(), &targets).await {
+        match check_undo(
+            &kit.repositories,
+            &*kit.fiscal_notes,
+            &kit.owner(),
+            &targets,
+        )
+        .await
+        {
             Ok(_) => true,
             Err(UseCaseError::Detailed(refusal)) if refusal.code == "title_has_settlements" => {
                 false
@@ -3314,6 +3270,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_undone_purchase_leaves_its_guide_by_a_reversal_dated_as_the_producers() {
+        let kit = withholding_kit();
+        withheld_purchase(&kit, "2026-03-10").await;
+        let second = withheld_purchase(&kit, "2026-03-25").await;
+
+        ApplyMovementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .reversing_guides()
+            .handle(
+                &kit.system(),
+                ApplyMovementRequest {
+                    movement: reversal_of(&purchase_transfer(&kit, &second)),
+                    inbox: inbox(SUBSCRIBER),
+                },
+            )
+            .await
+            .unwrap();
+
+        let guide = kit.month_payables()[0].clone();
+        assert_eq!((guide.amount(), guide.settled()), (97_800, 48_900));
+        let state = kit.store.state();
+        let reversals: Vec<_> = state
+            .offsets
+            .iter()
+            .map(|offset| (offset.settled_on(), offset.created_by()))
+            .collect();
+        assert_eq!(reversals.len(), 2);
+        assert_eq!(reversals[0], reversals[1]);
+    }
+
+    #[tokio::test]
     async fn a_purchase_reversal_delivered_twice_takes_its_withholdings_off_its_month_once() {
         let kit = withholding_kit();
         withheld_purchase(&kit, "2026-03-10").await;
@@ -3600,6 +3586,7 @@ mod tests {
             category: "fuel".to_string(),
             product_id: kit.diesel.id,
             input_purchase_id: Some(purchase.id()),
+            occurred_at: moment("2026-04-20T15:00:00Z"),
             ..movement(&kit, MovementKind::Reversal, None, vec![])
         };
 
@@ -3626,6 +3613,7 @@ mod tests {
             state.offsets[0].reason_code(),
             Some(ReversalReason::InputPurchaseUndone)
         );
+        assert_eq!(state.offsets[0].settled_on(), purchase.purchased_on());
     }
 
     async fn undo_a_purchase_with_a_carrier(paid: bool) -> Kit {
@@ -4309,7 +4297,7 @@ mod tests {
     }
 
     async fn receive(kit: &Kit, title: &Title, amount: i64) -> Uuid {
-        let account = kit.account(&format!("Caixa {}", Uuid::now_v7()), 0);
+        let account = kit.account("Caixa", 0);
         RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
@@ -5024,7 +5012,9 @@ mod tests {
         use shared_kernel::{CallerKind, RepositoryError};
 
         use super::*;
-        use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
+        use crate::application::ports::product_catalog::{
+            ProductCatalog, ProductInfo, RecordedProductInfo,
+        };
         use crate::application::repositories::fakes::State;
         use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
         use crate::application::usecases::sale::reallocation::LineRequest;
@@ -5467,6 +5457,14 @@ mod tests {
         #[async_trait]
         impl ProductCatalog for CatalogDown {
             async fn find(&self, _: Uuid, _: &[Uuid]) -> Result<Vec<ProductInfo>, UseCaseError> {
+                Err(RepositoryError::Unexpected("inventory is down".into()).into())
+            }
+
+            async fn find_even_removed(
+                &self,
+                _: Uuid,
+                _: &[Uuid],
+            ) -> Result<Vec<RecordedProductInfo>, UseCaseError> {
                 Err(RepositoryError::Unexpected("inventory is down".into()).into())
             }
 

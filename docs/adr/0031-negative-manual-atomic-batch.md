@@ -96,7 +96,7 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
       "index": 0, "line": 0,
       "product_id": "…", "owner_id": "…", "harvest_id": "…" | null,
       "unit": "kilogram",
-      "current": -131234940, "resulting": -202460980
+      "current": -97418530, "resulting": -145734150
     } } }
 ```
 

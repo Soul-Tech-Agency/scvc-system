@@ -49,9 +49,19 @@ pub struct TicketLinkDetail {
     pub title_role: Option<TitleRole>,
     pub title_amount_cents: Option<i64>,
     pub title_settled_cents: Option<i64>,
+    /// The part of `title_settled_cents` deducted from a contract's advance; `None` when nothing is.
+    pub title_advance_cents: Option<i64>,
     pub number: Option<String>,
     pub series: Option<String>,
     pub status: Option<String>,
+}
+
+/// Which money of a link an answer shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkAmounts {
+    All,
+    WithoutAdvance,
+    Hidden,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,11 +99,16 @@ impl TicketLink {
         }
     }
 
-    pub fn without_amounts(&self) -> Self {
+    pub fn showing(&self, amounts: LinkAmounts) -> Self {
         let mut link = self.clone();
         if let Some(detail) = link.detail.as_mut() {
-            detail.title_amount_cents = None;
-            detail.title_settled_cents = None;
+            if amounts == LinkAmounts::Hidden {
+                detail.title_amount_cents = None;
+                detail.title_settled_cents = None;
+            }
+            if amounts != LinkAmounts::All {
+                detail.title_advance_cents = None;
+            }
         }
         link
     }
@@ -119,6 +134,7 @@ mod tests {
             title_role: role,
             title_amount_cents: Some(150_000),
             title_settled_cents: Some(50_000),
+            title_advance_cents: Some(20_000),
             ..TicketLinkDetail::default()
         }
     }
@@ -188,11 +204,12 @@ mod tests {
     fn a_link_without_amounts_keeps_everything_else() {
         let full = link(TicketLinkKind::Title, Some(titled(Some(TitleRole::Other))));
 
-        let bare = full.without_amounts();
+        let bare = full.showing(LinkAmounts::Hidden);
 
         let detail = bare.detail.as_ref().unwrap();
         assert_eq!(detail.title_amount_cents, None);
         assert_eq!(detail.title_settled_cents, None);
+        assert_eq!(detail.title_advance_cents, None);
         assert_eq!(detail.title_id, full.detail.as_ref().unwrap().title_id);
         assert_eq!(bare.kind, full.kind);
         assert_eq!(bare.record_id, full.record_id);

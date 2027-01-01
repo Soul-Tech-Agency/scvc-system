@@ -27,6 +27,12 @@ use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
+/// Whether what is left of the bill of an operation undone while paid counts as zero (user, FIN-P3):
+/// nobody owes it, and what was paid waits to be returned. No row changes: it is how the bill is read.
+pub const UNDONE_LEFT_ZERO_ACTIVE: bool = false;
+
+pub const BILL_UNDONE: &str = "A operação desta conta foi desfeita, então ela não recebe mais pagamentos. Estorne as baixas dela para fechar a conta.";
+
 /// A member's act: dated today, and refused by the commit when today's month is closed.
 pub fn asked_by(actor: &Actor, reason: ReversalReason) -> ReversalCause {
     ReversalCause {
@@ -134,6 +140,18 @@ pub async fn waits_only_for_its_payments(
 ) -> Result<bool, UseCaseError> {
     Ok(undone_reason(title.origin()).is_some()
         && is_undone(repositories, title.company_id(), title.origin()).await?)
+}
+
+/// Whether nothing more is owed on the bill, because its operation was undone after a payment.
+pub async fn owes_nothing_more(
+    repositories: &Repositories,
+    title: &Title,
+) -> Result<bool, UseCaseError> {
+    Ok(!repositories
+        .titles
+        .undone_bills(title.company_id(), &[title.id()])
+        .await?
+        .is_empty())
 }
 
 /// The bill of an operation undone while paid stays until its last payment is reversed: the act

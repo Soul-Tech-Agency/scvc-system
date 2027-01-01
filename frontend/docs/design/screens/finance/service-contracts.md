@@ -145,11 +145,11 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Sugerir tickets | owner or `service_contract:update`; open | goes to `/comercial/contratos/servico/{id}/sugerir-tickets` |
 | Editar | owner or `service_contract:update`; open (a closed contract has no "Editar"; its edit page is read-only) | goes to `/comercial/contratos/servico/{id}/editar` |
 | Encerrar contrato | owner or `service_contract:update`; open | the confirmation below |
-| Reabrir contrato | owner or `service_contract:update`; closed | the confirmation in `service-contract.md` (AC-5a) |
+| Reabrir contrato | owner only; closed | the confirmation in `service-contract.md` (AC-5a) |
 | Ver histórico | owner or `change_record:read` | `/auditoria/alteracoes?entidade=service_contract&registro={id}` |
 | Remover | owner or `service_contract:delete`; after a `Separator`, `text-destructive`. Always enabled: the list does not know the tickets or statements, so the API decides | the confirmation below |
 
-**Encerrar confirmation (`simple`):** title "Encerrar o contrato de serviço 001/2026 com Prado Cereais?"; text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads. (The contract's page, which knows the links, adds the count; `service-contract.md`.)
+**Encerrar confirmation (`simple`):** title "Encerrar o contrato de serviço 001/2026 com Prado Cereais?"; text "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, o dono precisa reabrir o contrato."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). Success: toast "Contrato encerrado." and the list reloads. (The contract's page, which knows the links, adds the count; `service-contract.md`.)
 
 **Reabrir confirmation (`simple`):** the same as on the contract's page ("Reabrir o contrato de serviço 001/2026 com Prado Cereais?", `service-contract.md`). Success: toast "Contrato reaberto." and the list reloads.
 
@@ -163,7 +163,7 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Contratos de sócios | as in `contracts.md` | none |
 | Open the list; filter; page | changes the URL, then the query | `GET /service-contracts?page=&per_page=&status=&partner_id=&product_id=&harvest_id=&number=&signed=` (`finance_service_contract_list`) |
 | Encerrar contrato | the confirmation above | `POST /service-contracts/{id}/close` (`finance_service_contract_close`) |
-| Reabrir contrato | the confirmation above | `POST /service-contracts/{id}/reopen` with `{ version }` (the list item's `version`; ADR 0034 D13.7) |
+| Reabrir contrato | the confirmation above | `POST /service-contracts/{id}/reopen` with `{ version, reason }` (the list item's `version`; ADR 0034 D13.7) |
 | Remover | the confirmation above | `DELETE /service-contracts/{id}` (`finance_service_contract_remove`) |
 | Limpar filtros | as above | same list call |
 

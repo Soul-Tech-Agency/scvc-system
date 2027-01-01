@@ -929,7 +929,7 @@ async fn a_removal_has_no_body_and_shows_the_record_it_removes() {
     assert!(
         answer["items"][0]["lines"]
             .to_string()
-            .contains("fica registrado, mas não volta para as telas")
+            .contains("fica registrado, e só alguns registros, como contratos e contas bancárias, podem voltar para as telas")
     );
     assert!(answer["items"][0].get("after").is_none());
 }
@@ -988,7 +988,7 @@ async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|line| line == "fica registrado, mas não volta para as telas"),
+            .any(|line| line == "fica registrado, e só alguns registros, como contratos e contas bancárias, podem voltar para as telas"),
         "{item}"
     );
     assert_eq!(item["detail"]["partner"], "Produtor");
@@ -1051,25 +1051,29 @@ async fn an_estorno_reason_cannot_pass_for_a_line_of_the_system_and_shows_whole(
 
 #[tokio::test]
 async fn an_estorno_typed_by_mistake_says_what_the_member_states() {
-    let (server, _) = full_with_settlement().await;
-    let stated = crate::enrichers::NO_MONEY_MOVED;
-    let mut item = estorno();
-    item["body"] = json!({ "reason": "Digitei na conta errada.", "no_money_moved": true });
+    for (field, stated) in [
+        ("no_money_moved", crate::enrichers::NO_MONEY_MOVED),
+        ("wrong_data", crate::enrichers::WRONG_DATA),
+    ] {
+        let (server, _) = full_with_settlement().await;
+        let mut item = estorno();
+        item["body"] = json!({ "reason": "Digitei na conta errada.", (field): true });
 
-    let (error, answer) = preview(&server, FULL, json!([item.clone()])).await;
+        let (error, answer) = preview(&server, FULL, json!([item.clone()])).await;
 
-    assert!(!error, "{answer}");
-    let write = &answer["apply"]["items"][0];
-    assert_eq!(write["body"]["no_money_moved"], true);
-    for shown in [&answer["items"][0]["lines"], &write["summary"]] {
-        assert!(shown.to_string().contains(stated), "{shown}");
+        assert!(!error, "{answer}");
+        let write = &answer["apply"]["items"][0];
+        assert_eq!(write["body"][field], true);
+        for shown in [&answer["items"][0]["lines"], &write["summary"]] {
+            assert!(shown.to_string().contains(stated), "{shown}");
+        }
+        item["body"]["reason"] = json!("engano");
+        let (error, answer) = preview(&server, FULL, json!([item])).await;
+        assert!(error, "{answer}");
+        let (error, answer) = preview(&server, FULL, json!([estorno()])).await;
+        assert!(!error, "{answer}");
+        assert!(!answer.to_string().contains(stated), "{answer}");
     }
-    item["body"]["reason"] = json!("engano");
-    let (error, answer) = preview(&server, FULL, json!([item])).await;
-    assert!(error, "{answer}");
-    let (error, answer) = preview(&server, FULL, json!([estorno()])).await;
-    assert!(!error, "{answer}");
-    assert!(!answer.to_string().contains(stated), "{answer}");
 }
 
 #[tokio::test]
@@ -1100,7 +1104,7 @@ async fn an_entry_is_reversed_only_with_a_reason() {
     ] {
         assert!(lines.contains(shown), "{lines}");
     }
-    assert!(!lines.contains("não volta para as telas"), "{lines}");
+    assert!(!lines.contains("voltar para as telas"), "{lines}");
     for body in [json!({}), json!({ "reason": "engano" })] {
         let (error, answer) = preview(&server, FULL, remove(body)).await;
         assert!(error, "{answer}");
@@ -1145,7 +1149,7 @@ async fn a_contract_is_removed_only_with_a_reason_and_a_removed_one_takes_no_wri
     ] {
         assert!(lines.contains(shown), "{lines}");
     }
-    assert!(!lines.contains("não volta para as telas"), "{lines}");
+    assert!(!lines.contains("voltar para as telas"), "{lines}");
     for body in [json!({}), json!({ "reason": "engano" })] {
         let (error, answer) = preview(&live, FULL, remove(body)).await;
         assert!(error, "{answer}");

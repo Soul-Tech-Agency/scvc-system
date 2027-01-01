@@ -30,7 +30,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { NETWORK_ERROR_MESSAGE, errorMessage, isApiError, isNetworkError } from "@/lib/api/api-error";
 import { sayReadError } from "@/lib/api/say-read-error";
 import { DATE_MESSAGES } from "@/lib/form-schemas";
@@ -129,7 +129,7 @@ export const STATEMENT_FORM_TEXTS = {
   back: "Voltar ao contrato",
   reopen: "Reabrir contrato",
   closed:
-    "Este contrato de serviço está encerrado e não aceita novas medições. Reabra o contrato para cobrar de novo.",
+    "Este contrato de serviço está encerrado e não aceita novas medições. Para cobrar de novo, o dono precisa reabrir o contrato.",
   noLinksTitle: "Nenhum ticket vinculado",
   noLinksText: "Vincule os tickets do cliente antes de gerar a medição.",
   seeTicket: "Ver ticket",
@@ -379,6 +379,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const canSuggest = useCan("service_contract:update");
+  const isOwner = useIsOwner();
   const canTickets = useCan("ticket:read");
   const [today] = useState(() => todayInBrasilia());
   const [mode, setMode] = useState<Mode>("period");
@@ -549,7 +550,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
   const serviceTypes = contract.lines.map((line) => line.service_type);
   const canConfirm = preview !== null && !stale && billable > 0 && !previewMutation.isPending;
   const calcPrimary = !preview || stale;
-  const reopenButton = canSuggest ? (
+  const reopenButton = isOwner ? (
     <Button type="button" variant="outline" className="text-foreground" onClick={() => setReopening(true)}>
       {STATEMENT_FORM_TEXTS.reopen}
     </Button>
@@ -841,7 +842,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
 }
 
 function ClosedNotice({ contract }: { contract: ServiceContract }) {
-  const canUpdate = useCan("service_contract:update");
+  const isOwner = useIsOwner();
   const queryClient = useQueryClient();
   const [reopening, setReopening] = useState(false);
   return (
@@ -853,7 +854,7 @@ function ClosedNotice({ contract }: { contract: ServiceContract }) {
           <Button asChild variant="outline">
             <Link href={serviceContractPath(contract.id)}>{STATEMENT_FORM_TEXTS.back}</Link>
           </Button>
-          {canUpdate ? (
+          {isOwner ? (
             <Button type="button" variant="outline" onClick={() => setReopening(true)}>
               {STATEMENT_FORM_TEXTS.reopen}
             </Button>

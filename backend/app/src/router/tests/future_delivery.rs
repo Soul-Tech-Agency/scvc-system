@@ -2,8 +2,11 @@
 //! AC-9 to AC-13).
 #![allow(clippy::unwrap_used)]
 
+use shared_kernel::nfe::{AccessKey, check_digit};
+
 use super::fix_invoice_detail_matching::{World, access_key, note_xml_of};
 use super::qa_partner_incomplete::second_company;
+use super::titles_from_notes::attach;
 use super::*;
 
 /// The note of the whole value.
@@ -67,6 +70,7 @@ async fn a_trip_note_shows_its_sale_and_joins_its_purchase(pool: PgPool) {
         before["data"],
         json!({
             "kind": "trip",
+            "company_role": "recipient",
             "invoice_note": { "id": null, "number": "1234" },
             "link_suggestion": null,
             "another_input_purchase": false
@@ -77,6 +81,7 @@ async fn a_trip_note_shows_its_sale_and_joins_its_purchase(pool: PgPool) {
         found["data"],
         json!({
             "kind": "trip",
+            "company_role": "recipient",
             "invoice_note": { "id": sale, "number": "1234" },
             "link_suggestion": { "kind": "input_purchase", "id": purchase },
             "another_input_purchase": false
@@ -88,6 +93,7 @@ async fn a_trip_note_shows_its_sale_and_joins_its_purchase(pool: PgPool) {
         own["data"],
         json!({
             "kind": "invoice",
+            "company_role": "recipient",
             "invoice_note": null,
             "link_suggestion": null,
             "another_input_purchase": false
@@ -95,6 +101,32 @@ async fn a_trip_note_shows_its_sale_and_joins_its_purchase(pool: PgPool) {
     );
     let (_, titles) = world.call("GET", "/titles", None).await;
     assert_eq!(titles["meta"]["total"], 0, "{titles}");
+}
+
+/// N issued by the company outside the system, and kept by hand.
+#[sqlx::test]
+async fn a_note_attached_by_hand_says_that_the_company_sells(pool: PgPool) {
+    let world = World::start(pool).await;
+    let body = format!("4126101122233300018155001{N:09}1{N:08}");
+    let digit = check_digit(body.as_bytes());
+    let key = AccessKey::new(&format!("{body}{digit}")).unwrap();
+    let xml = String::from_utf8(note_xml_of(&key, "1500.00", DUPLICATA))
+        .unwrap()
+        .replace("<emit><CNPJ>45723174000110", "<emit><CNPJ>11222333000181")
+        .replace("<dest><CNPJ>11222333000181", "<dest><CNPJ>45723174000110")
+        .replace(
+            "<total>",
+            "<det><prod><CFOP>5922</CFOP></prod></det><total>",
+        );
+    let (status, note) = attach(&world, &[("xml", Some("nota.xml"), xml.as_bytes())]).await;
+    assert_eq!(status, StatusCode::CREATED, "{note}");
+
+    let path = sale_of(note["data"]["id"].as_str().unwrap());
+    let (status, sale) = world.call("GET", &path, None).await;
+
+    assert_eq!(status, StatusCode::OK, "{sale}");
+    assert_eq!(sale["data"]["kind"], "invoice", "{sale}");
+    assert_eq!(sale["data"]["company_role"], "issuer", "{sale}");
 }
 
 #[sqlx::test]

@@ -3,6 +3,7 @@ import { harvestText } from "@/lib/records/harvests";
 import { formatQuantity, type QuantityUnit } from "@/lib/units";
 
 import type { ErrorBalance } from "../lib/error-balance";
+import { grainQuantity } from "../lib/manual-reversal";
 
 export const CONFIRM_QUESTION = "Lançar assim?";
 
@@ -54,7 +55,7 @@ export function exitBalanceText({
         ? `na ${harvestText(harvestName)}`
         : "nesta safra";
   const where = grain ? `${product} ${harvest}` : product;
-  return `O saldo ${partnerSubject(partnerName)} ${where} vai ficar em ${formatQuantity(resulting, grain ? "sc" : unit)}.`;
+  return `O saldo ${partnerSubject(partnerName)} ${where} vai ficar em ${grain ? grainQuantity(resulting) : formatQuantity(resulting, unit)}.`;
 }
 
 export function negativeConfirmContent(input: NegativeConfirmInput): NegativeBalanceContent | null {

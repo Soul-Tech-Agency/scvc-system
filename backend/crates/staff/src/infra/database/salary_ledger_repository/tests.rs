@@ -95,9 +95,9 @@ impl Pg {
         Arc::new(PgTimePunchRepository::new(self.pool.clone()))
     }
 
-    /// Carlos, Registrado since 2024, R$ 2.500,00 set on 04/11/2026: November and
+    /// Cassio, Registrado since 2024, R$ 2.500,00 set on 04/11/2026: November and
     /// December requested.
-    async fn carlos(&self) -> Employee {
+    async fn cassio(&self) -> Employee {
         RegisterEmployeeUseCase::new(
             self.employees(),
             Arc::new(self.world.partners()),
@@ -107,7 +107,7 @@ impl Pg {
         .handle(
             &owner(self.world.company_id),
             RegisterEmployeeRequest {
-                partner_id: self.world.carlos_partner,
+                partner_id: self.world.cassio_partner,
                 kind: Some("registered".to_string()),
                 user_id: None,
                 job_title: Some("Operador".to_string()),
@@ -231,23 +231,23 @@ async fn a_register_writes_the_terms_the_months_their_requests_and_the_audit_tog
 ) {
     let pg = Pg::new(&pool).await;
 
-    let carlos = pg.carlos().await;
+    let cassio = pg.cassio().await;
 
     let stored = pg
         .employees()
-        .find_by_id(pg.world.company_id, carlos.id())
+        .find_by_id(pg.world.company_id, cassio.id())
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(stored.salary(), carlos.salary());
+    assert_eq!(stored.salary(), cassio.salary());
     assert_eq!(
-        pg.statuses(&carlos).await,
+        pg.statuses(&cassio).await,
         [
             ("2026-11".to_string(), SalaryLaunchStatus::Requested),
             ("2026-12".to_string(), SalaryLaunchStatus::Requested),
         ]
     );
-    let november = pg.launch(&carlos, "2026-11").await;
+    let november = pg.launch(&cassio, "2026-11").await;
     assert_eq!(november.due_on(), date("2026-11-07"));
     assert_eq!(november.reference_month().label(), "2026-10");
     assert_eq!(november.version(), 1);
@@ -256,7 +256,7 @@ async fn a_register_writes_the_terms_the_months_their_requests_and_the_audit_tog
     assert_eq!(requests[0]["launch_id"], json!(november.id()));
     assert_eq!(requests[0]["reference_month"], "2026-10-01");
     assert_eq!(requests[0]["due_on"], "2026-11-07");
-    assert_eq!(requests[0]["partner_id"], json!(pg.world.carlos_partner));
+    assert_eq!(requests[0]["partner_id"], json!(pg.world.cassio_partner));
     let set = actions(&pool, "staff.employee.salary_set").await;
     assert_eq!(set.len(), 1);
     assert_eq!(set[0]["read_permission"], "employee_payment:read");
@@ -319,15 +319,15 @@ async fn a_change_of_kind_writes_both_records_and_keeps_the_access(pool: PgPool)
     assert!(events(&pool, "EmployeeTerminated").await.is_empty());
 }
 
-/// Carlos, with November launched, becomes a contractor from 01/11 on: the new record's
+/// Cassio, with November launched, becomes a contractor from 01/11 on: the new record's
 /// November waits for the old one's cancellation.
 async fn contractor_waiting(pg: &Pg) -> (Employee, Employee) {
-    let carlos = pg.carlos().await;
-    let december = pg.launch(&carlos, "2026-12").await;
+    let cassio = pg.cassio().await;
+    let december = pg.launch(&cassio, "2026-12").await;
     pg.deliver(&pg.registered(&december)).await;
     let finance = pg.world.finance().salary_paid(
         pg.world.company_id,
-        pg.world.carlos_partner,
+        pg.world.cassio_partner,
         date("2026-11-01"),
     );
     let contractor = ChangeEmployeeKindUseCase::new(
@@ -343,7 +343,7 @@ async fn contractor_waiting(pg: &Pg) -> (Employee, Employee) {
     .handle(
         &owner(pg.world.company_id),
         ChangeEmployeeKindRequest {
-            id: carlos.id(),
+            id: cassio.id(),
             kind: Some("contractor".to_string()),
             starts_on: Some(date("2026-11-01")),
             salary: Some(300_000),
@@ -357,14 +357,14 @@ async fn contractor_waiting(pg: &Pg) -> (Employee, Employee) {
     .data;
     let waiting = pg.launch(&contractor, "2026-12").await;
     assert_eq!(waiting.rejection_code(), Some("waiting_cancellation"));
-    (carlos, contractor)
+    (cassio, contractor)
 }
 
 #[sqlx::test(migrations = false)]
 async fn a_month_waits_for_the_cancellation_of_the_persons_other_record(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, contractor) = contractor_waiting(&pg).await;
-    let old = pg.launch(&carlos, "2026-12").await;
+    let (cassio, contractor) = contractor_waiting(&pg).await;
+    let old = pg.launch(&cassio, "2026-12").await;
     assert_eq!(old.status(), SalaryLaunchStatus::Withdrawing);
     let asked = events(&pool, "EmployeeSalaryLaunchRequested").await.len();
 
@@ -387,17 +387,17 @@ async fn a_month_waits_for_the_cancellation_of_the_persons_other_record(pool: Pg
 #[sqlx::test(migrations = false)]
 async fn a_rehire_in_the_month_of_the_old_salary_writes_it_as_not_launched(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let december = pg.launch(&carlos, "2026-12").await;
+    let cassio = pg.cassio().await;
+    let december = pg.launch(&cassio, "2026-12").await;
     pg.deliver(&pg.registered(&december)).await;
     sqlx::query("UPDATE staff.employees SET terminated_on = '2026-11-10' WHERE id = $1")
-        .bind(carlos.id())
+        .bind(cassio.id())
         .execute(&pool)
         .await
         .unwrap();
     let finance = pg.world.finance().salary_paid(
         pg.world.company_id,
-        pg.world.carlos_partner,
+        pg.world.cassio_partner,
         date("2026-11-01"),
     );
 
@@ -413,7 +413,7 @@ async fn a_rehire_in_the_month_of_the_old_salary_writes_it_as_not_launched(pool:
     .handle(
         &owner(pg.world.company_id),
         RegisterEmployeeRequest {
-            partner_id: pg.world.carlos_partner,
+            partner_id: pg.world.cassio_partner,
             kind: Some("registered".to_string()),
             user_id: None,
             job_title: Some("Operador".to_string()),
@@ -435,7 +435,7 @@ async fn a_rehire_in_the_month_of_the_old_salary_writes_it_as_not_launched(pool:
     assert_eq!(held.status(), SalaryLaunchStatus::Rejected);
     assert_eq!(held.rejection_code(), Some("other_record_salary"));
     assert_eq!(
-        pg.launch(&carlos, "2026-12").await.status(),
+        pg.launch(&cassio, "2026-12").await.status(),
         SalaryLaunchStatus::Launched
     );
 }
@@ -443,7 +443,7 @@ async fn a_rehire_in_the_month_of_the_old_salary_writes_it_as_not_launched(pool:
 #[sqlx::test(migrations = false)]
 async fn the_daily_job_asks_a_waiting_month_whose_answer_was_missed(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let (carlos, contractor) = contractor_waiting(&pg).await;
+    let (cassio, contractor) = contractor_waiting(&pg).await;
     let run = || {
         LaunchSalariesUseCase::new(
             Arc::new(pg.ledger()),
@@ -468,7 +468,7 @@ async fn the_daily_job_asks_a_waiting_month_whose_answer_was_missed(pool: PgPool
     );
 
     sqlx::query("UPDATE staff.salary_launches SET status = 'withdrawn' WHERE id = $1")
-        .bind(pg.launch(&carlos, "2026-12").await.id())
+        .bind(pg.launch(&cassio, "2026-12").await.id())
         .execute(&pool)
         .await
         .unwrap();
@@ -486,12 +486,12 @@ async fn the_daily_job_asks_a_waiting_month_whose_answer_was_missed(pool: PgPool
 #[sqlx::test(migrations = false)]
 async fn finance_answers_are_applied_once_and_bump_the_version(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
 
     pg.deliver(&pg.registered(&november)).await;
 
-    let launched = pg.launch(&carlos, "2026-11").await;
+    let launched = pg.launch(&cassio, "2026-11").await;
     assert_eq!(launched.status(), SalaryLaunchStatus::Launched);
     assert_eq!(launched.version(), 2);
     assert!(launched.title_id().is_some());
@@ -504,8 +504,8 @@ async fn finance_answers_are_applied_once_and_bump_the_version(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn an_answer_for_another_company_is_acknowledged_with_no_write(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
 
     pg.deliver(&ScheduledSalaryRegistered {
         company_id: Uuid::now_v7(),
@@ -513,7 +513,7 @@ async fn an_answer_for_another_company_is_acknowledged_with_no_write(pool: PgPoo
     })
     .await;
 
-    assert_eq!(pg.launch(&carlos, "2026-11").await, november);
+    assert_eq!(pg.launch(&cassio, "2026-11").await, november);
     assert!(
         actions(&pool, "staff.employee.salary_launch")
             .await
@@ -538,18 +538,18 @@ async fn an_answer_for_an_unknown_launch_is_acknowledged(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn terminate_racing_scheduled_salary_registered_still_withdraws(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let december = pg.launch(&carlos, "2026-12").await;
+    let cassio = pg.cassio().await;
+    let december = pg.launch(&cassio, "2026-12").await;
 
     // A: terminate holds the employee row.
     let mut tx_a = pool.begin().await.unwrap();
-    let mut terminated = carlos.clone();
+    let mut terminated = cassio.clone();
     terminated
         .terminate(Some(date("2026-10-31")), None)
         .unwrap();
     let actor = owner(pg.world.company_id);
     let terminate_action =
-        ActionPerformed::new(&actor, "staff.employee.terminate", "employee", carlos.id());
+        ActionPerformed::new(&actor, "staff.employee.terminate", "employee", cassio.id());
     let effects = save_in(
         &mut tx_a,
         &terminated,
@@ -583,7 +583,7 @@ async fn terminate_racing_scheduled_salary_registered_still_withdraws(pool: PgPo
     tx_a.commit().await.unwrap();
     b.await.unwrap().unwrap();
 
-    let stored = pg.launch(&carlos, "2026-12").await;
+    let stored = pg.launch(&cassio, "2026-12").await;
     assert_eq!(stored.status(), SalaryLaunchStatus::Withdrawing);
     assert_eq!(stored.version(), december.version() + 2);
     let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
@@ -598,8 +598,8 @@ async fn terminate_racing_scheduled_salary_registered_still_withdraws_when_the_a
     pool: PgPool,
 ) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let december = pg.launch(&carlos, "2026-12").await;
+    let cassio = pg.cassio().await;
+    let december = pg.launch(&cassio, "2026-12").await;
 
     // B: finance's answer holds the employee row.
     let mut tx_b = pool.begin().await.unwrap();
@@ -625,13 +625,13 @@ async fn terminate_racing_scheduled_salary_registered_still_withdraws_when_the_a
     // A: the terminate use case must wait for B, then must not fail.
     let usecase = pg.terminate_usecase("2026-11-10");
     let company_id = pg.world.company_id;
-    let carlos_id = carlos.id();
+    let cassio_id = cassio.id();
     let a = tokio::spawn(async move {
         usecase
             .handle(
                 &owner(company_id),
                 TerminateEmployeeRequest {
-                    id: carlos_id,
+                    id: cassio_id,
                     terminated_on: Some(date("2026-10-31")),
                 },
             )
@@ -645,7 +645,7 @@ async fn terminate_racing_scheduled_salary_registered_still_withdraws_when_the_a
     let withdrawn_months: Result<usize, UseCaseError> = a.await.unwrap();
     assert_eq!(withdrawn_months.unwrap(), 1);
 
-    let stored = pg.launch(&carlos, "2026-12").await;
+    let stored = pg.launch(&cassio, "2026-12").await;
     assert_eq!(stored.status(), SalaryLaunchStatus::Withdrawing);
     assert_eq!(stored.version(), december.version() + 2);
     let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
@@ -657,9 +657,9 @@ async fn terminate_racing_scheduled_salary_registered_still_withdraws_when_the_a
 #[sqlx::test(migrations = false)]
 async fn a_removed_employee_gets_his_cancellations_and_is_then_purged(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
+    let cassio = pg.cassio().await;
     for month in ["2026-11", "2026-12"] {
-        let launch = pg.launch(&carlos, month).await;
+        let launch = pg.launch(&cassio, month).await;
         pg.deliver(&pg.registered(&launch)).await;
     }
     let purge = PurgeEmployeeUseCase::new(
@@ -672,7 +672,7 @@ async fn a_removed_employee_gets_his_cancellations_and_is_then_purged(pool: PgPo
     let boss = owner(pg.world.company_id);
 
     let refused = purge
-        .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+        .handle(&boss, PurgeEmployeeRequest { id: cassio.id() })
         .await;
     RemoveEmployeeUseCase::new(
         pg.employees(),
@@ -681,14 +681,14 @@ async fn a_removed_employee_gets_his_cancellations_and_is_then_purged(pool: PgPo
         Arc::new(pg.world.memberships()),
         pg.ports("2026-11-10"),
     )
-    .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+    .handle(&boss, RemoveEmployeeRequest { id: cassio.id() })
     .await
     .unwrap();
     let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
     assert_eq!(withdrawn.len(), 2);
     assert!(withdrawn.iter().all(|event| event["reason"] == "removed"));
     for month in ["2026-11", "2026-12"] {
-        let launch = pg.launch(&carlos, month).await;
+        let launch = pg.launch(&cassio, month).await;
         pg.deliver(&ScheduledSalaryCanceled {
             company_id: pg.world.company_id,
             launch_id: launch.id(),
@@ -696,14 +696,14 @@ async fn a_removed_employee_gets_his_cancellations_and_is_then_purged(pool: PgPo
         .await;
     }
     assert_eq!(
-        pg.statuses(&carlos).await,
+        pg.statuses(&cassio).await,
         [
             ("2026-11".to_string(), SalaryLaunchStatus::Withdrawn),
             ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
         ]
     );
     purge
-        .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+        .handle(&boss, PurgeEmployeeRequest { id: cassio.id() })
         .await
         .unwrap();
 
@@ -725,9 +725,9 @@ async fn a_removed_employee_gets_his_cancellations_and_is_then_purged(pool: PgPo
 #[sqlx::test(migrations = false)]
 async fn the_repository_purge_refuses_live_launches_under_the_lock(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
+    let cassio = pg.cassio().await;
 
-    let result = pg.employees().purge(&carlos, &action(carlos.id())).await;
+    let result = pg.employees().purge(&cassio, &action(cassio.id())).await;
 
     assert!(matches!(result, Err(RepositoryError::Conflict(_))));
     assert_eq!(pg.count("salary_launches").await, 2);
@@ -736,7 +736,7 @@ async fn the_repository_purge_refuses_live_launches_under_the_lock(pool: PgPool)
 #[sqlx::test(migrations = false)]
 async fn the_job_launches_the_new_month_once_and_records_its_run(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
+    let cassio = pg.cassio().await;
     let run = |day: &str| {
         LaunchSalariesUseCase::new(
             Arc::new(pg.ledger()),
@@ -761,7 +761,7 @@ async fn the_job_launches_the_new_month_once_and_records_its_run(pool: PgPool) {
     assert_eq!((first.launched, again.launched), (1, 0));
     assert_eq!(first.employees, 1);
     assert_eq!(
-        pg.launch(&carlos, "2027-01").await.due_on(),
+        pg.launch(&cassio, "2027-01").await.due_on(),
         date("2027-01-07")
     );
     let runs = actions(&pool, "staff.salary_launch_run").await;
@@ -772,8 +772,8 @@ async fn the_job_launches_the_new_month_once_and_records_its_run(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_job_asks_again_a_request_stuck_for_a_day(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
 
     LaunchSalariesUseCase::new(
         Arc::new(pg.ledger()),
@@ -788,7 +788,7 @@ async fn the_job_asks_again_a_request_stuck_for_a_day(pool: PgPool) {
     .await
     .unwrap();
 
-    let after = pg.launch(&carlos, "2026-11").await;
+    let after = pg.launch(&cassio, "2026-11").await;
     assert_eq!(after.attempts(), 2);
     assert_eq!(after.version(), november.version() + 1);
     assert_eq!(
@@ -800,10 +800,10 @@ async fn the_job_asks_again_a_request_stuck_for_a_day(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_partner_purge_drops_the_terms_and_keeps_the_ledger(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
+    let cassio = pg.cassio().await;
 
     pg.deliver(&PartnerPurged {
-        partner_id: pg.world.carlos_partner,
+        partner_id: pg.world.cassio_partner,
         company_id: pg.world.company_id,
     })
     .await;
@@ -812,7 +812,7 @@ async fn a_partner_purge_drops_the_terms_and_keeps_the_ledger(pool: PgPool) {
     assert_eq!(pg.count("salary_launches").await, 2);
     let stored = pg
         .employees()
-        .find_by_id(pg.world.company_id, carlos.id())
+        .find_by_id(pg.world.company_id, cassio.id())
         .await
         .unwrap()
         .unwrap();
@@ -822,7 +822,7 @@ async fn a_partner_purge_drops_the_terms_and_keeps_the_ledger(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_company_purge_deletes_the_terms_and_the_ledger(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    pg.carlos().await;
+    pg.cassio().await;
     let other = Pg {
         pool: pool.clone(),
         world: World::new(),
@@ -833,7 +833,7 @@ async fn a_company_purge_deletes_the_terms_and_the_ledger(pool: PgPool) {
             .await
             .unwrap();
     }
-    other.carlos().await;
+    other.cassio().await;
 
     pg.deliver(&CompanyPurged {
         company_id: pg.world.company_id,
@@ -941,7 +941,7 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_the_job_keeps_two_months_ahead_across_month_turns_in_brasilia_time(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
+        let cassio = pg.cassio().await;
 
         let late_november = at(date("2026-11-30"), "23:30");
         let before = run_job(&pg, late_november).await;
@@ -957,7 +957,7 @@ mod qa {
         assert_eq!(december_again.launched, 0);
         assert_eq!(january.launched, 1);
         assert_eq!(
-            pg.statuses(&carlos).await,
+            pg.statuses(&cassio).await,
             [
                 requested("2026-11"),
                 requested("2026-12"),
@@ -966,11 +966,11 @@ mod qa {
             ]
         );
         assert_eq!(
-            pg.launch(&carlos, "2027-02").await.due_on(),
+            pg.launch(&cassio, "2027-02").await.due_on(),
             date("2027-02-05")
         );
         assert_eq!(
-            pg.launch(&carlos, "2027-02")
+            pg.launch(&cassio, "2027-02")
                 .await
                 .reference_month()
                 .label(),
@@ -1157,15 +1157,15 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn an_edited_amount_is_stored_with_what_the_salary_gives(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let launch = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let launch = pg.launch(&cassio, "2026-12").await;
         pg.deliver(&pg.registered(&launch)).await;
 
         EditSalaryLaunchAmountUseCase::new(pg.employees(), pg.ports("2026-11-10"))
             .handle(
                 &owner(pg.world.company_id),
                 EditSalaryLaunchAmountRequest {
-                    employee_id: carlos.id(),
+                    employee_id: cassio.id(),
                     launch_id: launch.id(),
                     amount: Some(launch.amount() - 50_000),
                     reason: Some("Faltas".to_string()),
@@ -1174,7 +1174,7 @@ mod qa {
             .await
             .unwrap();
 
-        let stored = pg.launch(&carlos, "2026-12").await;
+        let stored = pg.launch(&cassio, "2026-12").await;
         assert_eq!(stored.amount(), launch.amount());
         assert_eq!(stored.pending_amount(), Some(launch.amount() - 50_000));
         assert_eq!(stored.scheduled_amount(), Some(launch.amount()));
@@ -1183,8 +1183,8 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn a_stop_is_stored_and_a_resume_closes_it(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let launch = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let launch = pg.launch(&cassio, "2026-12").await;
         pg.deliver(&pg.registered(&launch)).await;
         let actor = owner(pg.world.company_id);
 
@@ -1192,7 +1192,7 @@ mod qa {
             .handle(
                 &actor,
                 StopSalaryLaunchesRequest {
-                    employee_id: carlos.id(),
+                    employee_id: cassio.id(),
                     month: Some("2026-11".to_string()),
                     only_this_month: false,
                     reason: Some("Afastado".to_string()),
@@ -1201,7 +1201,7 @@ mod qa {
             .await
             .unwrap();
 
-        let stopped = pg.launch(&carlos, "2026-12").await;
+        let stopped = pg.launch(&cassio, "2026-12").await;
         assert_eq!(stopped.status(), SalaryLaunchStatus::Withdrawing);
         assert_eq!(stopped.cancel_reason(), Some("stopped"));
 
@@ -1209,7 +1209,7 @@ mod qa {
             .handle(
                 &actor,
                 ResumeSalaryLaunchesRequest {
-                    employee_id: carlos.id(),
+                    employee_id: cassio.id(),
                     month: Some("2026-12".to_string()),
                 },
             )
@@ -1219,7 +1219,7 @@ mod qa {
         assert_eq!(resumed.launched_months.len(), 1);
         let stored = pg
             .ledger()
-            .stops(pg.world.company_id, carlos.id())
+            .stops(pg.world.company_id, cassio.id())
             .await
             .unwrap();
         assert_eq!(stored, resumed.data);
@@ -1229,7 +1229,7 @@ mod qa {
         );
         let elsewhere = pg
             .ledger()
-            .stops(Uuid::now_v7(), carlos.id())
+            .stops(Uuid::now_v7(), cassio.id())
             .await
             .unwrap();
         assert!(elsewhere.rows().is_empty());
@@ -1286,9 +1286,9 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_a_raise_reaches_only_unlaunched_months_and_rejected_ones(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let november = pg.launch(&carlos, "2026-11").await;
-        let december = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let november = pg.launch(&cassio, "2026-11").await;
+        let december = pg.launch(&cassio, "2026-12").await;
         pg.deliver(&pg.registered(&november)).await;
         pg.deliver(&ScheduledSalaryRejected {
             company_id: pg.world.company_id,
@@ -1302,7 +1302,7 @@ mod qa {
                 &owner(pg.world.company_id),
                 UpdateEmployeeRequest {
                     salary: Some(Some(270_000)),
-                    ..UpdateEmployeeRequest::new(carlos.id())
+                    ..UpdateEmployeeRequest::new(cassio.id())
                 },
             )
             .await
@@ -1310,14 +1310,14 @@ mod qa {
         run_job(&pg, at(date("2026-12-01"), "00:05")).await;
 
         assert_eq!(
-            amounts(&pg, &carlos).await,
+            amounts(&pg, &cassio).await,
             [
                 ("2026-11".to_string(), 250_000, date("2026-11-07")),
                 ("2026-12".to_string(), 270_000, date("2026-12-05")),
                 ("2027-01".to_string(), 270_000, date("2027-01-07")),
             ]
         );
-        let retried = pg.launch(&carlos, "2026-12").await;
+        let retried = pg.launch(&cassio, "2026-12").await;
         assert_eq!(retried.id(), december.id(), "same launch_id for finance");
         assert_eq!(retried.status(), SalaryLaunchStatus::Requested);
         // Asked again on the raise (10/11), then once more by the job of 01/12 because
@@ -1344,8 +1344,8 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_the_job_retries_on_its_own_clock_and_never_twice_the_same_run(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await; // asked on 04/11 10:00
-        let november = pg.launch(&carlos, "2026-11").await;
+        let cassio = pg.cassio().await; // asked on 04/11 10:00
+        let november = pg.launch(&cassio, "2026-11").await;
         pg.deliver(&ScheduledSalaryRejected {
             company_id: pg.world.company_id,
             launch_id: november.id(),
@@ -1367,8 +1367,8 @@ mod qa {
         // 05/11 00:05 (24 h exactly, not older): only December.
         assert_eq!(two_days.retried, 1);
 
-        let nov = pg.launch(&carlos, "2026-11").await;
-        let dec = pg.launch(&carlos, "2026-12").await;
+        let nov = pg.launch(&cassio, "2026-11").await;
+        let dec = pg.launch(&cassio, "2026-12").await;
         assert_eq!((nov.id(), nov.attempts()), (november.id(), 2));
         assert_eq!(dec.attempts(), 2);
         assert_eq!(dec.status(), SalaryLaunchStatus::Requested);
@@ -1379,9 +1379,9 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_terminate_then_undo_before_the_answer_keeps_the_month(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let november = pg.launch(&carlos, "2026-11").await;
-        let december = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let november = pg.launch(&cassio, "2026-11").await;
+        let december = pg.launch(&cassio, "2026-12").await;
         pg.deliver(&pg.registered(&november)).await;
 
         let terminated = pg
@@ -1389,7 +1389,7 @@ mod qa {
             .handle(
                 &owner(pg.world.company_id),
                 TerminateEmployeeRequest {
-                    id: carlos.id(),
+                    id: cassio.id(),
                     terminated_on: Some(date("2026-10-31")),
                 },
             )
@@ -1404,7 +1404,7 @@ mod qa {
             ["2026-12"]
         );
         assert!(
-            pg.launch(&carlos, "2026-12")
+            pg.launch(&cassio, "2026-12")
                 .await
                 .withdrawal_requested_at()
                 .is_some()
@@ -1415,7 +1415,7 @@ mod qa {
                 &owner(pg.world.company_id),
                 UpdateEmployeeRequest {
                     terminated_on: Some(None),
-                    ..UpdateEmployeeRequest::new(carlos.id())
+                    ..UpdateEmployeeRequest::new(cassio.id())
                 },
             )
             .await
@@ -1423,7 +1423,7 @@ mod qa {
         pg.deliver(&pg.registered(&december)).await;
 
         assert_eq!(
-            pg.statuses(&carlos).await,
+            pg.statuses(&cassio).await,
             [
                 ("2026-11".to_string(), SalaryLaunchStatus::Launched),
                 ("2026-12".to_string(), SalaryLaunchStatus::Launched),
@@ -1441,21 +1441,21 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_terminate_cancel_then_undo_relaunches_the_month_once(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let december = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let december = pg.launch(&cassio, "2026-12").await;
         pg.deliver(&pg.registered(&december)).await;
         pg.terminate_usecase("2026-11-10")
             .handle(
                 &owner(pg.world.company_id),
                 TerminateEmployeeRequest {
-                    id: carlos.id(),
+                    id: cassio.id(),
                     terminated_on: Some(date("2026-10-31")),
                 },
             )
             .await
             .unwrap();
         assert_eq!(
-            pg.launch(&carlos, "2026-12").await.status(),
+            pg.launch(&cassio, "2026-12").await.status(),
             SalaryLaunchStatus::Withdrawing
         );
         pg.deliver(&ScheduledSalaryCanceled {
@@ -1471,14 +1471,14 @@ mod qa {
                 &owner(pg.world.company_id),
                 UpdateEmployeeRequest {
                     terminated_on: Some(None),
-                    ..UpdateEmployeeRequest::new(carlos.id())
+                    ..UpdateEmployeeRequest::new(cassio.id())
                 },
             )
             .await
             .unwrap();
         run_job(&pg, moment("2026-11-14")).await;
 
-        let live: Vec<_> = amounts(&pg, &carlos).await;
+        let live: Vec<_> = amounts(&pg, &cassio).await;
         assert_eq!(
             live.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
             ["2026-11", "2026-12"]
@@ -1488,7 +1488,7 @@ mod qa {
             3,
             "the withdrawn row stays"
         );
-        let new_december = pg.launch(&carlos, "2026-12").await;
+        let new_december = pg.launch(&cassio, "2026-12").await;
         assert_ne!(new_december.id(), december.id());
         assert_eq!(new_december.status(), SalaryLaunchStatus::Requested);
     }
@@ -1499,13 +1499,13 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_removed_employee_requested_months_follow_every_answer_then_purge(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let november = pg.launch(&carlos, "2026-11").await;
-        let december = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let november = pg.launch(&cassio, "2026-11").await;
+        let december = pg.launch(&cassio, "2026-12").await;
         let boss = owner(pg.world.company_id);
 
         let removed = remove_usecase(&pg, "2026-11-05")
-            .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+            .handle(&boss, RemoveEmployeeRequest { id: cassio.id() })
             .await
             .unwrap();
         assert_eq!(removed.withdrawn_months.len(), 2);
@@ -1516,7 +1516,7 @@ mod qa {
             "no withdrawal before finance answered the request"
         );
         let refused = purge_usecase(&pg)
-            .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+            .handle(&boss, PurgeEmployeeRequest { id: cassio.id() })
             .await;
         assert!(matches!(
             refused,
@@ -1544,7 +1544,7 @@ mod qa {
         })
         .await;
         assert_eq!(
-            pg.statuses(&carlos).await,
+            pg.statuses(&cassio).await,
             [
                 ("2026-11".to_string(), SalaryLaunchStatus::Kept),
                 ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
@@ -1552,7 +1552,7 @@ mod qa {
         );
 
         purge_usecase(&pg)
-            .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+            .handle(&boss, PurgeEmployeeRequest { id: cassio.id() })
             .await
             .unwrap();
         assert_eq!(pg.count("salary_launches").await, 0);
@@ -1570,10 +1570,10 @@ mod qa {
     async fn qa_remove_racing_registered_withdraws_in_both_orders(pool: PgPool) {
         // Order 1: remove holds the employee row; the answer waits.
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let december = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let december = pg.launch(&cassio, "2026-12").await;
         let mut tx = pool.begin().await.unwrap();
-        let mut removed = carlos.clone();
+        let mut removed = cassio.clone();
         removed.remove();
         let actor = owner(pg.world.company_id);
         save_in(
@@ -1598,7 +1598,7 @@ mod qa {
         assert!(!b.is_finished());
         tx.commit().await.unwrap();
         b.await.unwrap().unwrap();
-        let stored = pg.launch(&carlos, "2026-12").await;
+        let stored = pg.launch(&cassio, "2026-12").await;
         assert_eq!(stored.status(), SalaryLaunchStatus::Withdrawing);
         assert_eq!(stored.version(), december.version() + 2);
         let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
@@ -1609,8 +1609,8 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_remove_racing_registered_when_the_answer_commits_first(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let december = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let december = pg.launch(&cassio, "2026-12").await;
         let mut tx = pool.begin().await.unwrap();
         assert!(
             answer_in(
@@ -1633,10 +1633,10 @@ mod qa {
         );
         let usecase = remove_usecase(&pg, "2026-11-10");
         let company_id = pg.world.company_id;
-        let carlos_id = carlos.id();
+        let cassio_id = cassio.id();
         let a = tokio::spawn(async move {
             usecase
-                .handle(&owner(company_id), RemoveEmployeeRequest { id: carlos_id })
+                .handle(&owner(company_id), RemoveEmployeeRequest { id: cassio_id })
                 .await
                 .map(|response| response.withdrawn_months.len())
         });
@@ -1644,7 +1644,7 @@ mod qa {
         assert!(!a.is_finished());
         tx.commit().await.unwrap();
         assert_eq!(a.await.unwrap().unwrap(), 2);
-        let stored = pg.launch(&carlos, "2026-12").await;
+        let stored = pg.launch(&cassio, "2026-12").await;
         assert_eq!(stored.status(), SalaryLaunchStatus::Withdrawing);
         assert_eq!(stored.version(), december.version() + 2);
         let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
@@ -1658,9 +1658,9 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_job_waiting_on_a_terminate_sees_the_termination(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
+        let cassio = pg.cassio().await;
         let mut tx = pool.begin().await.unwrap();
-        let mut terminated = carlos.clone();
+        let mut terminated = cassio.clone();
         terminated
             .terminate(Some(date("2026-11-30")), None)
             .unwrap();
@@ -1707,7 +1707,7 @@ mod qa {
             "January is after the paying month"
         );
         assert_eq!(
-            pg.statuses(&carlos).await,
+            pg.statuses(&cassio).await,
             [requested("2026-11"), requested("2026-12")]
         );
     }
@@ -1717,14 +1717,14 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_an_answer_from_another_company_with_a_real_launch_id_writes_nothing(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
+        let cassio = pg.cassio().await;
         let other = Pg {
             pool: pool.clone(),
             world: World::new(),
         };
-        let other_carlos = other.carlos().await;
-        let november = pg.launch(&carlos, "2026-11").await;
-        let other_november = other.launch(&other_carlos, "2026-11").await;
+        let other_cassio = other.cassio().await;
+        let november = pg.launch(&cassio, "2026-11").await;
+        let other_november = other.launch(&other_cassio, "2026-11").await;
 
         other
             .deliver(&ScheduledSalaryRegistered {
@@ -1735,8 +1735,8 @@ mod qa {
             })
             .await;
 
-        assert_eq!(pg.launch(&carlos, "2026-11").await, november);
-        assert_eq!(other.launch(&other_carlos, "2026-11").await, other_november);
+        assert_eq!(pg.launch(&cassio, "2026-11").await, november);
+        assert_eq!(other.launch(&other_cassio, "2026-11").await, other_november);
         assert!(
             actions(&pool, "staff.employee.salary_launch")
                 .await
@@ -1748,9 +1748,9 @@ mod qa {
     #[sqlx::test(migrations = false)]
     async fn qa_the_export_has_both_months_of_each_launch(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let november = pg.launch(&carlos, "2026-11").await;
-        let december = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let november = pg.launch(&cassio, "2026-11").await;
+        let december = pg.launch(&cassio, "2026-12").await;
 
         let files = export_company(&pool, pg.world.company_id).await.unwrap();
         let file = files
@@ -1765,13 +1765,13 @@ mod qa {
         assert!(lines[1].starts_with(&format!(
             "{};{};11/2026;10/2026;",
             november.id(),
-            carlos.id()
+            cassio.id()
         )));
         assert!(lines[1].contains("07/11/2026"));
         assert!(lines[2].starts_with(&format!(
             "{};{};12/2026;11/2026;",
             december.id(),
-            carlos.id()
+            cassio.id()
         )));
         let elsewhere = export_company(&pool, Uuid::now_v7()).await.unwrap();
         assert!(elsewhere.is_empty());
@@ -1791,7 +1791,7 @@ mod qa {
         .handle(
             &owner(pg.world.company_id),
             RegisterEmployeeRequest {
-                partner_id: pg.world.carlos_partner,
+                partner_id: pg.world.cassio_partner,
                 kind: Some("contractor".to_string()),
                 user_id: None,
                 job_title: Some("Manutenção".to_string()),
@@ -1869,7 +1869,7 @@ mod qa_delta1 {
         pool: PgPool,
     ) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
+        let cassio = pg.cassio().await;
         let boss = owner(pg.world.company_id);
         RemoveEmployeeUseCase::new(
             pg.employees(),
@@ -1878,7 +1878,7 @@ mod qa_delta1 {
             Arc::new(pg.world.memberships()),
             pg.ports("2026-11-04"),
         )
-        .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+        .handle(&boss, RemoveEmployeeRequest { id: cassio.id() })
         .await
         .unwrap();
 
@@ -1895,7 +1895,7 @@ mod qa_delta1 {
                 .is_empty()
         );
         for month in ["2026-11", "2026-12"] {
-            let launch = pg.launch(&carlos, month).await;
+            let launch = pg.launch(&cassio, month).await;
             assert_eq!(launch.attempts(), 2);
             assert!(launch.withdrawal_requested_at().is_some());
             // Finance answers the re-sent request (after it, CR L1).
@@ -1913,7 +1913,7 @@ mod qa_delta1 {
             Arc::new(pg.world.memberships()),
             Arc::new(pg.ledger()),
         )
-        .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+        .handle(&boss, PurgeEmployeeRequest { id: cassio.id() })
         .await
         .unwrap();
         assert_eq!(pg.count("salary_launches").await, 0);
@@ -1928,9 +1928,9 @@ mod qa_delta1 {
     #[sqlx::test(migrations = false)]
     async fn qa_d1_a_refused_termination_month_salary_is_asked_again_in_january(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let november = pg.launch(&carlos, "2026-11").await;
-        let december = pg.launch(&carlos, "2026-12").await;
+        let cassio = pg.cassio().await;
+        let november = pg.launch(&cassio, "2026-11").await;
+        let december = pg.launch(&cassio, "2026-12").await;
         pg.deliver(&rejected(&pg, &november, "category_kind_mismatch"))
             .await;
         pg.deliver(&rejected(&pg, &december, "category_kind_mismatch"))
@@ -1939,14 +1939,14 @@ mod qa_delta1 {
             .handle(
                 &owner(pg.world.company_id),
                 TerminateEmployeeRequest {
-                    id: carlos.id(),
+                    id: cassio.id(),
                     terminated_on: Some(date("2026-10-31")),
                 },
             )
             .await
             .unwrap();
         assert_eq!(
-            pg.statuses(&carlos).await,
+            pg.statuses(&cassio).await,
             [
                 ("2026-11".to_string(), SalaryLaunchStatus::Rejected),
                 ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
@@ -1956,13 +1956,13 @@ mod qa_delta1 {
         let run = run_job(&pg, moment("2027-01-10")).await;
 
         assert_eq!((run.retried, run.launched), (1, 0));
-        let asked = pg.launch(&carlos, "2026-11").await;
+        let asked = pg.launch(&cassio, "2026-11").await;
         assert_eq!(asked.id(), november.id());
         assert_eq!(asked.status(), SalaryLaunchStatus::Requested);
         assert_eq!(asked.attempts(), 2);
         assert_eq!(asked.reference_month().label(), "2026-10");
         assert_eq!(
-            pg.statuses(&carlos).await,
+            pg.statuses(&cassio).await,
             [
                 ("2026-11".to_string(), SalaryLaunchStatus::Requested),
                 ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
@@ -1976,8 +1976,8 @@ mod qa_delta1 {
     #[sqlx::test(migrations = false)]
     async fn qa_d1_a_late_rejected_is_ignored_and_the_current_answer_applies(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await; // asked 04/11 10:00
-        let november = pg.launch(&carlos, "2026-11").await;
+        let cassio = pg.cassio().await; // asked 04/11 10:00
+        let november = pg.launch(&cassio, "2026-11").await;
         run_job(&pg, moment("2026-11-05") + chrono::Duration::hours(1)).await; // re-sent
 
         deliver_at(
@@ -1986,7 +1986,7 @@ mod qa_delta1 {
             moment("2026-11-04") + chrono::Duration::minutes(5),
         )
         .await;
-        let after_late = pg.launch(&carlos, "2026-11").await;
+        let after_late = pg.launch(&cassio, "2026-11").await;
         deliver_at(
             &pg,
             &rejected(&pg, &november, "not_found"),
@@ -1997,7 +1997,7 @@ mod qa_delta1 {
         assert_eq!(after_late.status(), SalaryLaunchStatus::Requested);
         assert_eq!(after_late.rejection_code(), None);
         assert_eq!(after_late.attempts(), 2);
-        let stored = pg.launch(&carlos, "2026-11").await;
+        let stored = pg.launch(&cassio, "2026-11").await;
         assert_eq!(stored.status(), SalaryLaunchStatus::Rejected);
         assert_eq!(stored.rejection_code(), Some("not_found"));
         assert_eq!(stored.version(), after_late.version() + 1);
@@ -2009,18 +2009,18 @@ mod qa_delta1 {
     #[sqlx::test(migrations = false)]
     async fn qa_d1_a_partner_purge_withdraws_live_launches(pool: PgPool) {
         let pg = Pg::new(&pool).await;
-        let carlos = pg.carlos().await;
-        let november = pg.launch(&carlos, "2026-11").await;
+        let cassio = pg.cassio().await;
+        let november = pg.launch(&cassio, "2026-11").await;
         pg.deliver(&pg.registered(&november)).await;
 
         pg.deliver(&PartnerPurged {
-            partner_id: pg.world.carlos_partner,
+            partner_id: pg.world.cassio_partner,
             company_id: pg.world.company_id,
         })
         .await;
 
-        let nov = pg.launch(&carlos, "2026-11").await;
-        let dec = pg.launch(&carlos, "2026-12").await;
+        let nov = pg.launch(&cassio, "2026-11").await;
+        let dec = pg.launch(&cassio, "2026-12").await;
         assert_eq!(nov.status(), SalaryLaunchStatus::Withdrawing);
         assert_eq!(dec.status(), SalaryLaunchStatus::Requested);
         assert!(dec.withdrawal_requested_at().is_some());
@@ -2079,8 +2079,8 @@ fn entry() -> shared_kernel::events::InboxEntry {
 #[sqlx::test(migrations = false)]
 async fn a_settlement_launches_the_month_within_the_cap_once(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
     let usecase = pg.settlement("2026-11-07", pg.world.companies());
     let first_entry = entry();
 
@@ -2090,14 +2090,14 @@ async fn a_settlement_launches_the_month_within_the_cap_once(pool: PgPool) {
 
     assert_eq!((first, redelivered, re_settled), (true, false, false));
     assert_eq!(
-        pg.statuses(&carlos).await,
+        pg.statuses(&cassio).await,
         [
             ("2026-11".to_string(), SalaryLaunchStatus::Requested),
             ("2026-12".to_string(), SalaryLaunchStatus::Requested),
             ("2027-01".to_string(), SalaryLaunchStatus::Requested),
         ]
     );
-    let january = pg.launch(&carlos, "2027-01").await;
+    let january = pg.launch(&cassio, "2027-01").await;
     assert_eq!(january.due_on(), date("2027-01-07"));
     assert_eq!(january.version(), 1);
     let requests = events(&pool, "EmployeeSalaryLaunchRequested").await;
@@ -2112,8 +2112,8 @@ async fn a_settlement_launches_the_month_within_the_cap_once(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_settlement_never_goes_past_the_current_month_plus_two(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let december = pg.launch(&carlos, "2026-12").await;
+    let cassio = pg.cassio().await;
+    let december = pg.launch(&cassio, "2026-12").await;
 
     pg.settled(
         &pg.settlement("2026-11-10", pg.world.companies()),
@@ -2122,7 +2122,7 @@ async fn a_settlement_never_goes_past_the_current_month_plus_two(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(pg.statuses(&carlos).await.len(), 3);
+    assert_eq!(pg.statuses(&cassio).await.len(), 3);
     assert_eq!(pg.count("salary_launches").await, 3);
 }
 
@@ -2130,8 +2130,8 @@ async fn a_settlement_never_goes_past_the_current_month_plus_two(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_settlement_of_a_removed_company_writes_nothing(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
     let requests = events(&pool, "EmployeeSalaryLaunchRequested").await.len();
 
     let applied = pg
@@ -2154,7 +2154,7 @@ async fn a_settlement_of_a_removed_company_writes_nothing(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_settled_event_of_an_unknown_launch_is_acknowledged(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    pg.carlos().await;
+    pg.cassio().await;
 
     pg.deliver(&ScheduledSalarySettled {
         company_id: pg.world.company_id,
@@ -2175,8 +2175,8 @@ async fn the_settled_event_of_an_unknown_launch_is_acknowledged(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_settled_consumer_ignores_the_actor_of_the_envelope(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
     let subscriber = subscribers_at(
         pool.clone(),
         Arc::new(pg.world.finance()),
@@ -2229,16 +2229,16 @@ async fn the_settled_consumer_ignores_the_actor_of_the_envelope(pool: PgPool) {
 async fn the_job_ensures_the_months_after_a_settled_one_and_records_it(pool: PgPool) {
     use crate::application::ports::finance_directory::DirectorySalaryPayment;
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
-    let december = pg.launch(&carlos, "2026-12").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
+    let december = pg.launch(&cassio, "2026-12").await;
     pg.deliver(&pg.registered(&november)).await;
     pg.deliver(&pg.registered(&december)).await;
     let ledger = pg.ledger();
     let from_december = ledger
         .launched(
             pg.world.company_id,
-            carlos.id(),
+            cassio.id(),
             crate::enterprise::value_objects::month::Month::parse("2026-12").unwrap(),
         )
         .await
@@ -2288,7 +2288,7 @@ async fn the_job_ensures_the_months_after_a_settled_one_and_records_it(pool: PgP
     assert_eq!((first.ensured_on_settlement, first.launched), (1, 1));
     assert_eq!((again.ensured_on_settlement, again.launched), (0, 0));
     assert_eq!(
-        pg.launch(&carlos, "2027-01").await.due_on(),
+        pg.launch(&cassio, "2027-01").await.due_on(),
         date("2027-01-07")
     );
     let runs = actions(&pool, "staff.salary_launch_run").await;
@@ -2301,10 +2301,10 @@ async fn the_job_ensures_the_months_after_a_settled_one_and_records_it(pool: PgP
 #[sqlx::test(migrations = false)]
 async fn a_manual_payment_replaces_a_launched_month_once(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
     pg.deliver(&pg.registered(&november)).await;
-    let launched = pg.launch(&carlos, "2026-11").await;
+    let launched = pg.launch(&cassio, "2026-11").await;
 
     pg.deliver(&ScheduledSalaryReplacedByManual {
         company_id: pg.world.company_id,
@@ -2314,7 +2314,7 @@ async fn a_manual_payment_replaces_a_launched_month_once(pool: PgPool) {
     })
     .await;
 
-    let replaced = pg.launch(&carlos, "2026-11").await;
+    let replaced = pg.launch(&cassio, "2026-11").await;
     assert_eq!(replaced.status(), SalaryLaunchStatus::Withdrawn);
     assert_eq!(replaced.cancel_reason(), Some("replaced_by_manual"));
     assert_eq!(replaced.version(), launched.version() + 1, "applied once");
@@ -2328,8 +2328,8 @@ async fn a_manual_payment_replaces_a_launched_month_once(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_paid_by_hand_refusal_withdraws_the_requested_month(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    let november = pg.launch(&carlos, "2026-11").await;
+    let cassio = pg.cassio().await;
+    let november = pg.launch(&cassio, "2026-11").await;
 
     pg.deliver(&ScheduledSalaryRejected {
         company_id: pg.world.company_id,
@@ -2338,7 +2338,7 @@ async fn a_paid_by_hand_refusal_withdraws_the_requested_month(pool: PgPool) {
     })
     .await;
 
-    let withdrawn = pg.launch(&carlos, "2026-11").await;
+    let withdrawn = pg.launch(&cassio, "2026-11").await;
     assert_eq!(withdrawn.status(), SalaryLaunchStatus::Withdrawn);
     assert_eq!(withdrawn.cancel_reason(), Some("replaced_by_manual"));
 }
@@ -2358,12 +2358,12 @@ async fn run_stops_down(pool: &PgPool) -> Result<(), sqlx::Error> {
 #[sqlx::test(migrations = false)]
 async fn the_stops_down_refuses_with_a_stop(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
+    let cassio = pg.cassio().await;
     sqlx::query(
         "INSERT INTO staff.salary_stops (employee_id, company_id, first_month, reason)
          VALUES ($1, $2, '2026-11-01', 'Afastado')",
     )
-    .bind(carlos.id())
+    .bind(cassio.id())
     .bind(pg.world.company_id)
     .execute(&pool)
     .await
@@ -2392,7 +2392,7 @@ async fn run_down(pool: &PgPool) -> Result<(), sqlx::Error> {
 #[sqlx::test(migrations = false)]
 async fn the_raise_migration_adds_nothing_to_existing_data(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    pg.carlos().await;
+    pg.cassio().await;
 
     let history: i64 = sqlx::query_scalar("SELECT count(*) FROM staff.employee_salary_history")
         .fetch_one(&pool)
@@ -2412,13 +2412,13 @@ async fn the_raise_migration_adds_nothing_to_existing_data(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_raise_down_refuses_with_a_history_row(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
+    let cassio = pg.cassio().await;
     sqlx::query(
         "INSERT INTO staff.employee_salary_history
            (employee_id, company_id, until_reference_month, amount, created_at)
          VALUES ($1, $2, '2026-11-01', 100, now())",
     )
-    .bind(carlos.id())
+    .bind(cassio.id())
     .bind(pg.world.company_id)
     .execute(&pool)
     .await
@@ -2436,7 +2436,7 @@ async fn the_raise_down_refuses_with_a_history_row(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_raise_down_refuses_with_a_pending_change(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    pg.carlos().await;
+    pg.cassio().await;
     sqlx::query(
         "UPDATE staff.salary_launches SET pending_amount = 300000, amount_change_id = $1
          WHERE id = (SELECT id FROM staff.salary_launches LIMIT 1)",
@@ -2455,7 +2455,7 @@ async fn the_raise_down_refuses_with_a_pending_change(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_raise_down_passes_when_nothing_would_be_lost(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    pg.carlos().await;
+    pg.cassio().await;
 
     run_down(&pool).await.unwrap();
 
@@ -2480,18 +2480,18 @@ async fn the_raise_down_passes_when_nothing_would_be_lost(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_raise_tables_refuse_inconsistent_rows(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
+    let cassio = pg.cassio().await;
     let lonely_amount = sqlx::query(
         "UPDATE staff.salary_launches SET pending_amount = 300000 WHERE employee_id = $1",
     )
-    .bind(carlos.id())
+    .bind(cassio.id())
     .execute(&pool)
     .await;
     let zero = sqlx::query(
         "UPDATE staff.salary_launches SET pending_amount = 0, amount_change_id = $2
          WHERE employee_id = $1",
     )
-    .bind(carlos.id())
+    .bind(cassio.id())
     .bind(Uuid::now_v7())
     .execute(&pool)
     .await;
@@ -2500,7 +2500,7 @@ async fn the_raise_tables_refuse_inconsistent_rows(pool: PgPool) {
            (employee_id, company_id, until_reference_month, amount, created_at)
          VALUES ($1, $2, '2026-11-01', 100, now())",
     )
-    .bind(carlos.id())
+    .bind(cassio.id())
     .bind(Uuid::now_v7())
     .execute(&pool)
     .await;
@@ -2509,7 +2509,7 @@ async fn the_raise_tables_refuse_inconsistent_rows(pool: PgPool) {
            (employee_id, company_id, until_reference_month, amount, created_at)
          VALUES ($1, $2, '2026-11-15', 100, now())",
     )
-    .bind(carlos.id())
+    .bind(cassio.id())
     .bind(pg.world.company_id)
     .execute(&pool)
     .await;
@@ -2528,14 +2528,14 @@ async fn the_raise_tables_refuse_inconsistent_rows(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_raise_stores_the_history_and_asks_finance_for_each_launched_month(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    let carlos = pg.carlos().await;
-    pg.deliver(&pg.registered(&pg.launch(&carlos, "2026-11").await))
+    let cassio = pg.cassio().await;
+    pg.deliver(&pg.registered(&pg.launch(&cassio, "2026-11").await))
         .await;
-    pg.deliver(&pg.registered(&pg.launch(&carlos, "2026-12").await))
+    pg.deliver(&pg.registered(&pg.launch(&cassio, "2026-12").await))
         .await;
     let current = pg
         .employees()
-        .find_by_id(pg.world.company_id, carlos.id())
+        .find_by_id(pg.world.company_id, cassio.id())
         .await
         .unwrap()
         .unwrap();
@@ -2572,13 +2572,13 @@ async fn a_raise_stores_the_history_and_asks_finance_for_each_launched_month(poo
         "only December's reference is November"
     );
     let mut conn = pool.acquire().await.unwrap();
-    let history = super::load_history(&mut conn, pg.world.company_id, carlos.id())
+    let history = super::load_history(&mut conn, pg.world.company_id, cassio.id())
         .await
         .unwrap();
     drop(conn);
     assert_eq!(history.rows().len(), 1);
     assert_eq!(history.rows()[0].1, 250_000);
-    let december = pg.launch(&carlos, "2026-12").await;
+    let december = pg.launch(&cassio, "2026-12").await;
     assert_eq!(december.pending_amount(), Some(270_000));
     assert_eq!(
         events(&pool, "EmployeeSalaryLaunchAmountChanged")
@@ -2602,7 +2602,7 @@ async fn a_raise_stores_the_history_and_asks_finance_for_each_launched_month(poo
         amount: 270_000,
     })
     .await;
-    let applied = pg.launch(&carlos, "2026-12").await;
+    let applied = pg.launch(&cassio, "2026-12").await;
     assert_eq!(
         (applied.amount(), applied.pending_amount()),
         (270_000, None)

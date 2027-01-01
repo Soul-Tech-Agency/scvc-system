@@ -5,9 +5,12 @@ use sha2::{Digest, Sha256};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::application::repositories::traits::unit_of_work::SalaryMonthGuard;
+
 pub const PREVIEW_MINUTES: i64 = 15;
 pub const SESSION_CHANNEL: &str = "session";
 const VERSION: &str = "v1";
+const SALARY_MONTH: &str = "salary-month.v1";
 const BLOCK: usize = 64;
 const MIN_KEY_BYTES: usize = 32;
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -48,6 +51,8 @@ pub struct PreviewClaims {
     pub commissions: Vec<CommissionBinding>,
     /// The broker's bill of each commission, with its version.
     pub broker_payables: Vec<(Uuid, i64)>,
+    /// The brokers whose debits it confirms.
+    pub charged_brokers: Vec<Uuid>,
 }
 
 fn put_text(message: &mut Vec<u8>, text: &str) {
@@ -88,6 +93,14 @@ fn canonical(claims: &PreviewClaims, expires_at: i64) -> Vec<u8> {
     for (id, version) in &broker_payables {
         message.extend_from_slice(id.as_bytes());
         message.extend_from_slice(&version.to_be_bytes());
+    }
+    if !claims.charged_brokers.is_empty() {
+        let mut brokers = claims.charged_brokers.clone();
+        brokers.sort_unstable();
+        message.extend_from_slice(&(brokers.len() as u64).to_be_bytes());
+        for id in &brokers {
+            message.extend_from_slice(id.as_bytes());
+        }
     }
     message.extend_from_slice(&expires_at.to_be_bytes());
     message
@@ -157,6 +170,33 @@ impl PreviewKey {
             signature.as_bytes(),
         )
     }
+
+    /// What a person was shown of an employee's month. It holds no amount, and without the key it
+    /// can't be told from any other.
+    pub fn seal_month(&self, month: &SalaryMonthGuard) -> String {
+        base64url(&self.mac(&salary_month(month)))
+    }
+
+    pub fn is_month(&self, seal: &str, month: &SalaryMonthGuard) -> bool {
+        constant_time_eq(self.seal_month(month).as_bytes(), seal.as_bytes())
+    }
+}
+
+fn salary_month(month: &SalaryMonthGuard) -> Vec<u8> {
+    let mut message = Vec::with_capacity(256);
+    put_text(&mut message, SALARY_MONTH);
+    message.extend_from_slice(month.company_id.as_bytes());
+    message.extend_from_slice(month.employee_id.as_bytes());
+    put_text(&mut message, &month.reference_month.to_string());
+    for payments in [&month.scheduled, &month.advances] {
+        message.extend_from_slice(&(payments.len() as u64).to_be_bytes());
+        for (id, version) in payments {
+            message.extend_from_slice(id.as_bytes());
+            message.extend_from_slice(&version.to_be_bytes());
+        }
+    }
+    message.push(u8::from(month.manual_registered));
+    message
 }
 
 fn hmac_sha256(key: &[u8; BLOCK], message: &[u8]) -> [u8; 32] {
@@ -240,6 +280,7 @@ mod tests {
                 value: Some(5_000),
             }],
             broker_payables: vec![(Uuid::now_v7(), 2)],
+            charged_brokers: vec![Uuid::now_v7()],
         }
     }
 
@@ -326,7 +367,7 @@ mod tests {
         let now = Utc::now();
         let claims = claims();
         let token = key().sign_now(&claims, now);
-        let changes: [fn(&mut PreviewClaims); 15] = [
+        let changes: [fn(&mut PreviewClaims); 16] = [
             |c| c.amount -= 1,
             |c| c.actor_id = Uuid::now_v7(),
             |c| c.company_id = Uuid::now_v7(),
@@ -341,6 +382,7 @@ mod tests {
             |c| c.commissions[0].value = Some(4_999),
             |c| c.broker_payables.clear(),
             |c| c.broker_payables[0].1 += 1,
+            |c| c.charged_brokers.clear(),
             |c| c.titles[0].id = Uuid::now_v7(),
         ];
 

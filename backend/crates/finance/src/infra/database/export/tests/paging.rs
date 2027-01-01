@@ -11,7 +11,7 @@ struct Paged {
     rows: usize,
 }
 
-const PAGED: [Paged; 18] = [
+const PAGED: [Paged; 21] = [
     Paged {
         path: "financeiro/contas.csv",
         keys: "SELECT id::text FROM finance.accounts WHERE company_id = $1 ORDER BY id",
@@ -125,6 +125,30 @@ const PAGED: [Paged; 18] = [
         rows: 3_001,
     },
     Paged {
+        path: "financeiro/recebimentos_de_insumos.csv",
+        keys: "SELECT id::text FROM finance.input_receipts WHERE company_id = $1 ORDER BY id",
+        width: 1,
+        rows: 2_000,
+    },
+    Paged {
+        path: "financeiro/itens_dos_recebimentos_de_insumos.csv",
+        keys: "SELECT i.input_receipt_id::text || ';' || i.input_purchase_id::text || ';'
+                      || i.line::text
+               FROM finance.input_receipt_items i
+               JOIN finance.input_receipts r ON r.id = i.input_receipt_id
+               WHERE r.company_id = $1
+               ORDER BY i.input_receipt_id, i.line",
+        width: 3,
+        rows: 3_001,
+    },
+    Paged {
+        path: "financeiro/encerramentos_das_compras_de_insumos.csv",
+        keys: "SELECT id::text FROM finance.input_purchase_closings
+               WHERE company_id = $1 ORDER BY id",
+        width: 1,
+        rows: 3_001,
+    },
+    Paged {
         path: "financeiro/lousas.csv",
         keys: "SELECT id::text FROM finance.board_prices WHERE company_id = $1 ORDER BY id",
         width: 1,
@@ -138,7 +162,7 @@ const PAGED: [Paged; 18] = [
     },
 ];
 
-const STATEMENTS: [&str; 18] = [
+const STATEMENTS: [&str; 21] = [
     "INSERT INTO finance.accounts
        (id, company_id, name, kind, opening_balance, opening_on, created_at)
      SELECT gen_random_uuid(), $1, 'Conta ' || n, 'cash', n, '2026-01-01', '2026-01-01T12:00:00Z'
@@ -231,6 +255,23 @@ const STATEMENTS: [&str; 18] = [
      FROM (SELECT id, row_number() OVER (ORDER BY id) AS r
            FROM finance.input_purchases WHERE company_id = $1 ORDER BY id LIMIT 3) p
      CROSS JOIN LATERAL generate_series(1, CASE p.r WHEN 1 THEN 1100 WHEN 2 THEN 1100 ELSE 801 END) AS n",
+    "INSERT INTO finance.input_receipts
+       (id, company_id, input_purchase_id, received_on, received_by, created_at)
+     SELECT gen_random_uuid(), $1, id, '2026-03-07', gen_random_uuid(), '2026-03-07T12:00:00Z'
+     FROM finance.input_purchases WHERE company_id = $1",
+    "INSERT INTO finance.input_receipt_items
+       (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+     SELECT r.id, i.input_purchase_id, i.line, 1, 0, 0
+     FROM finance.input_purchase_items i
+     JOIN finance.input_receipts r ON r.input_purchase_id = i.input_purchase_id
+     WHERE r.company_id = $1",
+    "INSERT INTO finance.input_purchase_closings
+       (id, company_id, input_purchase_id, line, quantity, cost, reason, closed_by, closed_at)
+     SELECT gen_random_uuid(), $1, p.id, i.line, 1, 0, 'Não vem mais', gen_random_uuid(),
+            '2026-03-08T12:00:00Z'
+     FROM finance.input_purchase_items i
+     JOIN finance.input_purchases p ON p.id = i.input_purchase_id
+     WHERE p.company_id = $1",
     "INSERT INTO finance.board_prices
        (id, company_id, product_id, effective_at, price_per_sack, created_at)
      SELECT gen_random_uuid(), $1, '0192f1c2-7a3b-7c4d-8e5f-60718293a4b5',

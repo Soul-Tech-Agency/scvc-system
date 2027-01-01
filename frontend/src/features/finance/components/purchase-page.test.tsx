@@ -116,7 +116,9 @@ describe("PurchasePage", () => {
       "href",
       `/comercial/contratos/${CONTRACT_ID}`,
     );
-    expect(screen.getByRole("link", { name: "Compra de Soja em 10/03/2026" })).toBeInTheDocument();
+    const bill = screen.getByRole("link", { name: "Compra de Soja em 10/03/2026" }).parentElement;
+    expect(bill).toHaveTextContent("vence em");
+    expect(bill).not.toHaveTextContent("·");
     expect(screen.getByRole("link", { name: "Ver o movimento" })).toHaveAttribute("href", `/estoque/movimentos/${MOVEMENT}`);
     expect(screen.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeInTheDocument();
     expect(await screen.findByText("Nenhuma nota anexada a esta compra.")).toBeInTheDocument();
@@ -384,12 +386,12 @@ describe("PurchasePage", () => {
     serveNoInvoices();
     const success = vi.spyOn(notify, "success");
     let current = aPurchase({ ...fixation, title_has_settlements: true });
-    const reversed: string[] = [];
+    const reversed: unknown[] = [];
     servePurchase(() => current);
     server.use(
       http.get("/titles/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
-      http.post("/movements/{id}/reverse", ({ params, response }) => {
-        reversed.push(String(params.id));
+      http.post("/movements/{id}/reverse", async ({ params, request, response }) => {
+        reversed.push([params.id, await request.json()]);
         current = aPurchase({ ...fixation, status: "canceled" });
         return response(200).json({ negative_balances: [], data: aMovement({ kind: "reversal" }) });
       }),
@@ -404,9 +406,10 @@ describe("PurchasePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compra de Soja?" });
     expect(await within(dialog).findByText(/A conta a pagar desta compra tem baixa/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Compra estornada."));
-    expect(reversed).toEqual([MOVEMENT]);
+    expect(reversed).toEqual([[MOVEMENT, { reason: "Lançada por engano" }]]);
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Cancelada" })).toHaveFocus();
     await waitFor(() => expect(queryClient.getQueryState(CONTRACT_NOTICES_KEY)?.isInvalidated).toBe(true));
   });

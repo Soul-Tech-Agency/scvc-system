@@ -8,8 +8,9 @@ use uuid::Uuid;
 use super::token::CommissionBinding;
 use crate::application::usecases::brokerage::{Book, books_of_deliveries, take_back};
 use crate::application::usecases::commercial::allocation_commission_origins;
-use crate::application::usecases::{Repositories, invalid};
+use crate::application::usecases::{Ports, Repositories, invalid};
 use crate::enterprise::entities::commission::{CommissionMark, paid_shares, settled_of_live};
+use crate::enterprise::entities::commission_reversal::BrokerDebitProposal;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
@@ -45,6 +46,34 @@ pub struct TitleCommission {
     pub payable_bindings: Vec<(Uuid, i64)>,
     /// What the "Não cobrar" writes: empty when the commission stays.
     pub books: Vec<Book>,
+}
+
+pub type ConfirmedDebit<'a> = (&'a Book, &'a BrokerDebitProposal);
+
+/// The debits a "Não cobrar" confirms by itself, each with its book: the owner's "Confirmar" already
+/// answers them (user, 2026-12-15). A removed broker's waits to be declined.
+pub async fn confirmed_debits<'a>(
+    ports: &Ports,
+    company_id: Uuid,
+    books: &'a [Book],
+    active: bool,
+) -> Result<Vec<ConfirmedDebit<'a>>, UseCaseError> {
+    let mut confirmed = Vec::new();
+    if !active {
+        return Ok(confirmed);
+    }
+    for book in books {
+        for proposal in book.proposals() {
+            if ports
+                .partners
+                .exists(company_id, proposal.broker_id())
+                .await?
+            {
+                confirmed.push((book, proposal));
+            }
+        }
+    }
+    Ok(confirmed)
 }
 
 /// The commission of the bill is the one of its own delivery: a part's bill never touches the

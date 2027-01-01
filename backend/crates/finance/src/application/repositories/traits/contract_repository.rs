@@ -27,11 +27,35 @@ pub struct AdvanceMoveLine {
     pub entry: ContractAdvanceMove,
     /// The bill a deduction was taken off.
     pub title_id: Option<Uuid>,
+    /// The day of that bill's load.
+    pub load_on: Option<NaiveDate>,
+    /// The bill is a fixation's, and `load_on` its day.
+    pub fixation: bool,
     /// The account the returned money moved in.
     pub account_id: Option<Uuid>,
 }
 
+/// Whose money an entry of the account is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdvanceEntry {
+    Registered,
+    Linked,
+    Returned,
+}
+
 impl ContractAdvanceLine {
+    /// The note and why anything was undone.
+    pub fn hide_texts(&mut self) {
+        self.advance.notes = None;
+        let moves = self.moves.iter_mut().map(|used| &mut used.entry.reversed);
+        for reversal in std::iter::once(&mut self.advance.reversed)
+            .chain(moves)
+            .flatten()
+        {
+            reversal.reason.clear();
+        }
+    }
+
     /// What was deducted and what was returned, without what was undone.
     pub fn moved(&self) -> (i64, i64) {
         self.moves
@@ -105,6 +129,8 @@ pub struct ContractFilter {
     pub broker_id: Option<Uuid>,
     pub signed: Option<bool>,
     pub complete: Option<bool>,
+    /// Whether something advanced on it is left.
+    pub advance_balance: Option<bool>,
     /// Only the removed ones, which no other read of the list brings.
     pub removed: bool,
 }
@@ -231,12 +257,26 @@ pub trait ContractRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
 
-    /// Whether this entry is of a live advance or of a live return of one, and if it was linked.
+    /// The advance this offset took a part of, the deduction undone or not.
+    async fn advance_of_offset(
+        &self,
+        company_id: Uuid,
+        offset_id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
+
+    /// The advance this return took a part of, the return undone or not.
+    async fn advance_of_return(
+        &self,
+        company_id: Uuid,
+        return_id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
+
+    /// Whether this entry is of a live advance or of a live return of one.
     async fn advance_of_transaction(
         &self,
         company_id: Uuid,
         transaction_id: Uuid,
-    ) -> Result<Option<bool>, RepositoryError>;
+    ) -> Result<Option<AdvanceEntry>, RepositoryError>;
 
     /// The open, not removed sale contracts by quantity of the product and harvest of which the
     /// buyer is a buyer (principal or additional), by `delivery_from`, `created_at`, `id`, at most `limit`.

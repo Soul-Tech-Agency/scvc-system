@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunds_by_category};
 use super::figure_rules::{
-    is_charged, is_payroll_title, manual_entries_by_category, settled_amount,
-    settlements_by_category,
+    due_amount, entry_amount, is_advance_return, is_charged, is_payroll_title,
+    manual_entries_by_category, retired_mark, settled_amount, settlements_by_category, still_owed,
 };
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
@@ -48,10 +48,14 @@ const SETTLEMENTS: &str = concat!(
 );
 
 const TRANSACTIONS: &str = concat!(
-    "SELECT x.category_id, c.is_payroll, SUM(x.amount)::bigint
+    "SELECT x.category_id, c.is_payroll, SUM(",
+    entry_amount!(),
+    ")::bigint
      ",
     manual_entries_by_category!(),
-    " AND x.occurred_on BETWEEN $2 AND $3 AND x.direction = 'out' AND c.kind = 'expense'
+    " AND x.occurred_on BETWEEN $2 AND $3 AND (x.direction = 'out' OR ",
+    is_advance_return!(),
+    ") AND c.kind = 'expense'
      GROUP BY 1, 2"
 );
 
@@ -74,13 +78,17 @@ pub(super) const INSTALLMENTS: &str = concat!(
     is_payroll_title!(),
     " AS payroll,
             t.partner_id,
-            SUM(i.amount)::bigint
+            SUM(",
+    due_amount!(),
+    ")::bigint
      FROM finance.installments i
      JOIN finance.titles t ON t.id = i.title_id
      JOIN finance.categories c ON c.id = t.category_id
      WHERE i.due_on BETWEEN $2 AND $3
        AND t.company_id = $1 AND t.deleted_at IS NULL AND t.kind = 'payable'
-       AND c.kind = 'expense'
+       AND c.kind = 'expense'",
+    retired_mark!(),
+    "
      GROUP BY 1, 2, 3"
 );
 
@@ -154,13 +162,14 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
             lines.entry((category_id, payroll, payee_id)).or_default().0 -= amount;
         }
         if with_due {
-            let due: Vec<(Uuid, bool, Option<Uuid>, i64)> = sqlx::query_as(INSTALLMENTS)
-                .persistent(false)
-                .bind(company_id)
-                .bind(range.from)
-                .bind(range.to)
-                .fetch_all(&self.pool)
-                .await?;
+            let due: Vec<(Uuid, bool, Option<Uuid>, i64)> =
+                sqlx::query_as(sqlx::AssertSqlSafe(still_owed(INSTALLMENTS)))
+                    .persistent(false)
+                    .bind(company_id)
+                    .bind(range.from)
+                    .bind(range.to)
+                    .fetch_all(&self.pool)
+                    .await?;
             for (category_id, payroll, payee_id, amount) in due {
                 lines.entry((category_id, payroll, payee_id)).or_default().2 += amount;
             }

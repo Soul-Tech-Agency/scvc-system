@@ -22,10 +22,10 @@ use crate::application::usecases::partner_credit::{
 use crate::application::usecases::payment_load::{PaidLoad, undone_load_waits};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::refund_proof::{
-    self, REFUND_PROOF_ACTIVE, asks_proof, reason_of_reversal,
+    self, REFUND_PROOF_ACTIVE, asks_proof, reason_of_reversal, refuse_two_statements,
 };
 use crate::application::usecases::reversal::{retire_undone, waits_only_for_its_payments};
-use crate::application::usecases::{Labels, Ports, Repositories, invalid, rule};
+use crate::application::usecases::{Labels, Ports, Repositories, invalid, refuse_hidden_pay, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::entities::partner_credit::{PartnerCredit, not_allowed};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
@@ -50,6 +50,10 @@ pub const NO_MONEY_NO_CREDIT: &str = "Se nenhum dinheiro entrou, não há crédi
 
 pub const NO_MONEY_IN_OFFSET: &str = "Esta baixa não passou por nenhuma conta do caixa. Estorne sem marcar que foi digitada por engano, só com o motivo. Nada foi estornado.";
 
+pub const WRONG_DATA_NO_CREDIT: &str = "Se a baixa foi lançada com dado errado, não há crédito do cliente para guardar. Escolha uma opção ou a outra. Nada foi estornado.";
+
+pub const WRONG_DATA_IN_OFFSET: &str = "Esta baixa não passou por nenhuma conta do caixa. Estorne sem marcar que foi lançada com dado errado, só com o motivo. Nada foi estornado.";
+
 pub struct RemoveSettlementRequest {
     pub id: Uuid,
     pub reason: String,
@@ -66,6 +70,7 @@ pub struct RemoveSettlementUseCase {
     refund_proof: bool,
     refund_amount_confirmed: bool,
     no_money_moved: bool,
+    wrong_data: bool,
     keep_as_credit: bool,
     credit_active: bool,
     to_correct: Option<bool>,
@@ -80,6 +85,7 @@ impl RemoveSettlementUseCase {
             refund_proof: REFUND_PROOF_ACTIVE,
             refund_amount_confirmed: false,
             no_money_moved: false,
+            wrong_data: false,
             keep_as_credit: false,
             credit_active: CUSTOMER_CREDIT_ACTIVE,
             to_correct: None,
@@ -97,6 +103,13 @@ impl RemoveSettlementUseCase {
     /// is no proof to ask for. An integration key can't state it.
     pub fn stating_no_money_moved(mut self, stated: bool) -> Self {
         self.no_money_moved = stated;
+        self
+    }
+
+    /// The payment exists and was typed with something wrong, so there is no return to prove. The
+    /// owners are told by the bell, which reads the action's own name.
+    pub fn stating_wrong_data(mut self, stated: bool) -> Self {
+        self.wrong_data = stated;
         self
     }
 
@@ -141,13 +154,19 @@ impl RemoveSettlementUseCase {
         } else {
             None
         };
-        if self.no_money_moved {
+        let stated = self.no_money_moved || self.wrong_data;
+        if stated {
             actor.caller().require_user()?;
         }
-        let reason = reason_of_reversal(&request.reason, self.no_money_moved)?;
+        refuse_two_statements(self.no_money_moved, self.wrong_data)?;
+        let reason = reason_of_reversal(&request.reason, stated)?;
         if self.no_money_moved && creditor.is_some() {
             return Err(invalid("no_money_moved", NO_MONEY_NO_CREDIT));
         }
+        if self.wrong_data && creditor.is_some() {
+            return Err(invalid("wrong_data", WRONG_DATA_NO_CREDIT));
+        }
+        refuse_hidden_pay(&self.repositories, actor, request.id, "settlement").await?;
 
         let stored = self
             .repositories
@@ -160,6 +179,9 @@ impl RemoveSettlementUseCase {
         }
         if self.no_money_moved && stored.offset_id().is_some() {
             return Err(invalid("no_money_moved", NO_MONEY_IN_OFFSET));
+        }
+        if self.wrong_data && stored.offset_id().is_some() {
+            return Err(invalid("wrong_data", WRONG_DATA_IN_OFFSET));
         }
         if creditor.is_some() && stored.account_id().is_none() {
             return Err(not_allowed().into());
@@ -285,7 +307,7 @@ impl RemoveSettlementUseCase {
 
         let proof = if self.refund_proof
             && credit.is_none()
-            && !self.no_money_moved
+            && !stated
             && asks_proof(title.origin(), &stored)
         {
             Some(
@@ -305,6 +327,9 @@ impl RemoveSettlementUseCase {
         if self.no_money_moved {
             after["no_money_moved"] = json!(true);
         }
+        if self.wrong_data {
+            after["wrong_data"] = json!(true);
+        }
         if let Some(RefundProof::Attached(files)) = &proof {
             let ids: Vec<Uuid> = files.iter().map(|file| file.document_id).collect();
             after["refund_document_ids"] = json!(ids);
@@ -318,7 +343,11 @@ impl RemoveSettlementUseCase {
         }
         let action = ActionPerformed::new(
             actor,
-            "finance.settlement.remove",
+            if self.wrong_data {
+                "finance.settlement.remove_wrong_data"
+            } else {
+                "finance.settlement.remove"
+            },
             "settlement",
             settlement.id(),
         )

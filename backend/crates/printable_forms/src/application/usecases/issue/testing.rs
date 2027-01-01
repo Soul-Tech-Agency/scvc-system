@@ -49,7 +49,7 @@ impl World {
         let broker_contract = ContractPrint {
             brokerage: Some(Brokerage {
                 broker_id: Some(Uuid::from_u128(0xB0)),
-                broker_name: Some("Carlos Corretor".to_string()),
+                broker_name: Some("Cassio Corretor".to_string()),
                 commission: Commission::PerSack { cents: 10 },
             }),
             ..fixtures::contract_004()

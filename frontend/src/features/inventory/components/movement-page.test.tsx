@@ -116,6 +116,7 @@ describe("MovementPage", () => {
     server.use(http.get("/movements/{id}", ({ response }) => response(200).json({ data: reversed })));
     await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
     const dialog = screen.getByRole("alertdialog", { name: "Estornar a compra de Soja?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());

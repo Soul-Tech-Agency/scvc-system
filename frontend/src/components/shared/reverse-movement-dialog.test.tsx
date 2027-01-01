@@ -37,7 +37,7 @@ function Harness(props: Partial<ReverseMovementDialogProps>) {
         open={open}
         onOpenChange={setOpen}
         movementId={movement.id}
-        record="purchase"
+        record="sale"
         productName="Soja"
         {...props}
       />
@@ -109,7 +109,7 @@ describe("ReverseMovementDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Estornar", hidden: false }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(success).toHaveBeenCalledWith("Compra estornada.");
+    expect(success).toHaveBeenCalledWith("Venda estornada.");
     expect(onReversed).toHaveBeenCalledWith(reversed);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: stockBalanceKeys.all });
@@ -155,6 +155,87 @@ describe("ReverseMovementDialog", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(sent.slice(0, 2)).toEqual(["", ""]);
     expect(JSON.parse(sent[2])).toEqual({ confirm_negative_balance: true });
+  });
+
+  describe("of a purchase", () => {
+    const reasonField = () => screen.getByRole("textbox", { name: "Motivo do estorno" });
+    const confirm = (name = "Estornar") => userEvent.click(screen.getByRole("button", { name }));
+
+    it("asks nothing before the reason is written", async () => {
+      const sent = vi.fn();
+      server.use(
+        http.post("/movements/{id}/reverse", ({ response }) => {
+          sent();
+          return response(200).json({ negative_balances: [], data: movement });
+        }),
+      );
+      renderInCompany(<Harness record="purchase" />);
+
+      await openDialog();
+      expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
+      expect(reasonField()).toBeRequired();
+      await userEvent.type(reasonField(), "   ");
+      await confirm();
+
+      expect(reasonField()).toHaveAccessibleDescription("Informe o motivo do estorno.");
+      expect(reasonField()).toHaveFocus();
+      expect(sent).not.toHaveBeenCalled();
+    });
+
+    it("sends the reason in one line, also when the grain goes below zero, and forgets it when closed", async () => {
+      const sent: unknown[] = [];
+      server.use(
+        http.post("/movements/{id}/reverse", async ({ request }) => {
+          const body = JSON.parse(await request.text()) as { confirm_negative_balance?: boolean };
+          sent.push(body);
+          return body.confirm_negative_balance
+            ? HttpResponse.json({ negative_balances: [], data: movement })
+            : HttpResponse.json(errorBody("negative_balance_unconfirmed", "Se lançar assim, ele fica negativo."), { status: 422 });
+        }),
+      );
+      const success = vi.spyOn(notify, "success");
+      renderInCompany(<Harness record="purchase" />);
+
+      await openDialog();
+      await userEvent.type(reasonField(), " Lançada{Enter}por engano ");
+      await confirm();
+      await userEvent.click(await screen.findByRole("button", { name: "Estornar assim" }));
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(sent).toEqual([
+        { reason: "Lançada por engano" },
+        { reason: "Lançada por engano", confirm_negative_balance: true },
+      ]);
+      expect(success).toHaveBeenCalledWith("Compra estornada.");
+      await openDialog();
+      expect(reasonField()).toHaveValue("");
+    });
+
+    it("shows on the field what the API refuses in the reason", async () => {
+      const message = "O motivo pode ter no máximo 200 caracteres.";
+      server.use(
+        http.post("/movements/{id}/reverse", ({ response }) =>
+          response(422).json(errorBody("invalid", message, "reason")),
+        ),
+      );
+      renderInCompany(<Harness record="purchase" />);
+
+      await openDialog();
+      await userEvent.type(reasonField(), "Lançada por engano");
+      await confirm();
+
+      await waitFor(() => expect(reasonField()).toHaveAccessibleDescription(message));
+      expect(reasonField()).toHaveValue("Lançada por engano");
+      expect(reasonField()).toHaveFocus();
+    });
+  });
+
+  it.each(["sale", "input_purchase"] as const)("asks for no reason of the %s", async (record) => {
+    renderInCompany(<Harness record={record} />);
+
+    await openDialog();
+
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("shows the pending label while the API works", async () => {
@@ -315,6 +396,46 @@ describe("ReverseMovementDialog", () => {
     const link = screen.queryByRole("link", { name: "Ver a conta a pagar" });
     if (href === null) expect(link).toBeNull();
     else expect(link).toHaveAttribute("href", href);
+  });
+
+  it.each([
+    [
+      "A nota fiscal 1203 desta venda está autorizada. Cancele a nota antes de desfazer a venda.",
+      [
+        { path: "invoice_id", message: "n1" },
+        { path: "invoice_number", message: "1203" },
+      ],
+      "/fiscal/notas/n1",
+      null,
+    ],
+    [
+      "A nota fiscal 1203 desta venda está autorizada. Cancele a nota antes de desfazer a venda. A conta já tem baixas. Estorne as baixas antes.",
+      [
+        { path: "invoice_id", message: "n1" },
+        { path: "invoice_number", message: "1203" },
+        { path: "title_id", message: "t1" },
+        { path: "title_kind", message: "receivable" },
+      ],
+      "/fiscal/notas/n1",
+      "/financeiro/contas-a-receber/t1",
+    ],
+    ["A nota fiscal desta venda está autorizada. Peça a quem cuida das notas para cancelar a nota antes de desfazer a venda.", undefined, null, null],
+  ])("keeps the refusal of a sale with a note in the dialog and leads who may read it to the note, and to the bill with a baixa: %s", async (message, details, href, bill) => {
+    server.use(
+      http.post("/movements/{id}/reverse", () =>
+        HttpResponse.json({ error: { code: "sale_invoiced", message, field: null, details } }, { status: 422 }),
+      ),
+    );
+    renderInCompany(<Harness />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    if (href === null) expect(screen.queryByRole("link", { name: /^Ver a nota/ })).toBeNull();
+    else expect(screen.getByRole("link", { name: "Ver a nota 1203" })).toHaveAttribute("href", href);
+    if (bill === null) expect(screen.queryByRole("link", { name: /^Ver a conta/ })).toBeNull();
+    else expect(screen.getByRole("link", { name: "Ver a conta a receber" })).toHaveAttribute("href", bill);
   });
 
   it("shows the host's warning about a baixa", async () => {

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { SettledTitleNotice } from "./settled-title-notice";
+import { AdvanceReturnsNotice, SettledTitleNotice } from "./settled-title-notice";
 
 describe("SettledTitleNotice", () => {
   it("names the payable of a purchase with the settled amount and links to it", () => {
@@ -49,5 +49,12 @@ describe("SettledTitleNotice", () => {
     expect(screen.getByRole("note")).toHaveTextContent(
       "A conta a pagar desta compra tem baixa de R$ 10.980,00. Estorne a baixa antes, para a conta sair junto.",
     );
+  });
+});
+
+describe("AdvanceReturnsNotice", () => {
+  it("says what goes back to the contract's advance", () => {
+    render(<AdvanceReturnsNotice amount={2_000_000} />);
+    expect(screen.getByRole("status")).toHaveTextContent("R$ 20.000,00 voltam para o adiantamento do contrato.");
   });
 });

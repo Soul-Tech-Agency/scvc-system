@@ -381,6 +381,7 @@ test.describe("Parceiros: the form", () => {
     await page.getByRole("textbox", { name: "Bairro" }).fill("Centro");
     await page.getByRole("combobox", { name: "UF" }).click();
     await page.getByRole("option", { name: "SP · São Paulo" }).click();
+    await page.getByRole("button", { name: "Digitar o município e o código" }).click();
     await page.getByRole("textbox", { name: "Município", exact: true }).fill("Marília");
     await page.getByRole("textbox", { name: "Código IBGE do município" }).fill("3529005");
     await page.getByRole("button", { name: "Endereço (opcional)" }).click();
@@ -394,6 +395,36 @@ test.describe("Parceiros: the form", () => {
       "true",
     );
     await expect(page.getByRole("textbox", { name: "CEP" })).toBeFocused();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("chooses the city from the list, which downloads only then", { tag: "@visual" }, async ({ page }) => {
+    const scripts: Promise<string>[] = [];
+    page.on("response", (answer) => {
+      if (answer.request().resourceType() === "script") scripts.push(answer.text().catch(() => ""));
+    });
+    const hasTheList = async () => (await Promise.all(scripts)).some((script) => script.includes("1200013"));
+    await storeActiveCompany(page, owner.id);
+    await mockApi(page, partnersApi());
+    await page.goto("/parceiros/novo");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Endereço (opcional)" }).click();
+    const city = page.getByRole("combobox", { name: "Município", exact: true });
+    await expect(city).toBeDisabled();
+    await page.getByRole("combobox", { name: "UF" }).click();
+    await page.getByRole("option", { name: "SP · São Paulo" }).click();
+    expect(await hasTheList()).toBe(false);
+
+    await city.click();
+    await page.getByRole("combobox", { name: "Buscar município" }).fill("marilia");
+    await expect(page.getByRole("option", { name: "Marília · SP" })).toBeVisible();
+    await expect.poll(hasTheList).toBe(true);
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+    await page.getByRole("option", { name: "Marília · SP" }).click();
+    await expect(city).toHaveText("Marília");
+    await expect(city).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
   });
 

@@ -23,7 +23,7 @@ fn paid(kit: &Kit, references: &[&str]) -> FakeFinanceDirectory {
         .fold(kit.world.finance(), |finance, reference| {
             finance.salary_paid(
                 kit.world.company_id,
-                kit.world.carlos_partner,
+                kit.world.cassio_partner,
                 date(reference),
             )
         })
@@ -103,25 +103,25 @@ async fn undo_termination_with(
     .launched
 }
 
-/// Carlos with December withdrawn and canceled in finance: terminated on 10/11 with last day
+/// Cassio with December withdrawn and canceled in finance: terminated on 10/11 with last day
 /// 31/10, so only November (reference October) is kept.
-async fn carlos_terminated_in_october(kit: &Kit) -> Employee {
-    let carlos = kit.carlos("2026-11-04").await;
+async fn cassio_terminated_in_october(kit: &Kit) -> Employee {
+    let cassio = kit.cassio("2026-11-04").await;
     kit.register_all().await;
-    kit.terminate("2026-11-10", &carlos, "2026-10-31").await;
+    kit.terminate("2026-11-10", &cassio, "2026-10-31").await;
     kit.answer(LedgerCommand::Canceled {
         launch_id: kit.launch("2026-12").id(),
     })
     .await;
-    carlos
+    cassio
 }
 
 #[tokio::test]
 async fn qa_undoing_a_termination_does_not_relaunch_a_month_paid_by_hand_meanwhile() {
     let control = Kit::new();
-    let carlos = carlos_terminated_in_october(&control).await;
+    let cassio = cassio_terminated_in_october(&control).await;
     let relaunched =
-        undo_termination_with(&control, "2026-11-11", control.world.finance(), &carlos).await;
+        undo_termination_with(&control, "2026-11-11", control.world.finance(), &cassio).await;
     assert_eq!(
         relaunched
             .iter()
@@ -132,13 +132,13 @@ async fn qa_undoing_a_termination_does_not_relaunch_a_month_paid_by_hand_meanwhi
     );
 
     let kit = Kit::new();
-    let carlos = carlos_terminated_in_october(&kit).await;
+    let cassio = cassio_terminated_in_october(&kit).await;
     let relaunched =
-        undo_termination_with(&kit, "2026-11-11", paid(&kit, &["2026-11-01"]), &carlos).await;
+        undo_termination_with(&kit, "2026-11-11", paid(&kit, &["2026-11-01"]), &cassio).await;
 
     assert!(relaunched.is_empty(), "{relaunched:?}");
     assert_eq!(
-        due_months(&kit, &carlos),
+        due_months(&kit, &cassio),
         [
             ("2026-11".to_string(), Launched),
             ("2026-12".to_string(), Withdrawn)
@@ -150,21 +150,21 @@ async fn qa_undoing_a_termination_does_not_relaunch_a_month_paid_by_hand_meanwhi
 #[tokio::test]
 async fn qa_terminating_with_the_kept_month_paid_by_hand_withdraws_nothing_more() {
     let kit = Kit::new();
-    let carlos = kit.carlos("2026-11-04").await;
+    let cassio = kit.cassio("2026-11-04").await;
     kit.register_all().await;
 
     let withdrawn = terminate_with(
         &kit,
         "2026-11-20",
         paid(&kit, &["2026-10-01", "2026-11-01"]),
-        &carlos,
+        &cassio,
         "2026-11-30",
     )
     .await;
 
     assert!(withdrawn.is_empty(), "{withdrawn:?}");
     assert_eq!(
-        due_months(&kit, &carlos),
+        due_months(&kit, &cassio),
         [
             ("2026-11".to_string(), Launched),
             ("2026-12".to_string(), Launched)
@@ -176,9 +176,9 @@ async fn qa_terminating_with_the_kept_month_paid_by_hand_withdraws_nothing_more(
 #[tokio::test]
 async fn qa_the_termination_month_paid_by_hand_is_not_launched_and_nothing_follows() {
     let kit = Kit::new();
-    let carlos = kit.carlos("2026-11-04").await;
+    let cassio = kit.cassio("2026-11-04").await;
     kit.register_all().await;
-    kit.terminate("2026-11-20", &carlos, "2026-12-31").await;
+    kit.terminate("2026-11-20", &cassio, "2026-12-31").await;
 
     let turn = kit
         .job_with("2026-12-01", paid(&kit, &["2026-12-01"]))
@@ -197,7 +197,7 @@ async fn qa_the_termination_month_paid_by_hand_is_not_launched_and_nothing_follo
     );
     assert_eq!(later.launched, 0);
     assert_eq!(
-        due_months(&kit, &carlos)
+        due_months(&kit, &cassio)
             .into_iter()
             .map(|(month, _)| month)
             .collect::<Vec<_>>(),
@@ -209,7 +209,7 @@ async fn qa_the_termination_month_paid_by_hand_is_not_launched_and_nothing_follo
 #[tokio::test]
 async fn qa_a_manual_payment_of_another_month_blocks_nothing() {
     let kit = Kit::new();
-    let carlos = kit.carlos("2026-11-04").await;
+    let cassio = kit.cassio("2026-11-04").await;
     kit.register_all().await;
 
     let counts = kit
@@ -221,7 +221,7 @@ async fn qa_a_manual_payment_of_another_month_blocks_nothing() {
 
     assert_eq!((counts.launched, counts.skipped_paid), (1, 0));
     assert_eq!(
-        due_months(&kit, &carlos)
+        due_months(&kit, &cassio)
             .into_iter()
             .map(|(month, _)| month)
             .collect::<Vec<_>>(),
@@ -232,7 +232,7 @@ async fn qa_a_manual_payment_of_another_month_blocks_nothing() {
 #[tokio::test]
 async fn qa_the_job_counts_a_skipped_month_once_per_run_and_never_writes_it() {
     let kit = Kit::new();
-    let carlos = kit.carlos("2026-11-04").await;
+    let cassio = kit.cassio("2026-11-04").await;
     kit.register_all().await;
     let events_before = kit
         .world
@@ -261,7 +261,7 @@ async fn qa_the_job_counts_a_skipped_month_once_per_run_and_never_writes_it() {
         events_before,
         "no request event for the skipped month"
     );
-    assert_eq!(due_months(&kit, &carlos).len(), 2);
+    assert_eq!(due_months(&kit, &cassio).len(), 2);
     let run = kit
         .world
         .store
@@ -275,9 +275,9 @@ async fn qa_the_job_counts_a_skipped_month_once_per_run_and_never_writes_it() {
 #[tokio::test]
 async fn qa_a_terminated_employees_month_canceled_after_the_window_is_not_launched() {
     let kit = Kit::new();
-    let carlos = kit.carlos("2026-11-04").await;
+    let cassio = kit.cassio("2026-11-04").await;
     kit.register_all().await;
-    kit.terminate("2026-11-20", &carlos, "2026-12-31").await;
+    kit.terminate("2026-11-20", &cassio, "2026-12-31").await;
     kit.job_with("2027-01-01", paid(&kit, &["2026-12-01"]))
         .await;
 
@@ -288,7 +288,7 @@ async fn qa_a_terminated_employees_month_canceled_after_the_window_is_not_launch
         (0, 0),
         "AC-34 frees a month only while it is inside the window"
     );
-    assert_eq!(due_months(&kit, &carlos).len(), 2);
+    assert_eq!(due_months(&kit, &cassio).len(), 2);
 }
 
 /// A finance whose read fails for one partner.
@@ -344,7 +344,7 @@ impl FinanceDirectory for FailingFor {
 #[tokio::test]
 async fn qa_the_job_goes_on_when_one_employees_finance_read_fails() {
     let kit = Kit::new();
-    let carlos = kit.carlos("2026-11-04").await;
+    let cassio = kit.cassio("2026-11-04").await;
     let mut request = kit.registered(250_000, "2024-03-01");
     request.partner_id = kit.world.pedro_partner;
     let pedro = RegisterEmployeeUseCase::new(
@@ -369,7 +369,7 @@ async fn qa_the_job_goes_on_when_one_employees_finance_read_fails() {
         kit.world.store.clone(),
         kit.world.store.clone(),
         Arc::new(FailingFor {
-            partner: kit.world.carlos_partner,
+            partner: kit.world.cassio_partner,
             inner: kit.world.finance(),
         }),
         Arc::new(kit.world.companies()),
@@ -384,7 +384,7 @@ async fn qa_the_job_goes_on_when_one_employees_finance_read_fails() {
         (counts.employees, counts.launched, counts.failed),
         (2, 1, 1)
     );
-    assert_eq!(due_months(&kit, &carlos).len(), 2, "nothing launched blind");
+    assert_eq!(due_months(&kit, &cassio).len(), 2, "nothing launched blind");
     assert_eq!(due_months(&kit, &pedro).len(), 3);
     assert!(
         kit.world
@@ -397,7 +397,7 @@ async fn qa_the_job_goes_on_when_one_employees_finance_read_fails() {
 
     let recovered = kit.job("2026-12-02").await;
     assert_eq!((recovered.launched, recovered.failed), (1, 0));
-    assert_eq!(due_months(&kit, &carlos).len(), 3);
+    assert_eq!(due_months(&kit, &cassio).len(), 3);
 }
 
 async fn preview_months(
@@ -434,11 +434,11 @@ async fn preview_months(
 #[tokio::test]
 async fn qa_the_preview_of_an_employee_shows_what_the_job_will_launch() {
     let kit = Kit::new();
-    let carlos = kit.carlos("2026-11-04").await;
+    let cassio = kit.cassio("2026-11-04").await;
     kit.register_all().await;
 
-    let unpaid = preview_months(&kit, "2026-12-01", kit.world.finance(), &carlos).await;
-    let with_paid = preview_months(&kit, "2026-12-01", paid(&kit, &["2026-12-01"]), &carlos).await;
+    let unpaid = preview_months(&kit, "2026-12-01", kit.world.finance(), &cassio).await;
+    let with_paid = preview_months(&kit, "2026-12-01", paid(&kit, &["2026-12-01"]), &cassio).await;
     let job = kit
         .job_with("2026-12-01", paid(&kit, &["2026-12-01"]))
         .await;

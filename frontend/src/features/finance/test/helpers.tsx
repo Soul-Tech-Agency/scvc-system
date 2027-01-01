@@ -42,6 +42,7 @@ type CompanyWithdrawalData = components["schemas"]["CompanyWithdrawalData"];
 type CompanyWithdrawalTotals = components["schemas"]["CompanyWithdrawalTotals"];
 type CommissionData = components["schemas"]["CommissionData"];
 type CommissionTotalsData = components["schemas"]["CommissionTotalsData"];
+type BrokerDebitData = components["schemas"]["BrokerDebitData"];
 
 export type Served = { queries: URLSearchParams[]; bodies: unknown[] };
 
@@ -545,6 +546,19 @@ export function serveCommissions(
       record.queries.push(query);
       const rows = read(query);
       return response(200).json({ data: rows, meta: { ...meta(query, rows.length), totals } });
+    }),
+  );
+  return record;
+}
+
+export function serveBrokerDebits(read: (query: URLSearchParams) => BrokerDebitData[]): Served {
+  const record = served();
+  server.use(
+    http.get("/broker-debits", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const rows = read(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
     }),
   );
   return record;

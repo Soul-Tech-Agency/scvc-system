@@ -891,14 +891,14 @@ mod tests {
         }
     }
 
-    const PROGRAM_BASE: &str = "https://github.com/LvDias/scvc-balanca-releases/releases";
+    const PROGRAM_BASE: &str = "https://github.com/Lv--Ex/scvc-balanca-releases/releases";
 
     fn program_manifest() -> Value {
         json!({
             "schema": 1,
             "version": "1.2.0",
             "file": "scvc-balanca_1.2.0_x64-setup.exe",
-            "url": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "url": "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
             "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
         })
     }
@@ -1005,7 +1005,7 @@ mod tests {
     async fn a_failing_host_or_an_invalid_manifest_answers_502_without_the_reason() {
         let mut outside = program_manifest();
         outside["url"] = json!(
-            "https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+            "https://evil.example.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
         );
         let sources = [
             FakeScaleProgramSource::failing(),
@@ -4754,7 +4754,8 @@ mod tests {
                 "title_id": Uuid::now_v7(),
                 "title_role": "other",
                 "title_amount_cents": 150000,
-                "title_settled_cents": 50000
+                "title_settled_cents": 50000,
+                "title_advance_cents": 20000
             }
         }]))
         .execute(&pool)
@@ -4791,6 +4792,8 @@ mod tests {
             assert_eq!(link(body)["detail"]["title_amount_cents"], 150000);
             assert_eq!(link(body)["detail"]["title_settled_cents"], 50000);
         }
+        assert_eq!(link(&owner)["detail"]["title_advance_cents"], 20000);
+        assert_eq!(link(&reader)["detail"].get("title_advance_cents"), None);
         for shown in [
             link(&member),
             link(&key),
@@ -4801,6 +4804,7 @@ mod tests {
             assert_eq!(shown["detail"]["title_role"], "other");
             assert!(shown["detail"]["title_amount_cents"].is_null());
             assert!(shown["detail"]["title_settled_cents"].is_null());
+            assert_eq!(shown["detail"].get("title_advance_cents"), None);
         }
     }
 
@@ -5139,6 +5143,7 @@ mod tests {
                     title_id: Some(Uuid::now_v7()),
                     title_amount_cents: Some(150_000),
                     title_settled_cents: Some(50_000),
+                    title_advance_cents: Some(20_000),
                     ..TicketLinkDetail::default()
                 }),
                 allocated: false,
@@ -5148,6 +5153,22 @@ mod tests {
         let uri = format!("/tickets/{id}/links");
 
         let (owner, all) = api.owner(Method::GET, &uri, None).await;
+        let (_, both) = api
+            .call(
+                As::Member(&["ticket:read", "title:read", "contract:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
+        let (_, titles) = api
+            .call(
+                As::Member(&["ticket:read", "title:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
         let (reader, bare) = api
             .call(As::Member(&["ticket:read"]), Method::GET, &uri, None)
             .await;
@@ -5160,6 +5181,12 @@ mod tests {
         assert_eq!(all["data"][0]["kind"], "sale");
         assert_eq!(all["data"][0]["detail"]["title_amount_cents"], 150_000);
         assert_eq!(all["data"][0]["detail"]["title_settled_cents"], 50_000);
+        assert_eq!(all["data"][0]["detail"]["title_advance_cents"], 20_000);
+        assert_eq!(both["data"][0]["detail"]["title_advance_cents"], 20_000);
+        assert_eq!(titles["data"][0]["detail"]["title_settled_cents"], 50_000);
+        for hidden in [&titles, &bare] {
+            assert_eq!(hidden["data"][0]["detail"].get("title_advance_cents"), None);
+        }
         assert_eq!(reader, StatusCode::OK, "{bare}");
         assert_eq!(bare.get("undo_refused"), Some(&Value::Null));
         assert_eq!(bare["data"][0]["kind"], "sale");

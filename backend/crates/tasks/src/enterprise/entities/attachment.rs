@@ -248,7 +248,7 @@ mod tests {
         assert!(matches!(
             refused,
             Err(DomainError::Invalid { field: "file", message })
-                if message == "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+                if message == "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
         ));
     }
 

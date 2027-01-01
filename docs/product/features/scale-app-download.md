@@ -10,7 +10,7 @@ The scale program (Windows desktop app, #62) is installed on the computer next t
 
 | Topic | Decision | Source |
 |---|---|---|
-| Where the file is hosted | a public GitHub repository of releases (`LvDias/scvc-balanca-releases`): per version, the installer, `SHA256SUMS`, and the manifests (`latest.json`, `download.json`) | confirmed (user, 2026-10-31; replaces the bucket and domain of 2026-10-28), ADR 0010 Amendment 1 |
+| Where the file is hosted | a public GitHub repository of releases (`Lv--Ex/scvc-balanca-releases`): per version, the installer, `SHA256SUMS`, and the manifests (`latest.json`, `download.json`) | confirmed (user, 2026-10-31; replaces the bucket and domain of 2026-10-28), ADR 0010 Amendment 1 |
 | First installer | downloaded from our host with the SHA-256 beside it | confirmed (ADR 0006, Decision 11) |
 | Signing (Authenticode) and publishing a release | out of scope here; publishing needs the user's go | confirmed (user) |
 | Who sees the button | whoever already sees the scales screen (owner or `scale:read`) | decided by the user 2026-11-27, Phase 0 review, P-096 (was a Maestro default) |

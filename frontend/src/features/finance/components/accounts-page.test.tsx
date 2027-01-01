@@ -255,6 +255,14 @@ describe("AccountsPage", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
 
+  it("says under the name until when the account is closed", async () => {
+    serveAccounts([anAccount({ last_closed_month: "2026-09" }), aCashBox()]);
+    renderPage(<AccountsPage />);
+    const rows = within(await screen.findByRole("table", { name: "Lista de contas e caixa" })).getAllByRole("row");
+    expect(within(within(rows[1]).getAllByRole("cell")[0]).getByText("Fechada até 09/2026")).toBeInTheDocument();
+    expect(rows[2]).not.toHaveTextContent("Fechada até");
+  });
+
   it("tells the owner of the closed months and sends the confirmation", async () => {
     serveAccounts([anAccount({ balance: 0, last_closed_month: "2026-03" })]);
     let confirmed: string | null = null;
@@ -315,12 +323,14 @@ describe("AccountsPage", () => {
 
   it("lists each account as a row on a phone", async () => {
     setViewportWidth(360);
-    serveAccounts([anAccount(), aCashBox()]);
+    serveAccounts([anAccount({ last_closed_month: "2026-09" }), aCashBox()]);
     renderPage(<AccountsPage />);
     const list = await screen.findByRole("list", { name: "Lista de contas e caixa" });
     const items = within(list).getAllByRole("listitem");
     expect(within(items[0]).getByRole("link", { name: "Sicredi Principal" })).toBeInTheDocument();
     expect(within(items[0]).getByText("Banco 748 · Ag. 0101 · 12345-6")).toBeInTheDocument();
+    expect(within(items[0]).getByText("Fechada até 09/2026")).toBeInTheDocument();
+    expect(items[1]).not.toHaveTextContent("Fechada até");
     expect(within(items[0]).getByText("R$ 120.000,00")).toBeInTheDocument();
     expect(within(items[1]).getByText("Caixa")).toBeInTheDocument();
     expect(within(items[1]).getByRole("button", { name: "Ações da conta Caixa da balança" })).toBeInTheDocument();

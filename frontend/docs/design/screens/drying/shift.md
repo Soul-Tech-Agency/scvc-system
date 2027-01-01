@@ -29,7 +29,7 @@ Phone (360 px):
 |                                |
 | Dados do turno                 |
 |  Horário      07:00 às 19:00   |
-|  Operador     Carlos           |
+|  Operador     Cassio           |
 |  Ajudante     José             |
 |  Grão         Soja             |
 |  Observações  —                |
@@ -71,7 +71,7 @@ Desktop (`max-w-5xl`):
 |                                                                                              |
 | Dados do turno                                              Médias do turno                  |
 |   Horário     07:00 às 19:00                                  Umidade de entrada   18,2%     |
-|   Operador    Carlos                                          Umidade de saída     13,4%     |
+|   Operador    Cassio                                          Umidade de saída     13,4%     |
 |   Ajudante    José                                            Pontos retirados     4,8       |
 |   Grão        Soja                                                                           |
 |   Observações —                                                                              |

@@ -104,6 +104,7 @@ pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test && pn
 - Once a purchase has `competence_pending_reason = held_period_closed`, an image older than the release that first reads the reason (the one with migration `20270211100000`) can't read that purchase, nor the lists it is in. Count them first: `SELECT count(*) FROM finance.purchases WHERE competence_pending_reason = 'held_period_closed'`.
 - With zero, any earlier image that runs on the current migrations is safe; with one or more, go back only to an image that knows the reason. Never clear the reason by hand to go back: the month would lose the mark.
 - The reading goes out one release before the writing, with the same two migrations: from the release that writes the reason, going back one release is always safe.
+- While a receivable of a broker's debit is live, never go back more than one release: the older ones don't lower it when a payment of the broker is undone. Count them first: `SELECT count(*) FROM finance.titles WHERE origin = 'broker_debit' AND deleted_at IS NULL`.
 
 ## Real-backend e2e
 

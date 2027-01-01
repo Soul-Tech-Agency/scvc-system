@@ -1,6 +1,6 @@
 # Withheld-tax guides: history, second guide and late notes (backlog #155, number proposed)
 
-**Status:** in progress (parts 1 to 7 built; of part 4, widening the two guards of an "Estornada" bill, AC-45, waits for part 8 and the user's yes; rules decided by the user on 2026-12-28 and 2026-12-29, who approved the database change of part 10 on 2026-12-30; four questions open, each with a default, none blocks) · **Track:** Full (money, migrations) · **Modules:** `finance` (writes), `mcp` (two new reads), frontend · **Company kinds:** `GrainMerchant` (a farm withholds nothing and gets 404, as today) · **Parent:** [purchase-tax-withholding](purchase-tax-withholding.md) (#26), [withholding-competence-by-nf](withholding-competence-by-nf.md), [funrural-due-date](funrural-due-date.md)
+**Status:** in progress (parts 1 to 7 built, and of AC-48 the guide a new amount goes to; part 10 built, off, with its migrations, and an amount on two guides, FIN-P7, written with the same switch, its screens built; parts 8 and 9 built, off, except what depends on widening the two guards of an "Estornada" bill, AC-45, which waits for the user's yes: a guide emptied by several reversals, AC-16, isn't marked "Estornada" and takes the month's next amount; rules decided by the user on 2026-12-28 and 2026-12-29, the database change of part 10 approved by the user on 2026-12-30; four questions open, each with a default, none blocks) · **Track:** Full (money, migrations) · **Modules:** `finance` (writes), `mcp` (two new reads), frontend · **Company kinds:** `GrainMerchant` (a farm withholds nothing and gets 404, as today) · **Parent:** [purchase-tax-withholding](purchase-tax-withholding.md) (#26), [withholding-competence-by-nf](withholding-competence-by-nf.md), [funrural-due-date](funrural-due-date.md)
 
 Three linked slices: **F3**, the purchases whose note is missing (the list "pendente de NF" that backlog #106 asks for) or arrived late; **F5**, a guide that decreases keeps its history; **F6**, a second guide for a month already paid. A **guide** is the bill to the government for one withheld tax in one competence month (the payable of a `MonthlyWithholding`). The screen where the owner corrects months (F7) is another feature: see [What F7 will need](#what-f7-will-need).
 
@@ -45,7 +45,7 @@ The financial clerk pays each month's guide and has to trust its amount. Today:
 | G-2 | A guide that reaches zero becomes "Estornada" and stays in the list. The next purchase of the month opens another. The month's total counts only what is in force | FIS-22 |
 | G-3 | A guide with any payment, even one cent, never changes by itself. The difference is shown; no credit and no offset is created. A payment made is never lowered | FIS-23 |
 | G-4 | A new amount in a month whose guide is paid opens a second guide, for the same month and with the same due-date rule | FIS-19, FIS-P3, FIN-P7 |
-| G-5 | The database protection that allows one guide per month may be replaced. The guides that exist don't change | approval, 2026-12-30 |
+| G-5 | The database protection that allows one guide per month may be replaced. The guides that exist don't change | approved by the user on 2026-12-30; only `titles_origin_active_key` -> `titles_origin_live_key` |
 | G-6 | The month shows the purchases waiting for a note, before the guide is due | FIS-19 |
 | G-7 | A note that arrives after the producer was paid: only a warning. Nothing is charged, credited or written by itself until the accountant answers | the plan's question on a note after the payment, not the answer FIS-P1 (which is the purchase's question about the note) |
 | G-8 | A tax that leaves a purchase needs a reason. A purchase of a closed month is refused | FIS-08, FIS-25 |
@@ -382,11 +382,11 @@ Route and field names are *proposed*: `GET /purchase-withholdings/guides`, `GET 
 
 What today's code does that these rules change:
 
-- `apply_months` (`infra/database/unit_of_work.rs`) reads one title per month, an "Estornada" one included, sets it to the month's whole withheld total, grows a paid one, and removes it at zero. It must compare per guide, with the reversals taken out.
-- `month_payable` (`usecases/withholding.rs`) and `month_inputs` (`infra/database/competence.rs`) also take one title per month. The join of the withheld list would repeat each row with two guides, and its `title_status` counts a reversal as a payment.
-- `Title::settled()` includes reversals. `can_adjust`, `empties`, `replace_installments`, `has_settlements` in the API and `titles_ever_settled` (the change of the tax's day, which counts any settlement row, a reversal's included) must look at payments only.
-- `Title::reverse` refuses a month's guide; `ReversalReason` reads `withholding_left_month`, and nothing writes it.
-- On an unpaid guide whose last parcela can't take a decrease, a tax change is refused and an undone purchase is left "Revertido" (AC-19).
+- `apply_months` (`infra/database/unit_of_work.rs`) already compares per guide, with the reversals taken out. With the switch off it still shrinks a guide in place and removes it at zero, unless it already has a reversal.
+- `own_guide` (`usecases/withholding.rs`) and `month_inputs` (`infra/database/competence.rs`) already read the guide of the amount. The join of the withheld list would repeat each row with two guides, and its `title_status` counts a reversal as a payment.
+- `Title::settled()` includes reversals. `can_adjust`, `empties`, `replace_installments`, `has_settlements` in the API and `titles_ever_settled` (the change of the tax's day, which counts any settlement row, a reversal's included) must look at payments only (done with parts 8 and 9: `MonthGuide::can_lose`, `Title::redate`, `Title::counts_settled`).
+- `Title::reverse` refuses a month's guide: only `Title::leave_guide` writes on it, with `withholding_left_month` (part 8, off).
+- On an unpaid guide whose last parcela can't take a decrease, a tax change is refused and an undone purchase is left "Revertido" (AC-19): until the switch of part 8 is on.
 - The bill's page has no "Estornado", lists a reversal in "Baixas" as "Conta removida" with a button "Estornar" the server refuses, and gets no reason from the API. It writes "Estornado" where the commissions and the filter write "Estornada".
 - `finance.withholding_notices`: a stored kind the previous version doesn't know makes its whole bell fail. That is why AC-40 stores none, and why Q-2 (b) would count from the lists, without a table.
 - A guide removed at zero before F5 is a deleted title of the same month: "the month's first guide" is the first one not deleted.

@@ -139,6 +139,35 @@ describe("WithholdingsPage: competence and due date", () => {
     expect(within(rows[2]).queryByText(/a mais$/)).not.toBeInTheDocument();
   });
 
+  it("keeps the two rows of a tax split over two guides apart, each naming its guide (#155, FIN-P7)", async () => {
+    const second = "01960000-0000-7000-8000-0000000004b2";
+    servePurchaseWithholdings(
+      () => [
+        { ...november, amount: 16_300, title_number: 1, title_status: "settled" },
+        { ...november, amount: 3_260, title_id: second, title_number: 2 },
+      ],
+      [aTotal({ amount: 19_560 })],
+    );
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    expect(rows).toHaveLength(3);
+    expect(plain(rows[1])).toContain("R$ 163,00");
+    expect(plain(rows[2])).toContain("R$ 32,60");
+    [MONTH_TITLE_ID, second].forEach((id, index) => {
+      const guide = index + 1;
+      expect(
+        within(rows[guide]).getAllByRole("link", {
+          name: `Competência 11/2026 · guia ${guide} · vence 20/12/2026, abrir a guia do mês`,
+        })[0],
+      ).toHaveAttribute("href", `/financeiro/contas-a-pagar/${id}`);
+      expect(
+        within(rows[guide]).getByRole("button", {
+          name: `Ações do imposto Funrural da compra de Pedro, guia ${guide}`,
+        }),
+      ).toBeInTheDocument();
+    });
+  });
+
   it("never marks an Estornada guide as Vencida (#155)", async () => {
     servePurchaseWithholdings(
       () => [aWithheldAmount({ competence: "2026-01-01", due_on: "2026-02-20", title_status: "reversed" })],

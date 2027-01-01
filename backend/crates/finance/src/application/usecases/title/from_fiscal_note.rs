@@ -25,7 +25,7 @@ use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, conflict, invalid, load_labels, rule,
+    Labels, Ports, Repositories, conflict, hides_pay, invalid, load_labels, rule,
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::title::{Title, TitleDraft};
@@ -88,7 +88,7 @@ impl NoteTitleDraft {
             Some(_) => {
                 return Err(rule(
                     "invoice_operation_has_title",
-                    "Esta nota está ligada a uma compra/venda/frete que já gera a conta.",
+                    "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.",
                 ));
             }
             None => {}
@@ -662,7 +662,8 @@ impl CreateTitleFromFiscalNoteUseCase {
             .repositories
             .categories
             .find(company_id, request.category_id)
-            .await?;
+            .await?
+            .filter(|category| !category.is_payroll() || !hides_pay(actor));
         let mut note = self
             .deps
             .notes
@@ -809,7 +810,7 @@ mod tests {
     use crate::application::repositories::fakes::fiscal_note_title_repository::{
         FakeFiscalNoteTitles, FakeRegistered,
     };
-    use crate::application::usecases::fixtures::{Kit, date, personal_values, sacks};
+    use crate::application::usecases::fixtures::{Kit, WITHOUT_PAY, date, personal_values, sacks};
     use crate::enterprise::entities::category::Category;
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, PurchaseNote};
     use crate::enterprise::value_objects::category_kind::CategoryKind;
@@ -1373,6 +1374,33 @@ mod tests {
             Some(ExistingTitle::Visible { .. })
         ));
         assert_eq!(case.kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_payroll_category_is_unknown_to_who_may_not_see_the_pay() {
+        let case = Case::new();
+        let note = case.note();
+        let mut payroll =
+            Category::new(case.kit.company_id, "Folha", CategoryKind::Expense).unwrap();
+        payroll.mark_payroll(true).unwrap();
+        case.kit
+            .store
+            .seed(|state| state.categories.push(payroll.clone()));
+        let carla = case
+            .kit
+            .member(&["title:create", "invoice:read", "title:read", WITHOUT_PAY]);
+        let hash = case
+            .draft(&carla, note.invoice_id)
+            .await
+            .unwrap()
+            .draft_sha256;
+
+        assert!(matches!(
+            case.create(&carla, note.invoice_id, payroll.id(), hash)
+                .await,
+            Err(UseCaseError::NotFound("category"))
+        ));
+        assert!(case.kit.store.live_titles().is_empty());
     }
 
     #[tokio::test]

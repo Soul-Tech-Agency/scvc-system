@@ -4,9 +4,10 @@ use chrono::{NaiveDate, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::commission::{BrokerPayable, LiveCommission};
+use super::commission::{BrokerPayable, LiveCommission, confirmed_debits};
 use super::token::PreviewKey;
 use super::{NotChargedInput, check, claims, issued_on, require_owner};
+use crate::application::usecases::broker_debit::BROKER_DEBIT_ACTIVE;
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -42,6 +43,8 @@ pub struct PreviewedCommission {
     pub commissions: Vec<(LiveCommission, Option<String>)>,
     pub payable: Option<BrokerPayable>,
     pub broker_debit_proposed: Option<i64>,
+    /// Registering also makes that debit a receivable due today.
+    pub broker_debit_confirms: bool,
 }
 
 pub struct PreviewNotChargedResponse {
@@ -52,6 +55,7 @@ pub struct PreviewNotChargedUseCase {
     repositories: Repositories,
     ports: Ports,
     key: PreviewKey,
+    confirms_debits: bool,
 }
 
 impl PreviewNotChargedUseCase {
@@ -60,6 +64,7 @@ impl PreviewNotChargedUseCase {
             repositories,
             ports,
             key,
+            confirms_debits: BROKER_DEBIT_ACTIVE,
         }
     }
 
@@ -71,12 +76,20 @@ impl PreviewNotChargedUseCase {
     ) -> Result<PreviewNotChargedResponse, UseCaseError> {
         let user_id = require_owner(actor)?;
         let checked = check(&self.repositories, actor, user_id, &request).await?;
+        let confirmed = confirmed_debits(
+            &self.ports,
+            actor.company_id(),
+            &checked.commission.books,
+            self.confirms_debits,
+        )
+        .await?;
+        let broker_debit_confirms = !confirmed.is_empty();
         let preview_token = match actor.caller().assistant_connection_id() {
             Some(_) => None,
-            None => Some(
-                self.key
-                    .sign_now(&claims(actor, user_id, &checked, &request), Utc::now()),
-            ),
+            None => Some(self.key.sign_now(
+                &claims(actor, user_id, &checked, &request, &confirmed),
+                Utc::now(),
+            )),
         };
         let installments = checked
             .planned
@@ -134,6 +147,7 @@ impl PreviewNotChargedUseCase {
                 .collect(),
             payable: checked.commission.payable,
             broker_debit_proposed: checked.commission.broker_debit_proposed,
+            broker_debit_confirms,
         };
         Ok(PreviewNotChargedResponse {
             data: NotChargedPreview {
@@ -150,5 +164,14 @@ impl PreviewNotChargedUseCase {
                 title: checked.title,
             },
         })
+    }
+}
+
+#[cfg(test)]
+impl PreviewNotChargedUseCase {
+    /// Lets the tests confirm the broker's debit while a release has it off.
+    pub fn confirming_debits(mut self) -> Self {
+        self.confirms_debits = true;
+        self
     }
 }

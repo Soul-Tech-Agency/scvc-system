@@ -1,8 +1,8 @@
 import { decimalString, formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
 import { gramsToSacaHundredths } from "@/lib/units";
 
-import type { ShareholderPosition } from "../api/shareholder-positions";
-import { SHAREHOLDER_TEXTS, favorOf, grainLineName, partnerNameOf } from "./shareholder-texts";
+import type { ShareholderPosition, ShareholderReturns } from "../api/shareholder-positions";
+import { SHAREHOLDER_TEXTS, advanceLineName, favorOf, grainLineName, partnerNameOf } from "./shareholder-texts";
 
 const HEADER = ["Bloco", "Linha", "Detalhe", "Data", "Quantidade (sc)", "Valor (R$)"];
 const FORMULA_START = /^[\s\u00a0]*[=+\-@\uff1d\uff0b\uff0d\uff20]|^[\t\r\n]/;
@@ -50,6 +50,17 @@ export function positionCsvFileName(position: ShareholderPosition): string {
   return `posicao-${name}-${position.as_of}.csv`;
 }
 
+function returnRows(heading: string, returns: ShareholderReturns | null | undefined): Row[] {
+  if (!returns || returns.total === 0) return [];
+  const t = SHAREHOLDER_TEXTS;
+  return [
+    ...returns.items.map((line) =>
+      row(heading, line.description, t.lastSettled, date(line.last_settled_on), "", csvMoney(line.amount)),
+    ),
+    ...(returns.truncated ? [row(heading, t.truncatedCsv)] : []),
+  ];
+}
+
 export function positionCsvRows(position: ShareholderPosition): Row[] {
   const t = SHAREHOLDER_TEXTS;
   const name = partnerNameOf(position.partner_name);
@@ -68,6 +79,7 @@ export function positionCsvRows(position: ShareholderPosition): Row[] {
     }
   }
   if (position.company_owes.open_payables_truncated) rows.push(row(t.companyOwesHeading, t.truncatedCsv));
+  rows.push(...returnRows(t.returnsToHimHeading, position.company_owes.to_return));
 
   for (const line of owes.paid_bills.items) {
     rows.push(
@@ -90,6 +102,12 @@ export function positionCsvRows(position: ShareholderPosition): Row[] {
     rows.push(row(t.grainHeading, grainLineName(line), detail, "", csvSacks(line.quantity_grams), csvMoney(line.reference_value)));
   }
   if (owes.grain_debts.truncated) rows.push(row(t.grainHeading, t.truncatedCsv));
+
+  for (const line of owes.advances?.items ?? []) {
+    rows.push(row(t.advancesHeading, advanceLineName(line), "", "", "", csvMoney(line.balance)));
+  }
+  if (owes.advances?.truncated) rows.push(row(t.advancesHeading, t.truncatedCsv));
+  rows.push(...returnRows(t.returnsFromHimHeading, owes.to_return));
 
   for (const line of position.not_charged) {
     rows.push(

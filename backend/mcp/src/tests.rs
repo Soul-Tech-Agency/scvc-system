@@ -22,9 +22,11 @@ mod employee_list;
 mod generic;
 mod harvest_record;
 mod hidden_names;
+mod input_arrival;
 mod int84_flags;
 mod invoices;
 mod manual_reversal;
+mod missing_reason;
 mod negative_balance;
 mod negative_balance_qa;
 mod negative_manual;
@@ -1410,7 +1412,7 @@ fn the_assistant_always_offers_the_service_contract_operations() {
 
     let operations = service_contract_operations(&state);
 
-    assert_eq!(operations.len(), 17, "{operations:?}");
+    assert_eq!(operations.len(), 16, "{operations:?}");
     assert!(
         state
             .catalog

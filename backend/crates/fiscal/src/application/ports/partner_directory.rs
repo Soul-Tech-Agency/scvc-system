@@ -21,7 +21,8 @@ pub struct PartnerRef {
     pub removed: bool,
 }
 
-/// One CPF or CNPJ of a partner, with its own state registration and address (#139).
+/// One CPF or CNPJ of a partner, with its own state registration and address (#139). A removed one
+/// whose number was corrected has the `id` of the one in use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartnerDocument {
     pub id: Uuid,

@@ -54,6 +54,13 @@ pub const REVERSAL_REASON: OffsetReasonRules = OffsetReasonRules {
     too_long: "O motivo deve ter no máximo 200 caracteres.",
 };
 
+pub const BROKER_DEBIT_REASON: OffsetReasonRules = OffsetReasonRules {
+    field: "reason",
+    short: "Escreva o motivo, com pelo menos 10 caracteres.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
+};
+
 const ENCONTRO_REASON: OffsetReasonRules = OffsetReasonRules {
     field: "reason",
     short: "Informe o motivo do encontro de contas.",

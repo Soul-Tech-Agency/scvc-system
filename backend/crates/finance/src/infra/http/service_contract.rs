@@ -243,8 +243,10 @@ trading_fields!(UpdateServiceContractBody {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ServiceContractVersionBody {
+pub struct ServiceContractReopenBody {
     version: i64,
+    /// Why it is opened again, 10 to 200 characters. Required (422 `invalid` without it)
+    reason: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -933,17 +935,17 @@ pub async fn close(
     path = "/service-contracts/{id}/reopen",
     operation_id = "finance_service_contract_reopen",
     tag = "finance",
-    security(("session" = []), ("integration_key" = [])),
+    security(("session" = [])),
     params(("id" = Uuid, Path, description = "The service contract's id")),
-    request_body(content = ServiceContractVersionBody, description = "The contract's current `version`"),
+    request_body(content = ServiceContractReopenBody, description = "The contract's current `version` and the reason"),
     responses(
-        (status = 200, description = "The contract, open again (\"Reabrir contrato\"), with a new `version`; audited with who reopened. Nothing already written changes", body = ServiceContractBody),
+        (status = 200, description = "The contract, open again (\"Reabrir contrato\"), with a new `version`; audited with who reopened and why. Nothing already written changes", body = ServiceContractBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `service_contract:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such service contract in the company, removed, or a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract changed since `version` (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")", body = ErrorBody),
+        (status = 422, description = "A reason out of 10 to 200 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -951,7 +953,7 @@ pub async fn reopen(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<ServiceContractVersionBody>,
+    ApiJson(body): ApiJson<ServiceContractReopenBody>,
 ) -> Result<Json<ServiceContractBody>, UseCaseError> {
     let response =
         ReopenServiceContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
@@ -960,6 +962,7 @@ pub async fn reopen(
                 ReopenServiceContractRequest {
                     id,
                     version: body.version,
+                    reason: body.reason.unwrap_or_default(),
                 },
             )
             .await?;

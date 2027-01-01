@@ -38,6 +38,10 @@ export function financeSettingsQueryOptions() {
   });
 }
 
+export function areInputReceiptsActive(settings: FinanceSettings | undefined): boolean {
+  return settings?.input_receipts_active === true;
+}
+
 export function useFinanceSettings({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ ...financeSettingsQueryOptions(), enabled });
 }

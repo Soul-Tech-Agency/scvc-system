@@ -71,6 +71,14 @@ pub fn member(company_id: Uuid, granted: &[&str]) -> Actor {
     )
 }
 
+/// Given beside `title:read`: a member who sees the bills and not each person's pay, as
+/// `title_without_salary:read` alone will make them.
+pub const WITHOUT_PAY: &str = "test:without_pay";
+
+pub fn hides_pay(actor: &Actor) -> bool {
+    actor.hides_pay() || (!actor.is_owner() && actor.has(WITHOUT_PAY))
+}
+
 pub fn system(company_id: Uuid) -> Actor {
     Actor::system(Some(Uuid::now_v7()), company_id)
 }

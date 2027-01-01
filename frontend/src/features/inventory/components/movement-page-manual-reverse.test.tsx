@@ -63,7 +63,7 @@ const partnerIncrease = aMovement({
       owner_name: "Magno Filho",
       harvest_id: HARVEST,
       harvest_name: "Soja 2025/26",
-      quantity: 71_226_040,
+      quantity: 48_315_620,
     }),
   ],
 });
@@ -122,8 +122,8 @@ function negativeRefusal() {
       owner_id: PARTNER,
       harvest_id: HARVEST,
       unit: "kilogram",
-      current: 34_467_560,
-      resulting: -36_758_480,
+      current: 21_902_960,
+      resulting: -26_412_660,
     },
   });
 }
@@ -257,7 +257,7 @@ describe("MovementPage, estorno of a manual movement", () => {
         ? refusal(422, {
             code: "negative_balance_unconfirmed",
             field: "lines.0.quantity",
-            message: "O saldo de Magno Filho em Soja, safra Soja 2025/26, fica negativo: −36.758,48 kg. Confirme para estornar assim.",
+            message: "O saldo de Magno Filho em Soja, safra Soja 2025/26, fica negativo: −26.412,66 kg. Confirme para estornar assim.",
             balance: {
               index: 0,
               line: 0,
@@ -265,12 +265,12 @@ describe("MovementPage, estorno of a manual movement", () => {
               owner_id: PARTNER,
               harvest_id: HARVEST,
               unit: "kilogram",
-              current: 34_467_560,
-              resulting: -36_758_480,
+              current: 21_902_960,
+              resulting: -26_412_660,
             },
           })
         : ok(partnerIncrease, [
-            { product_id: "p", owner_id: PARTNER, harvest_id: HARVEST, quantity: -36_758_480 },
+            { product_id: "p", owner_id: PARTNER, harvest_id: HARVEST, quantity: -26_412_660 },
           ]),
     );
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
@@ -283,7 +283,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
     expect(step).toHaveAccessibleDescription(
       nb(
-        "O saldo de Magno Filho em Soja na safra Soja 2025/26 vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, faça uma transferência para ele.",
+        "O saldo de Magno Filho em Soja na safra Soja 2025/26 vai ficar em −440,21 sc (−26.412,66 kg). Estornar assim? Depois, transfira grão para ele.",
       ),
     );
     await waitFor(() => expect(within(step).getByRole("button", { name: "Voltar" })).toHaveFocus());
@@ -299,7 +299,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await userEvent.click(within(again).getByRole("button", { name: "Estornar assim" }));
 
     await waitFor(() =>
-      expect(success).toHaveBeenCalledWith(nb("Ajuste estornado. O saldo de Magno Filho ficou em −612,64 sc.")),
+      expect(success).toHaveBeenCalledWith(nb("Ajuste estornado. O saldo de Magno Filho ficou em −440,21 sc.")),
     );
     expect(JSON.parse(sent.bodies[2] ?? "")).toEqual({ reason: "Desfaz o ajuste", confirm_negative_balance: true });
     expect(JSON.parse(sent.bodies[0] ?? "")).toEqual({ reason: "Desfaz o ajuste" });
@@ -332,7 +332,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
     expect(step).toHaveAccessibleDescription(
-      "O saldo de Magno Filho fica negativo. Estornar assim? Depois, faça uma transferência para ele.",
+      "O saldo de Magno Filho fica negativo. Estornar assim? Depois, transfira grão para ele.",
     );
     await userEvent.click(within(step).getByRole("button", { name: "Estornar assim" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ajuste estornado. O saldo de Magno Filho ficou negativo."));
@@ -560,6 +560,29 @@ describe("MovementPage, estorno of a manual movement", () => {
       "href",
       "/financeiro/contas-a-receber/c1",
     );
+    expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
+  });
+
+  it("says that the sale of the exit has a note, links to it, and leaves only Fechar", async () => {
+    const message = "A nota fiscal 1203 desta venda está autorizada. Cancele a nota antes de desfazer a venda.";
+    serveMovement();
+    serveReverse(() =>
+      refusal(422, {
+        code: "sale_invoiced",
+        message,
+        details: [
+          { path: "invoice_id", message: "n1" },
+          { path: "invoice_number", message: "1203" },
+        ],
+      }),
+    );
+    renderPage(<MovementPage id="m1" />);
+
+    const dialog = await openDialog("Estornar a saída de Score Flexi?");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("link", { name: "Ver a nota 1203" })).toHaveAttribute("href", "/fiscal/notas/n1");
     expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
   });
 

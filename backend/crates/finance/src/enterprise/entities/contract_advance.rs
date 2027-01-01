@@ -39,6 +39,14 @@ pub fn advance_direction(kind: ContractKind) -> CashDirection {
     }
 }
 
+/// What is left goes back the way it came.
+pub fn return_direction(kind: ContractKind) -> CashDirection {
+    match advance_direction(kind) {
+        CashDirection::Out => CashDirection::In,
+        CashDirection::In => CashDirection::Out,
+    }
+}
+
 impl ContractAdvance {
     pub fn register(
         contract: &Contract,
@@ -58,6 +66,18 @@ impl ContractAdvance {
             created_by,
             created_at: shared_kernel::now(),
             reversed: None,
+        })
+    }
+
+    /// An entry that already moved the money: the whole of it, and nothing of it changes.
+    pub fn link(
+        contract: &Contract,
+        transaction: &Transaction,
+        created_by: Uuid,
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
+            linked: true,
+            ..Self::register(contract, transaction, None, created_by)?
         })
     }
 
@@ -99,6 +119,20 @@ pub enum AdvanceMoveTarget {
 impl ContractAdvanceMove {
     pub fn is_live(&self) -> bool {
         self.reversed.is_none()
+    }
+
+    pub fn reverse(&mut self, by: Uuid, reason: &str) {
+        if self.is_live() {
+            self.reversed = Some(AdvanceReversal {
+                by,
+                at: shared_kernel::now(),
+                reason: reason.to_string(),
+            });
+        }
+    }
+
+    pub fn takes(&self, offset: Uuid) -> bool {
+        matches!(self.target, AdvanceMoveTarget::Deduction { offset_id } if offset_id == offset)
     }
 
     pub fn is_return(&self) -> bool {

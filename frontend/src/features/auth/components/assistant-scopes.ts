@@ -50,7 +50,7 @@ export function fullAccessPoints({
         ]
       : []),
     EMPLOYEES_TEXT,
-    "Nada é apagado de forma definitiva: o assistente nunca exclui para sempre, nem apaga a empresa nem purga um registro. Um registro removido fica registrado, mas não volta para as telas.",
+    "Nada é apagado de forma definitiva: o assistente nunca exclui para sempre, nem apaga a empresa nem purga um registro. Um registro removido fica registrado, e só alguns, como contratos e contas bancárias, podem voltar para as telas.",
     "Alguns tipos de registro, quando removidos, não poderão ser recuperados. O assistente avisa na prévia.",
     "Antes de cada alteração, o assistente mostra uma prévia do que vai mudar, e só grava depois da sua confirmação. Cada prévia mostra a empresa.",
     "O assistente nunca pode mais do que você. Se você ganhar uma permissão, ele passa a poder usá-la; se perder, ele deixa de poder na hora. Você pode revogar este acesso, ou tirar uma empresa dele, a qualquer momento.",

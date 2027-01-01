@@ -7,13 +7,14 @@ use uuid::Uuid;
 
 use super::conflict;
 use crate::application::repositories::traits::contract_repository::{
-    AdvanceMoveLine, ContractAdvanceLine,
+    AdvanceEntry, AdvanceMoveLine, ContractAdvanceLine,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::contract_advance::{
     AdvanceMoveTarget, AdvanceReversal, ContractAdvance, ContractAdvanceMove,
 };
 use crate::enterprise::entities::offset::FORGOTTEN_REASON;
+use crate::enterprise::entities::transaction::Transaction;
 
 /// Whether the partner `$2` is, or was, in the contract `c`: `ContractRepository::people`.
 macro_rules! is_in_contract {
@@ -60,6 +61,8 @@ struct MoveRow {
     reversed_at: Option<DateTime<Utc>>,
     reversal_reason: Option<String>,
     title_id: Option<Uuid>,
+    load_on: Option<NaiveDate>,
+    fixation: bool,
     account_id: Option<Uuid>,
 }
 
@@ -121,8 +124,40 @@ impl MoveRow {
                 reversed: reversal(self.reversed_by, self.reversed_at, self.reversal_reason),
             },
             title_id: self.title_id,
+            load_on: self.load_on,
+            fixation: self.fixation,
             account_id: self.account_id,
         })
+    }
+}
+
+/// Locks the entry an advance links, still as it was read. It is then written as it is, for a new
+/// version, so whoever is removing or changing it at the same time gets the conflict, or this one
+/// does.
+pub(super) async fn hold_linked_entry(
+    conn: &mut PgConnection,
+    entry: &Transaction,
+) -> Result<(), RepositoryError> {
+    let held = sqlx::query(
+        "SELECT t.id FROM finance.transactions t
+         WHERE t.id = $1 AND t.company_id = $2 AND t.deleted_at IS NULL AND t.origin = 'manual'
+           AND t.version = $3
+           AND EXISTS (SELECT 1 FROM finance.accounts a
+                       WHERE a.id = t.account_id AND a.company_id = t.company_id
+                         AND a.kind <> 'card')
+           AND NOT EXISTS (SELECT 1 FROM finance.contract_advance_moves m
+                           WHERE m.company_id = t.company_id AND m.transaction_id = t.id
+                             AND m.reversed_at IS NULL)
+         FOR UPDATE OF t",
+    )
+    .bind(entry.id())
+    .bind(entry.company_id())
+    .bind(entry.version())
+    .fetch_optional(conn)
+    .await?;
+    match held {
+        Some(_) => Ok(()),
+        None => Err(conflict("transactions")),
     }
 }
 
@@ -241,6 +276,86 @@ pub(super) async fn forget_texts(
     Ok(())
 }
 
+/// Under the advance's lock, read again after it: nothing is taken from an advance reversed
+/// meanwhile, and two at once never take more than its amount.
+pub(super) async fn write_moves(
+    conn: &mut PgConnection,
+    changes: &[Stored<ContractAdvanceMove>],
+) -> Result<(), RepositoryError> {
+    let mut changes: Vec<_> = changes.iter().collect();
+    changes.sort_by_key(|change| change.entity().advance_id);
+    for change in changes {
+        let entry = change.entity();
+        let amount: Option<i64> = sqlx::query_scalar(
+            "SELECT amount FROM finance.contract_advances
+             WHERE id = $1 AND company_id = $2 AND reversed_at IS NULL FOR UPDATE",
+        )
+        .bind(entry.advance_id)
+        .bind(entry.company_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let amount = amount.ok_or_else(|| conflict("contract_advances"))?;
+        match change {
+            Stored::New(entry) => {
+                let taken: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(amount), 0)::bigint FROM finance.contract_advance_moves
+                     WHERE company_id = $1 AND contract_advance_id = $2 AND reversed_at IS NULL",
+                )
+                .bind(entry.company_id)
+                .bind(entry.advance_id)
+                .fetch_one(&mut *conn)
+                .await?;
+                if taken + entry.amount > amount {
+                    return Err(conflict("contract_advances"));
+                }
+                let (offset_id, transaction_id) = match entry.target {
+                    AdvanceMoveTarget::Deduction { offset_id } => (Some(offset_id), None),
+                    AdvanceMoveTarget::Return { transaction_id } => (None, Some(transaction_id)),
+                };
+                sqlx::query(
+                    "INSERT INTO finance.contract_advance_moves
+                       (id, company_id, contract_advance_id, offset_id, transaction_id, amount,
+                        moved_on, created_by, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                )
+                .bind(entry.id)
+                .bind(entry.company_id)
+                .bind(entry.advance_id)
+                .bind(offset_id)
+                .bind(transaction_id)
+                .bind(entry.amount)
+                .bind(entry.moved_on)
+                .bind(entry.created_by)
+                .bind(entry.created_at)
+                .execute(&mut *conn)
+                .await?;
+            }
+            Stored::Changed(entry) => {
+                let reversed = entry
+                    .reversed
+                    .as_ref()
+                    .ok_or_else(|| conflict("contract_advances"))?;
+                let updated = sqlx::query(
+                    "UPDATE finance.contract_advance_moves
+                     SET reversed_by = $3, reversed_at = $4, reversal_reason = $5
+                     WHERE id = $1 AND company_id = $2 AND reversed_at IS NULL",
+                )
+                .bind(entry.id)
+                .bind(entry.company_id)
+                .bind(reversed.by)
+                .bind(reversed.at)
+                .bind(&reversed.reason)
+                .execute(&mut *conn)
+                .await?;
+                if updated.rows_affected() == 0 {
+                    return Err(conflict("contract_advances"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The advances of these contracts, or the one asked, each with what was done with it.
 pub(super) async fn find(
     pool: &PgPool,
@@ -272,11 +387,23 @@ pub(super) async fn find(
     let rows = sqlx::query_as::<_, MoveRow>(
         "SELECT m.id, m.company_id, m.contract_advance_id, m.offset_id, m.transaction_id, m.amount,
                 m.moved_on, m.created_by, m.created_at, m.reversed_by, m.reversed_at,
-                m.reversal_reason, s.title_id, t.account_id
+                m.reversal_reason, s.title_id,
+                COALESCE(p.purchased_on, l.sold_on, f.fixed_on) AS load_on,
+                COALESCE(b.origin = 'fixation', false) AS fixation, t.account_id
          FROM finance.contract_advance_moves m
          LEFT JOIN LATERAL (
            SELECT s.title_id FROM finance.settlements s
            WHERE s.offset_id = m.offset_id AND s.company_id = m.company_id LIMIT 1) s ON true
+         LEFT JOIN finance.titles b ON b.id = s.title_id AND b.company_id = m.company_id
+         LEFT JOIN finance.purchases p
+           ON b.origin = 'purchase' AND p.id = b.origin_id AND p.company_id = m.company_id
+         LEFT JOIN finance.sale_allocations a
+           ON b.origin = 'sale_allocation' AND a.id = b.origin_id
+         LEFT JOIN finance.sales l
+           ON b.origin IN ('sale', 'sale_allocation')
+          AND l.id = COALESCE(a.sale_id, b.origin_id) AND l.company_id = m.company_id
+         LEFT JOIN finance.fixations f
+           ON b.origin = 'fixation' AND f.id = b.origin_id AND f.company_id = m.company_id
          LEFT JOIN finance.transactions t
            ON t.id = m.transaction_id AND t.company_id = m.company_id
          WHERE m.company_id = $1 AND m.contract_advance_id = ANY($2)
@@ -301,16 +428,21 @@ pub(super) async fn of_transaction(
     pool: &PgPool,
     company_id: Uuid,
     transaction_id: Uuid,
-) -> Result<Option<bool>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT linked FROM finance.contract_advances
+) -> Result<Option<AdvanceEntry>, RepositoryError> {
+    let found: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT linked, false FROM finance.contract_advances
          WHERE company_id = $1 AND transaction_id = $2 AND reversed_at IS NULL
          UNION ALL
-         SELECT false FROM finance.contract_advance_moves
+         SELECT false, true FROM finance.contract_advance_moves
          WHERE company_id = $1 AND transaction_id = $2 AND reversed_at IS NULL",
     )
     .bind(company_id)
     .bind(transaction_id)
     .fetch_optional(pool)
-    .await?)
+    .await?;
+    Ok(found.map(|found| match found {
+        (_, true) => AdvanceEntry::Returned,
+        (true, false) => AdvanceEntry::Linked,
+        (false, false) => AdvanceEntry::Registered,
+    }))
 }

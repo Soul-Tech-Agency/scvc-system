@@ -10,10 +10,11 @@ use super::credit_card_repository::company_bills;
 use super::dashboard_queries::{AccountProblem, HarvestTradeTotals, TradedTotals};
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunds_by_category};
 use super::figure_rules::{
-    account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_charged, is_open, is_outside, is_own_category, is_past_due, is_payroll_title,
-    manual_entries_by_category, open_amount, open_titles_by_category, settled_amount,
-    settlements_by_category, title_adjustments,
+    account_balance, counted_accounts, counted_purchases, counted_sales, entry_amount,
+    is_advance_return, is_card_with_bills, is_charged, is_open, is_outside, is_own_category,
+    is_past_due, is_payroll_title, manual_entries_by_category, open_amount,
+    open_titles_by_category, owed_mark, settled_amount, settlements_by_category, still_owed,
+    title_adjustments,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -151,6 +152,7 @@ pub(super) const OPEN_BY_DUE: &str = concat!(
        FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
        WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
     is_open!(),
+    owed_mark!(),
     ")",
     company_bills!(),
     " SELECT i.kind,
@@ -190,12 +192,16 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
     "
        GROUP BY 1, 2, 3
        UNION ALL
-       SELECT date_trunc('month', x.occurred_on)::date, x.category_id, c.is_payroll, SUM(x.amount), 0
+       SELECT date_trunc('month', x.occurred_on)::date, x.category_id, c.is_payroll, SUM(",
+    entry_amount!(),
+    "), 0
        ",
     manual_entries_by_category!(),
     " AND x.occurred_on >= $2 AND x.occurred_on < $3
          AND ($4::text IS NULL OR c.kind = $4) AND ($5::uuid IS NULL OR c.id = $5)
-         AND x.direction = CASE c.kind WHEN 'expense' THEN 'out' ELSE 'in' END
+         AND (x.direction = CASE c.kind WHEN 'expense' THEN 'out' ELSE 'in' END OR ",
+    is_advance_return!(),
+    ")
        GROUP BY 1, 2, 3
        UNION ALL
        SELECT date_trunc('month', r.refunded_on)::date, r.category_id, ",
@@ -251,11 +257,15 @@ pub(super) const PAID_BY_PARTNER: &str = concat!(
     "
        GROUP BY 1
        UNION ALL
-       SELECT NULL::uuid, SUM(x.amount), 0
+       SELECT NULL::uuid, SUM(",
+    entry_amount!(),
+    "), 0
        ",
     manual_entries_by_category!(),
     " AND x.occurred_on >= $2 AND x.occurred_on < $3
-         AND x.direction = 'out' AND c.kind = 'expense' AND NOT c.is_payroll
+         AND (x.direction = 'out' OR ",
+    is_advance_return!(),
+    ") AND c.kind = 'expense' AND NOT c.is_payroll
          AND NOT ",
     is_outside!(),
     " AND ",
@@ -289,6 +299,7 @@ pub(super) const OPEN_BY_PARTNER: &str = concat!(
     open_titles_by_category!(),
     " AND t.kind = $2 AND ",
     is_open!(),
+    owed_mark!(),
     " AND NOT ",
     is_payroll_title!(),
     "
@@ -303,6 +314,7 @@ pub(super) const PAYABLE_BY_CATEGORY: &str = concat!(
     open_titles_by_category!(),
     " AND t.kind = 'payable' AND ",
     is_open!(),
+    owed_mark!(),
     " AND NOT ",
     is_payroll_title!(),
     "
@@ -479,12 +491,13 @@ pub async fn find_open_by_due(
     today: NaiveDate,
     until: NaiveDate,
 ) -> Result<OpenByDue, RepositoryError> {
-    let rows: Vec<(String, String, Option<NaiveDate>, i32, i64)> = sqlx::query_as(OPEN_BY_DUE)
-        .bind(company_id)
-        .bind(today)
-        .bind(until)
-        .fetch_all(conn)
-        .await?;
+    let rows: Vec<(String, String, Option<NaiveDate>, i32, i64)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(still_owed(OPEN_BY_DUE)))
+            .bind(company_id)
+            .bind(today)
+            .bind(until)
+            .fetch_all(conn)
+            .await?;
     let mut open = OpenByDue::default();
     for (kind, part, month, days_late, amount) in rows {
         let schedule = match kind.parse::<TitleKind>().map_err(corrupt)? {
@@ -556,12 +569,13 @@ pub async fn find_open_by_partner(
     company_id: Uuid,
     kind: TitleKind,
 ) -> Result<Vec<PartnerAmount>, RepositoryError> {
-    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(OPEN_BY_PARTNER)
-        .persistent(false)
-        .bind(company_id)
-        .bind(kind.as_str())
-        .fetch_all(conn)
-        .await?;
+    let rows: Vec<(Option<Uuid>, i64)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(still_owed(OPEN_BY_PARTNER)))
+            .persistent(false)
+            .bind(company_id)
+            .bind(kind.as_str())
+            .fetch_all(conn)
+            .await?;
     Ok(partner_amounts(rows))
 }
 
@@ -570,11 +584,12 @@ pub async fn find_payable_by_category(
     conn: &mut PgConnection,
     company_id: Uuid,
 ) -> Result<Vec<CategoryOpen>, RepositoryError> {
-    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(PAYABLE_BY_CATEGORY)
-        .persistent(false)
-        .bind(company_id)
-        .fetch_all(conn)
-        .await?;
+    let rows: Vec<(Uuid, String, i64)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(still_owed(PAYABLE_BY_CATEGORY)))
+            .persistent(false)
+            .bind(company_id)
+            .fetch_all(conn)
+            .await?;
     Ok(rows
         .into_iter()
         .map(|(id, name, amount)| CategoryOpen { id, name, amount })

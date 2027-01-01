@@ -2,7 +2,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{NAME_IN_USE, category_json};
+use super::{NAME_IN_USE, category_json, hides_payroll};
 use crate::application::repositories::traits::settlement_repository::ForgivenPayables;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Repositories, brl, conflict};
@@ -65,6 +65,7 @@ impl UpdateCategoryUseCase {
             .categories
             .find(actor.company_id(), request.id)
             .await?
+            .filter(|category| !category.is_payroll() || !hides_payroll(actor))
             .ok_or(UseCaseError::NotFound("category"))?;
         let mut category = stored.clone();
         if let Some(name) = &request.name {

@@ -310,6 +310,30 @@ impl std::fmt::Display for RunFailures {
 
 impl std::error::Error for RunFailures {}
 
+/// The error under an error, for the logs: `Unexpected` says nothing of what happened. One of the
+/// database gives its code, and one of a JSON its kind and place, never the text of either.
+pub fn root_cause(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut cause = error;
+    loop {
+        #[cfg(feature = "postgres")]
+        if let Some(sqlx::Error::Database(refused)) = cause.downcast_ref() {
+            return format!("database error {}", refused.code().unwrap_or_default());
+        }
+        if let Some(json) = cause.downcast_ref::<serde_json::Error>() {
+            return format!(
+                "json error {:?} at line {} column {}",
+                json.classify(),
+                json.line(),
+                json.column()
+            );
+        }
+        let Some(source) = cause.source() else {
+            return cause.to_string();
+        };
+        cause = source;
+    }
+}
+
 impl From<RepositoryError> for UseCaseError {
     fn from(error: RepositoryError) -> Self {
         match error {
@@ -375,6 +399,35 @@ mod tests {
     fn usecase_from_repository() -> Result<(), UseCaseError> {
         repository_error()?;
         Ok(())
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_database_error_gives_its_code_and_never_the_value(pool: sqlx::PgPool) {
+        let refused = sqlx::query("SELECT 'Maria'::uuid")
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        let error = UseCaseError::from(RepositoryError::Unexpected(Box::new(refused)));
+
+        assert_eq!(root_cause(&error), "database error 22P02");
+    }
+
+    #[test]
+    fn a_json_error_gives_its_kind_and_place_and_never_the_value() {
+        let wrong = serde_json::from_str::<i32>("\"Maria\"").unwrap_err();
+        let error = RepositoryError::Unexpected(Box::new(wrong));
+
+        let logged = root_cause(&error);
+
+        assert!(logged.starts_with("json error Data at line 1 column "));
+        assert!(!logged.contains("Maria"));
+    }
+
+    #[test]
+    fn another_error_gives_its_own_text() {
+        let error = RepositoryError::Unexpected("the storage is closed".into());
+
+        assert_eq!(root_cause(&error), "the storage is closed");
     }
 
     #[test]

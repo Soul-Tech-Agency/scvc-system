@@ -20,7 +20,7 @@ import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -235,6 +235,7 @@ function ContractName({ contract, className }: { contract: ServiceContract; clas
 
 function useServiceContractActions() {
   const canUpdate = useCan("service_contract:update");
+  const isOwner = useIsOwner();
   const canDelete = useCan("service_contract:delete");
   const canBill = useCan("service_statement:create");
   const canSeeHistory = useCan("change_record:read");
@@ -248,7 +249,7 @@ function useServiceContractActions() {
     if (canUpdate && open) actions.push({ kind: "link", label: "Sugerir tickets", href: suggestionsPath(contract.id) });
     if (canUpdate && open) actions.push({ kind: "link", label: "Editar", href: serviceContractEditPath(contract.id) });
     if (canUpdate && open) actions.push({ kind: "select", label: "Encerrar contrato", onSelect: handlers.close });
-    if (canUpdate && !open) actions.push({ kind: "select", label: "Reabrir contrato", onSelect: handlers.reopen });
+    if (isOwner && !open) actions.push({ kind: "select", label: "Reabrir contrato", onSelect: handlers.reopen });
     if (canSeeHistory) {
       actions.push({ kind: "link", label: "Ver histórico", href: historyPath("service_contract", contract.id) });
     }

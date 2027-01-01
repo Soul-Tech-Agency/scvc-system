@@ -6,7 +6,7 @@ What must be in place before the first real customer, in tiers, with the backlog
 
 **Later orderings decided by the user (they win over the tiers below):**
 
-- 2026-12-03: the fix that runs the assistant's employee filter in every scope (#111, `mcp-assistant.md` AC-8c) goes ahead of #121 part 2 and the 015/006 reclassification (ADR 0038).
+- 2026-12-03: the fix that runs the assistant's employee filter in every scope (#111, `mcp-assistant.md` AC-8c) goes ahead of #121 part 2 and the reclassification of the partner sales (ADR 0038).
 - 2026-12-03: #99 (FIFO by safra) is on main before the fee table (#98) starts.
 
 ## Tier 1: must have

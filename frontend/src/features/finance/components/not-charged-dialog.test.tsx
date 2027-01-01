@@ -272,7 +272,28 @@ describe("Não cobrar: API errors", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
     expect(within(dialog).queryByRole("button", { name: "Conferir" })).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByText("Fechar", { selector: "button" }));
+    const close = within(dialog).getByText("Fechar", { selector: "button" });
+    await waitFor(() => expect(close).toHaveFocus());
+    await userEvent.click(close);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the names of the categories in sight when both are taken by expenses", async () => {
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    const message =
+      "Já existem categorias de despesa com os nomes “Devolução de comissão” e “Devolução de comissão (a receber)”. Mude o nome de uma delas e tente de novo.";
+    serveTitle(() => receivable());
+    serveNotCharged({ title: () => receivable(), register: { status: 409, code: "category_name_in_use", message } });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(error).not.toHaveBeenCalled();
+    expect(within(dialog).queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+    const close = within(dialog).getByText("Fechar", { selector: "button" });
+    await waitFor(() => expect(close).toHaveFocus());
+    await userEvent.click(close);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -620,6 +641,31 @@ describe("Não cobrar: the broker's commission", () => {
     await waitFor(() => expect(served.registers).toHaveLength(1));
     expect(served.previews[1]).toMatchObject({ reverse_commission: true });
     expect(served.registers[0]).toMatchObject({ reverse_commission: true, preview_token: "v1.reversed" });
+  });
+
+  it.each<[string, boolean | undefined, string]>([
+    [
+      "the debit he takes on when confirming makes it",
+      true,
+      "O corretor já recebeu R$ 30,00 desta comissão. Ao confirmar, ele passa a dever esse valor: sai uma conta a receber que vence hoje.",
+    ],
+    [
+      "only a proposal while the server doesn't confirm it",
+      undefined,
+      "O corretor já recebeu R$ 30,00 desta comissão. O sistema só registra a proposta de débito: nada é cobrado dele sozinho.",
+    ],
+  ])("says %s", async (_, broker_debit_confirms, text) => {
+    const preview = aPreview({
+      commission: { ...reversed.commission, broker_debit_confirms },
+      preview_token: "v1.reversed",
+    });
+    serveTitle(() => receivable());
+    serveNotCharged({ title: () => receivable(), previews: [left, preview] });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Sim" }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
   });
 
   it("is not asked on a conta without a commission", async () => {

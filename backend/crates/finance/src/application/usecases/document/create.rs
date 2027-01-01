@@ -21,7 +21,7 @@ use crate::application::repositories::traits::document_repository::{
 };
 use crate::application::usecases::refund_proof;
 use crate::application::usecases::staged_upload::document_key;
-use crate::application::usecases::{conflict, rule};
+use crate::application::usecases::{conflict, hides_pay, rule};
 use crate::enterprise::entities::document::{
     Document, DocumentLink, FieldInput, InvoiceFields, LinkTarget, Satellite, VersionUpload,
     check_targets, description, file_name, limit_reached, offset_has_no_payment, target_reversed,
@@ -156,14 +156,21 @@ pub async fn checked_targets(
         .targets(actor.company_id(), links)
         .await?;
     for link in links {
-        let Some(target) = targets.iter().find(|target| target.target == *link) else {
-            return Err(UseCaseError::NotFound(match link {
+        let missing = || {
+            UseCaseError::NotFound(match link {
                 LinkTarget::Title(_) => "title",
                 LinkTarget::Settlement(_) => "settlement",
                 LinkTarget::CardBillPayment(_) => "card_bill_payment",
-            }));
+            })
         };
+        let target = targets
+            .iter()
+            .find(|target| target.target == *link)
+            .ok_or_else(missing)?;
         if target.payroll {
+            if hides_pay(actor) && !matches!(link, LinkTarget::CardBillPayment(_)) {
+                return Err(missing());
+            }
             require_payroll(actor)?;
         }
         if target.settlement_reversed && !(refund && target.credited) {

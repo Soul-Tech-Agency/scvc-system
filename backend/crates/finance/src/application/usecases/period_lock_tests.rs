@@ -466,6 +466,7 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
                 freight: None,
                 purchase_request_id: None,
                 purchase_request_version: None,
+                awaits_delivery: false,
             },
         )
         .await;
@@ -733,8 +734,10 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
             "card/remove_entry.rs",
             "card/remove_payment.rs",
             "commercial.rs",
+            "contract_advance/give_back.rs",
             "contract_advance/register.rs",
             "contract_advance/reverse.rs",
+            "contract_advance/undo_return.rs",
             "intercompany/both_sides.rs",
             "intercompany/refund.rs",
             "intercompany/register.rs",
@@ -758,14 +761,25 @@ fn every_catalog_writer_commits_through_the_period_lock() {
     for (file, guard) in [
         ("account/transfer.rs", "period_lock::commit("),
         ("bank_statement/post_line.rs", "period_lock::commit("),
+        ("contract_advance/deduct.rs", "period_lock::commit("),
+        ("contract_advance/give_back.rs", "period_lock::commit("),
+        ("contract_advance/link.rs", "period_lock::commit("),
         ("contract_advance/register.rs", "period_lock::commit("),
         ("contract_advance/reverse.rs", "period_lock::commit("),
+        ("contract_advance/undo_deduction.rs", "period_lock::commit("),
+        ("contract_advance/undo_return.rs", "period_lock::commit("),
         ("encontro.rs", "period_lock::commit("),
+        ("broker_debit/confirm.rs", "period_lock::commit("),
+        ("broker_debit/decline.rs", "period_lock::commit("),
         ("card/pay_bill.rs", "period_lock::commit("),
         ("card/remove_payment.rs", "period_lock::commit("),
         ("account/register.rs", "period_lock::commit_opening("),
         ("account/update.rs", "period_lock::commit_opening("),
+        ("input_purchase/close_rest.rs", "period_lock::commit("),
+        ("input_purchase/receive.rs", "period_lock::commit("),
         ("input_purchase/register.rs", "period_lock::commit("),
+        ("input_purchase/reopen_rest.rs", "period_lock::commit("),
+        ("input_purchase/undo.rs", "period_lock::commit("),
         ("employee_payment/register.rs", "period_lock::commit("),
         ("intercompany/register.rs", "counterparties.check("),
         ("intercompany/remove.rs", "counterparties.check("),
@@ -788,7 +802,7 @@ fn every_catalog_writer_commits_through_the_period_lock() {
             .join("src/application/usecases")
             .join(file);
         let text = std::fs::read_to_string(&path).unwrap();
-        let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+        let code = text.split("\n#[cfg(test)]").next().unwrap_or_default();
         assert!(code.contains(guard), "{file}");
         assert!(
             !code.contains("unit_of_work.commit(") || guard == "counterparties.check(",
@@ -891,11 +905,11 @@ async fn moving_the_opening_date_into_a_closed_month_is_refused_with_the_month_t
     locked
         .kit
         .store
-        .close_month(locked.kit.company_id, date("2026-03-01"));
+        .close_month(locked.kit.company_id, date("2025-12-01"));
 
     let refused = locked
         .update_account(UpdateAccountRequest {
-            opening_on: Some(date("2026-03-10")),
+            opening_on: Some(date("2025-12-10")),
             ..locked.account_request()
         })
         .await;
@@ -903,9 +917,9 @@ async fn moving_the_opening_date_into_a_closed_month_is_refused_with_the_month_t
     let (message, scope, month, _) = refusal(refused);
     assert_eq!(
         message,
-        "O mês 03/2026 está fechado no financeiro. Escolha uma data de um mês aberto."
+        "O mês 12/2025 está fechado no financeiro. Escolha uma data de um mês aberto."
     );
-    assert_eq!((scope, month), (PeriodScope::Month, date("2026-03-01")));
+    assert_eq!((scope, month), (PeriodScope::Month, date("2025-12-01")));
 }
 
 #[tokio::test]
@@ -923,7 +937,12 @@ async fn moving_the_opening_date_out_of_a_closed_month_is_refused() {
         })
         .await;
 
-    assert_eq!(refusal(refused).1, PeriodScope::Month);
+    let (message, scope, ..) = refusal(refused);
+    assert_eq!(scope, PeriodScope::Month);
+    assert_eq!(
+        message,
+        "O mês 01/2026 está fechado no financeiro. Um dono precisa reabrir o mês para mudar o saldo de abertura."
+    );
 }
 
 #[tokio::test]

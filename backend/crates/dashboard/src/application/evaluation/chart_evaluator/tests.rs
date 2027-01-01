@@ -540,6 +540,35 @@ async fn more_than_8_categories_leave_7_bars_and_the_rest() {
 }
 
 #[tokio::test]
+async fn last_year_changes_at_midnight_of_1_january_in_brasilia() {
+    let world = World::new();
+    expenses(
+        &world,
+        vec![category("Frete", &[("2026-12-01", false, 1_200_000)])],
+    );
+    let chart = ReadyChart::ExpensesByCategory {
+        period: ChartPeriod::LastYear,
+    };
+
+    for (at, from, to) in [
+        ("2027-01-01T02:59:59Z", "2025-01-01", "2025-12-31"),
+        ("2027-01-01T03:00:00Z", "2026-01-01", "2026-12-31"),
+    ] {
+        let drawn = evaluated_at(&world, &world.owner(), chart, at.parse().unwrap())
+            .await
+            .unwrap();
+
+        let (from, to) = (day(from), day(to));
+        assert_eq!(bars(&drawn).period, Some(Dates { from, to }), "{at}");
+        let asked = world
+            .sources
+            .read(|figures| figures.windows.last().copied())
+            .unwrap();
+        assert_eq!((asked.from, asked.last_day()), (from, to), "{at}");
+    }
+}
+
+#[tokio::test]
 async fn bars_are_ranked_by_size_without_the_sign_and_ties_by_name() {
     let world = World::new();
     let account = |name: &str, balance| AccountBalance {

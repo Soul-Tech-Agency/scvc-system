@@ -115,7 +115,7 @@ const SHORT_PRODUCT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000071";
 fn movement(product: &str) -> Value {
     json!({ "items": [{ "operation_id": "inventory_movement_register", "body": {
         "kind": "adjustment", "direction": "increase", "reason": "Conferido na balança",
-        "occurred_at": "2026-09-29T12:00:00Z",
+        "occurred_at": "2026-09-15T12:00:00Z",
         "lines": [{ "product_id": product, "quantity": 1000 }],
     } }] })
 }
@@ -571,6 +571,7 @@ fn every_partner_name_in_the_spec_has_its_id_beside_it() {
         missing,
         [
             "AlikeInputPurchaseData",
+            "BrokerDebitData",
             "ContractNoticeData",
             "CorrectionPreviewData",
             "EntryReversalPreviewData",

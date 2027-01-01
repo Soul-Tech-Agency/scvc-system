@@ -17,7 +17,7 @@ import { formatMoney } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { isPartlyPaid, type OpenSalary } from "../api/employee-payments";
+import { isPartlyPaid, useAdvancesStoppedBySalary, type OpenSalary } from "../api/employee-payments";
 
 export const SALARY_PART_TEXTS = {
   part: "É uma parte",
@@ -40,9 +40,14 @@ export function salaryPartDone(month: string, left: number | null): string {
     : `Baixa feita. Faltam ${formatMoney(left)} do salário de ${formatYearMonth(month)}.`;
 }
 
+export function advanceNotTakenText(amount: number): string {
+  return `Há ${formatMoney(amount)} de vale a descontar, que não sai de um salário lançado à mão. Digite o valor já sem ele.`;
+}
+
 export type SalaryPartAnswer = "part" | "whole";
 
 export type SalaryPartQuestion = {
+  employeeId: string;
   month: string;
   amount: number;
   salary: OpenSalary | null;
@@ -52,20 +57,51 @@ export type SalaryPartQuestion = {
   billHref: string | null;
 };
 
+export type SalaryChoice = { answer: SalaryPartAnswer; label: string; text: string };
+
+export function SalaryChoices({
+  choices,
+  onAnswer,
+}: {
+  choices: readonly SalaryChoice[];
+  onAnswer: (answer: SalaryPartAnswer) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
+      {choices.map(({ answer, label, text }) => (
+        <Fragment key={answer}>
+          <Button
+            type="button"
+            variant="secondary"
+            aria-describedby={`${id}-${answer}`}
+            onClick={() => onAnswer(answer)}
+          >
+            {label}
+          </Button>
+          <p id={`${id}-${answer}`} className="text-sm text-muted-foreground max-sm:mb-2">
+            {text}
+          </p>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 function SalaryPartDialog({
-  question: { month, amount, salary, canSettle, paysHere, hasNotes, billHref },
+  question: { employeeId, month, amount, salary, canSettle, paysHere, hasNotes, billHref },
   onAnswer,
 }: {
   question: SalaryPartQuestion;
   onAnswer: (answer: SalaryPartAnswer | null) => void;
 }) {
-  const id = useId();
   const returnFocus = useReturnFocus();
   const monthText = formatYearMonth(month);
   const shown = canSettle ? salary : null;
+  const stopped = useAdvancesStoppedBySalary(employeeId, month, { enabled: shown !== null });
   const partlyPaid = salary !== null && isPartlyPaid(salary);
   const wholeLabel = partlyPaid ? SALARY_PART_TEXTS.other : SALARY_PART_TEXTS.whole;
-  const choices: { answer: SalaryPartAnswer; label: string; text: string }[] = [];
+  const choices: SalaryChoice[] = [];
   if (shown && paysHere) {
     const left = shown.open_amount - amount;
     const rest = left === 0 ? SALARY_PART_TEXTS.settles : `Faltarão ${formatMoney(left)}.`;
@@ -76,12 +112,13 @@ function SalaryPartDialog({
     });
   }
   if (shown) {
+    const effect = partlyPaid
+      ? `O salário de ${monthText} passa a ter ${formatMoney(amount)} a mais do que os ${formatMoney(shown.amount)} já lançados.`
+      : `O salário lançado automaticamente, de ${formatMoney(shown.amount)}, será cancelado e ${formatMoney(shown.amount - amount)} deixam de aparecer em Contas a pagar.`;
     choices.push({
       answer: "whole",
       label: wholeLabel,
-      text: partlyPaid
-        ? `O salário de ${monthText} passa a ter ${formatMoney(amount)} a mais do que os ${formatMoney(shown.amount)} já lançados.`
-        : `O salário lançado automaticamente, de ${formatMoney(shown.amount)}, será cancelado e ${formatMoney(shown.amount - amount)} deixam de aparecer em Contas a pagar.`,
+      text: stopped ? `${effect} ${advanceNotTakenText(stopped)}` : effect,
     });
   }
 
@@ -112,23 +149,7 @@ function SalaryPartDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {choices.length > 0 ? (
-          <div className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
-            {choices.map(({ answer, label, text }) => (
-              <Fragment key={answer}>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  aria-describedby={`${id}-${answer}`}
-                  onClick={() => onAnswer(answer)}
-                >
-                  {label}
-                </Button>
-                <p id={`${id}-${answer}`} className="text-sm text-muted-foreground max-sm:mb-2">
-                  {text}
-                </p>
-              </Fragment>
-            ))}
-          </div>
+          <SalaryChoices choices={choices} onAnswer={onAnswer} />
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>{SALARY_PART_TEXTS.back}</AlertDialogCancel>

@@ -98,6 +98,7 @@ async function fillAddress(overrides: Partial<Record<string, string>> = {}) {
   await paste("Bairro", values.Bairro ?? "");
   await userEvent.click(screen.getByRole("combobox", { name: "UF" }));
   await userEvent.click(screen.getByRole("option", { name: "SP · São Paulo" }));
+  await userEvent.click(screen.getByRole("button", { name: "Digitar o município e o código" }));
   await paste("Município", values["Município"] ?? "");
   await paste("Código IBGE do município", values["Código IBGE do município"] ?? "");
 }
@@ -243,6 +244,7 @@ describe("PartnerNewPage, the address", { timeout: 20_000 }, () => {
     await fillRequired();
     await openAddress();
     await paste("CEP", "1750");
+    await userEvent.click(screen.getByRole("button", { name: "Digitar o município e o código" }));
     await paste("Código IBGE do município", "35290");
     await userEvent.click(registerButton());
 

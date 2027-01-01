@@ -76,7 +76,7 @@ const milhoNegative = aStockBalance({
   owner_name: "João da Silva",
   harvest_id: "h1",
   harvest_name: "Soja 2025/26",
-  quantity: -131_234_940,
+  quantity: -97_418_530,
   negative: true,
 });
 
@@ -97,7 +97,7 @@ function serveNegativePartner() {
 async function fillCorrection(quantity: string) {
   await userEvent.click(await screen.findByRole("radio", { name: "Correção de dono ou safra" }));
   await continueStep(PRODUCT_STEP);
-  await screen.findByText(`Disponível: ${formatQuantity(-131_234_940, "kg")}`);
+  await screen.findByText(`Disponível: ${formatQuantity(-97_418_530, "kg")}`);
   await userEvent.type(quantityBox(), quantity);
 }
 
@@ -123,18 +123,18 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     const sent = refuse("negative_balance_unconfirmed", UNCONFIRMED, {
       owner_id: "pj",
       harvest_id: "h1",
-      current: -131_234_940,
-      resulting: -202_460_980,
+      current: -97_418_530,
+      resulting: -145_734_150,
     });
     renderPage(<MovementFormPage />, {
       searchParams: "?tipo=transfer&produto=p1&dono=pj&safra=h1",
     });
 
-    await fillCorrection("71226,04");
+    await fillCorrection("48315,62");
     expect(
       await screen.findByText("O saldo de João da Silva vai ficar negativo."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Disponível: −131.234,94 kg")).toBeInTheDocument();
+    expect(screen.getByText("Disponível: −97.418,53 kg")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Usar tudo" })).not.toBeInTheDocument();
 
     await sendCorrectionToMaria();
@@ -144,14 +144,14 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     });
     expect(
       within(confirm).getByText(
-        "Saldo de João da Silva em Soja, safra Soja 2025/26: hoje −131.234,94 kg; depois deste lançamento, −202.460,98 kg.",
+        "Saldo de João da Silva em Soja, safra Soja 2025/26: hoje −97.418,53 kg; depois deste lançamento, −145.734,15 kg.",
       ),
     ).toBeInTheDocument();
     expect(
-      within(confirm).getByText("Quantidade deste lançamento: 71.226,04 kg."),
+      within(confirm).getByText("Quantidade deste lançamento: 48.315,62 kg."),
     ).toBeInTheDocument();
     expect(
-      within(confirm).getByText("Destino: Maria Souza, safra Soja 2026/27, que fica com 71.226,04 kg."),
+      within(confirm).getByText("Destino: Maria Souza, safra Soja 2026/27, que fica com 48.315,62 kg."),
     ).toBeInTheDocument();
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toHaveProperty("confirm_negative_balance");
@@ -165,8 +165,8 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
       kind: "transfer",
       transfer_purpose: "correction",
       lines: [
-        { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 71_226_040 },
-        { product_id: "p1", owner_id: "pm", quantity: 71_226_040 },
+        { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 48_315_620 },
+        { product_id: "p1", owner_id: "pm", quantity: 48_315_620 },
       ],
     });
     expect(success).toHaveBeenCalled();
@@ -176,14 +176,14 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     refuse("negative_balance_unconfirmed", UNCONFIRMED, {
       owner_id: "pj",
       harvest_id: "h1",
-      current: -131_234_940,
-      resulting: -202_460_980,
+      current: -97_418_530,
+      resulting: -145_734_150,
     });
     renderPage(<MovementFormPage />, {
       searchParams: "?tipo=transfer&produto=p1&dono=pj&safra=h1",
     });
 
-    await fillCorrection("71226,04");
+    await fillCorrection("48315,62");
     await continueStep("Para onde");
     const para = screen.getByRole("group", { name: "Para" });
     await userEvent.click(within(para).getByRole("combobox", { name: "Dono" }));
@@ -195,7 +195,7 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     });
     expect(
       within(confirm).getByText(
-        "Destino: João da Silva, safra Soja 2026/27, que fica com 71.226,04 kg.",
+        "Destino: João da Silva, safra Soja 2026/27, que fica com 48.315,62 kg.",
       ),
     ).toBeInTheDocument();
   });
@@ -204,8 +204,8 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     refuse("negative_balance_unconfirmed", UNCONFIRMED, {
       owner_id: "pj",
       harvest_id: "h1",
-      current: -131_234_940,
-      resulting: -132_234_940,
+      current: -97_418_530,
+      resulting: -98_418_530,
     });
     renderPage(<MovementFormPage />, {
       searchParams: "?tipo=adjustment&produto=p1&dono=pj&safra=h1",
@@ -321,7 +321,7 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
 
     await userEvent.click(await screen.findByRole("radio", { name: "Correção de dono ou safra" }));
     await continueStep(PRODUCT_STEP);
-    await userEvent.type(quantityBox(), "71226,04");
+    await userEvent.type(quantityBox(), "48315,62");
     expect(screen.queryByText(/Disponível/)).not.toBeInTheDocument();
     expect(screen.queryByText(/vai ficar negativo\./)).not.toBeInTheDocument();
     await sendCorrectionToMaria();

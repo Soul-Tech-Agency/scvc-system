@@ -101,7 +101,11 @@ async fn a_note_opens_one_purchase_and_is_free_again_once_it_is_undone(pool: PgP
             .await;
         let movement = read["data"]["stock_movement_id"].as_str().unwrap();
         let (status, undone) = world
-            .call("POST", &format!("/movements/{movement}/reverse"), None)
+            .call(
+                "POST",
+                &format!("/movements/{movement}/reverse"),
+                Some(json!({ "reason": "Compra em dobro" })),
+            )
             .await;
         assert_eq!(status, StatusCode::OK, "{undone}");
         world.api.dispatcher.deliver_pending().await;

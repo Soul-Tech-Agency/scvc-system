@@ -514,7 +514,7 @@ describe("the Não cobrado section: more", () => {
   });
 
   it("draws no selo, no row and a normal status when every line is reversed", async () => {
-    const reversed = anEntry({ reversed: { by_name: "Carlos Lima", at: "2026-12-11T15:00:00Z", reason: "Foi lançado na conta errada." } });
+    const reversed = anEntry({ reversed: { by_name: "Cassio Lima", at: "2026-12-11T15:00:00Z", reason: "Foi lançado na conta errada." } });
     serveTitle(() => waived([reversed], { status: "open", settled_amount: 0, open_amount: 300_000, has_settlements: false, settlements: [] }));
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
     await screen.findByRole("heading", { name: "Não cobrado", level: 2 });
@@ -524,10 +524,10 @@ describe("the Não cobrado section: more", () => {
   });
 
   it("shows the date of the estorno in Brasília time", async () => {
-    const late = anEntry({ reversed: { by_name: "Carlos Lima", at: "2026-12-12T01:30:00Z", reason: "Foi lançado na conta errada." } });
+    const late = anEntry({ reversed: { by_name: "Cassio Lima", at: "2026-12-12T01:30:00Z", reason: "Foi lançado na conta errada." } });
     serveTitle(() => waived([late]));
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
-    expect(await screen.findByText(/Estornado por Carlos Lima em 11\/12\/2026/)).toBeInTheDocument();
+    expect(await screen.findByText(/Estornado por Cassio Lima em 11\/12\/2026/)).toBeInTheDocument();
   });
 
   it("lists the lines as a list named by the heading", async () => {

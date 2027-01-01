@@ -5704,6 +5704,470 @@
         ]
       }
     },
+    "/broker-debits": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_broker_debit_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`waiting`, `confirmed`, `declined`, `canceled` or `to_check`, the confirmed ones to be checked",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "waiting"
+          },
+          {
+            "name": "broker_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What brokers have to give back of commissions already paid of loads undone, newest first; empty while the feature is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrokerDebitListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `commission:read` or `title:read`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An unknown `status` or a page out of range (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/broker-debits/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_broker_debit_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The proposal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposal, with everything that happened to it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrokerDebitBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `commission:read` or `title:read`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such proposal in the company, or the feature is off (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/broker-debits/{id}/confirm": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_broker_debit_confirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The proposal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBrokerDebitBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The proposal, confirmed, with its receivable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrokerDebitBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `commission:read`, `title:read` or `title:create`, or not a person on the screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such proposal in the company, its broker was removed, or the feature is off (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another `version`, already decided, left by itself, or worth another amount now, which is saved (`broker_debit_changed`); expense categories have both names of its category (`category_name_in_use`); two people at the same instant (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A due date missing or before today (`invalid` on `due_on`), or a closed month (`period_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/broker-debits/{id}/decline": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_broker_debit_decline",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The proposal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineBrokerDebitBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The proposal, declined: nothing is charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrokerDebitBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner, or not a person on the screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such proposal in the company, or the feature is off (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another `version`, already decided, or left by itself (`broker_debit_changed`); two people at the same instant (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A reason too short, too long or with a control character (`invalid` on `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/cameras": {
       "get": {
         "tags": [
@@ -9006,7 +9470,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's categories not removed, by kind, then name; the first read creates the system categories and the suggestions",
+            "description": "The company's categories not removed, by kind, then name; the first read creates the system categories and the suggestions. Who sees the bills and not each person's pay doesn't get the payroll ones (`is_payroll`), nor finds them by id, unless they have `employee_payment:create`: then show those only when registering a payment to an employee, since any other record refuses them as unknown",
             "content": {
               "application/json": {
                 "schema": {
@@ -9628,7 +10092,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `\"[restricted]\"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `\"[restricted]\"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `\"[restricted]\"` for an integration key and the assistant",
+            "description": "The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `\"[restricted]\"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `\"[restricted]\"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `\"[restricted]\"` for an integration key and the assistant. For a reader of the bills who may not see each person's pay (no `salary:read`), every value of a record of pay is `\"[restricted]\"`",
             "content": {
               "application/json": {
                 "schema": {
@@ -9724,7 +10188,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `\"[restricted]\"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `\"[restricted]\"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `\"[restricted]\"` for an integration key and the assistant",
+            "description": "The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `\"[restricted]\"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `\"[restricted]\"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `\"[restricted]\"` for an integration key and the assistant. For a reader of the bills who may not see each person's pay (no `salary:read`), every value of a record of pay is `\"[restricted]\"`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11993,6 +12457,129 @@
         ]
       }
     },
+    "/contract-advance-returns/{id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_undo_return",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The return's id, of `advances.items[].moves[]`",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The return, reversed and kept in the history: its transaction is removed and the balance comes back to the advance, which is answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such return in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was reversed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `contract_advance_return_reversed`; in a closed month (`period_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/contract-advances/{id}/reverse": {
       "post": {
         "tags": [
@@ -12794,11 +13381,20 @@
               "type": "string"
             },
             "example": "false"
+          },
+          {
+            "name": "advance_balance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "true"
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open`, `closed`, or `removed`, which answers only the removed ones, the latest removal first, with `deleted_at`, `removed_by_name`, and `removal_reason`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)",
+            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open`, `closed`, or `removed`, which answers only the removed ones, the latest removal first, with `deleted_at`, `removed_by_name`, and `removal_reason`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut; `advance_balance` (`true` or `false`) keeps the contracts with something left of what was advanced on them or not, only with `title:read`. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12828,7 +13424,7 @@
             }
           },
           "403": {
-            "description": "Missing `contract:read` (`forbidden`)",
+            "description": "Missing `contract:read`, or `title:read` with `advance_balance` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12838,7 +13434,7 @@
             }
           },
           "422": {
-            "description": "Invalid page, kind, modality, status, `signed`, or `complete` (`invalid`, with `field`)",
+            "description": "Invalid page, kind, modality, status, `signed`, `complete`, or `advance_balance` (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13523,6 +14119,152 @@
         ]
       }
     },
+    "/contracts/{id}/advance-returns": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_give_back",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per return, sent again with every retry of the same request. For 7 days, the same key and body answer the advance as it is now, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiveBackContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the advance as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Given back, on an open or a closed contract: one ordinary transaction in the account, in the advance's category and against its direction, which takes from that category in the reports. Always of one advance, the oldest with a balance, which is the one answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The advance was used or reversed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; `invalid` on `amount` (0 or less, above the balance, or above what is left of the oldest advance), `returned_on` (before that advance too) or `account_id` (a card); in a closed month (`period_closed`); `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/contracts/{id}/advances": {
       "post": {
         "tags": [
@@ -13640,6 +14382,288 @@
           },
           "422": {
             "description": "`contract_advance_unavailable`; `invalid` on `amount`, `paid_on`, `account_id` (a card) or `notes`; `contract_closed`; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`); `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/advances/link": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_link",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per link, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The advance, of the whole entry. The entry, its account and the reports stay as they were, so a closed month doesn't refuse it; `POST /contract-advances/{id}/reverse` unlinks it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or entry in the company, or an entry of payroll the person may not see (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract or the entry changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers, or one of a plantio; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/advances/linkable-transactions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_linkable",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the description, or the exact value as typed on the screen",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "20.000,00"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entries that may be linked to the contract as its advance, the newest first: typed by hand in a bank or cash account, out for a purchase contract and in for a sale one, and not yet the money of an advance or of its return. An entry of payroll never comes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkableTransactionListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; an invalid page (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -19861,7 +20885,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled",
+            "description": "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled, and `meta.totals.waiting_advances` what the filtered advances still have for the next salaries, on every page",
             "content": {
               "application/json": {
                 "schema": {
@@ -20029,7 +21053,7 @@
             }
           },
           "409": {
-            "description": "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)",
+            "description": "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`); the month's advances or salaries changed since `month_seen` (`salary_month_changed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20068,6 +21092,221 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employee-payments/advance-split": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_advance_split",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "employee_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reference_month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-12"
+          },
+          {
+            "name": "amount",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 380000
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month, or the employee has no automatic salary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvanceSplitBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A missing or invalid month, or an invalid amount (`invalid`, with `field`); or the automatic salaries leave no room to count it (`salary_deductions_exceed`), as recording it would answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employee-payments/month-salary": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_month_salary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "employee_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reference_month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2027-01"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether the automatic salary of `reference_month` (`yyyy-mm`) of this employee is still to be launched, and what it would leave to pay as counted by the launch itself; nothing is saved. For the form of a `salary` typed by hand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthSalaryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create`, an integration key or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A missing or invalid month (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -20471,7 +21710,7 @@
             }
           },
           "422": {
-            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), or its month or the one its payable is due in is closed (`period_closed`)",
+            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), it leaves no room for an advance taken already (`salary_deductions_exceed`), or its month or the one its payable is due in is closed (`period_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25524,7 +26763,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`; and `customer_credits`, the customers' credits not used nor returned whole. Money in cents",
+            "description": "What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. For who has `contract:read`, the balance of a contract's advances is taken off that contract's open bills, the first due first and never below zero, in every figure but `undone`; `advances` says how much was taken off what falls due until `to`, the overdue included. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`; and `customer_credits`, the customers' credits not used nor returned whole. Money in cents",
             "content": {
               "application/json": {
                 "schema": {
@@ -27488,7 +28727,7 @@
             }
           },
           "422": {
-            "description": "Its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again)",
+            "description": "A sale it gave the price to has an NF-e authorized or in processing (`sale_invoiced`, with `invoice_id` and `invoice_number` of each note in `error.details` for who has `invoice:read`; cancel it first); its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31326,11 +32565,20 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "pending_delivery",
+            "in": "query",
+            "description": "`true`: only with something still to come; `false`: only without",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract",
+            "description": "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, that contract, the category, and the purchase request come empty",
             "content": {
               "application/json": {
                 "schema": {
@@ -31360,7 +32608,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:read` (`forbidden`)",
+            "description": "Missing `input_purchase:read`, and `input_receipt:create` too while `input_receipts_active`, or with `in_barter` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31448,7 +32696,7 @@
             }
           },
           "201": {
-            "description": "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock",
+            "description": "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock, or none yet with `awaits_delivery`",
             "content": {
               "application/json": {
                 "schema": {
@@ -31508,7 +32756,7 @@
             }
           },
           "422": {
-            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
+            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31658,7 +32906,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The input purchase, with its items and its payable",
+            "description": "The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, `barter_contract_id`, the category, and the purchase request come empty",
             "content": {
               "application/json": {
                 "schema": {
@@ -31688,7 +32936,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:read` (`forbidden`)",
+            "description": "Missing `input_purchase:read`, and `input_receipt:create` too while `input_receipts_active` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -31699,6 +32947,534 @@
           },
           "404": {
             "description": "No such input purchase in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/input-purchases/{id}/closings": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_purchase_close_rest",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseInputRestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase, with one more closing for each line; no stock and no money moves. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `input_receipt:create`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`); nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `lines` (none, or one with nothing missing) or on `reason`; nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/input-purchases/{id}/closings/{closing_id}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_purchase_reopen_rest",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "closing_id",
+            "in": "path",
+            "description": "The closing's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenInputRestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase, with the closing `reopened` and its quantity missing again. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `input_receipt:create`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company, or no such closing in it (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`); nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `reason`; nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/input-purchases/{id}/receipts": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_receipt_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per receipt, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase as it is now, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterInputReceiptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the purchase as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The purchase with the new receipt; `inventory` then registers one entry per item that came, on `received_on`. No bill changes. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `input_receipt:create`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company, or one of the products was deleted for good (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `items` (none, zero or less, a line repeated or that the purchase doesn't have), on `received_on` (after today) or on `excess_reason`; what was missing of an item was closed (`input_item_closed`); the month of `received_on` is closed (`period_closed`); `idempotency_key_reused`; the receipt that key saved was undone since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/input-purchases/{id}/undo": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_purchase_undo",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoInputPurchaseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase nothing came of, undone: its bills are reversed on today's date. One with goods in the stock is undone by one of its entries, in `POST /movements/{id}/reverse`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `movement:create` or `input_purchase:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`); the stock has its goods, or they are on their way (`input_purchase_awaiting_stock`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`; already undone (`input_purchase_not_waiting`); the month of the purchase, or today's, is closed (`period_closed`); one of its bills has a payment (`title_has_settlements`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32746,7 +34522,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved`, or `refund_proof_is_payment_proof`",
+            "description": "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved` or `wrong_data`, fewer than 10 characters; `invalid` on `wrong_data`: together with `no_money_moved`; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved` or `wrong_data`, or `refund_proof_is_payment_proof`",
             "content": {
               "application/json": {
                 "schema": {
@@ -36544,7 +38320,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The sale for future delivery a received note belongs to, read from its XML; all empty for any other note, or without a readable XML",
+            "description": "The sale for future delivery a received note belongs to, and the company's side, read from its XML; any other note has only the side, and one without a readable XML has nothing",
             "content": {
               "application/json": {
                 "schema": {
@@ -37183,7 +38959,7 @@
             }
           },
           "422": {
-            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_document_removed` (the note's CNPJ is no longer the buyer's, who has several others), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
+            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_document_removed` (the buyer has several CNPJs, and the note's is no longer his or was of more than one of them), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37316,7 +39092,7 @@
             }
           },
           "422": {
-            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_removed` (the note's CNPJ is no longer the buyer's, who has several others), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
+            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_removed` (the buyer has several CNPJs, and the note's is no longer his or was of more than one of them), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41106,7 +42882,7 @@
             }
           },
           "409": {
-            "description": "The movement was reversed at the same time, or an account of what it undoes changed since it was checked (`conflict`); nothing was written, ask again",
+            "description": "The movement was reversed at the same time, or an account of what it undoes changed since it was checked (`conflict`), or a receipt of the input purchase it undoes whole hasn't entered the stock yet (`input_purchase_awaiting_stock`); nothing was written, ask again",
             "content": {
               "application/json": {
                 "schema": {
@@ -41116,7 +42892,7 @@
             }
           },
           "422": {
-            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
+            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `input_receipt_reversal_unavailable` for `scope` `receipt` while the financeiro keeps no receipts (nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `sale_invoiced` while the sale it undoes has an NF-e of the system authorized or in processing (cancel it first), with `invoice_id` and `invoice_number` in `error.details` for who has `invoice:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included, and a grain purchase without one), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
             "content": {
               "application/json": {
                 "schema": {
@@ -43650,7 +45426,7 @@
         },
         "responses": {
           "200": {
-            "description": "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it",
+            "description": "A \"Não cobrar\" (`not_charged` or `creditor_forgave`), an encontro (`encontro`, with `title_id`; both titles open again) or a part of a contract's advance deducted from a bill (`contract_advance`, back on the advance) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it",
             "content": {
               "application/json": {
                 "schema": {
@@ -43680,7 +45456,7 @@
             }
           },
           "403": {
-            "description": "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated",
+            "description": "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated. For a `contract_advance`, missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen",
             "content": {
               "application/json": {
                 "schema": {
@@ -43690,7 +45466,7 @@
             }
           },
           "404": {
-            "description": "No such \"Não cobrar\" or encontro in the company, or it was already reversed (`not_found`)",
+            "description": "No such \"Não cobrar\", encontro or deduction in the company, or it was already reversed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47475,7 +49251,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`)",
+            "description": "Invalid data (`invalid`, with `field`), or, on a partner with several fiscal documents, a document or IE change (`partner_has_several_documents`) or the carrier type (`carrier_single_document`, on `types`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47704,7 +49480,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet); `document_root_mismatch`; `document_taken`; `state_registration_taken`",
+            "description": "`invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet, or of a partner with a CPF); `carrier_single_document` (a second one of a carrier); `document_root_mismatch`; `document_taken`; `state_registration_taken`",
             "content": {
               "application/json": {
                 "schema": {
@@ -47814,6 +49590,16 @@
           },
           "409": {
             "description": "Written at the same time by another request (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`document_in_use`: a CNPJ, one of several, with a note still being sent to it",
             "content": {
               "application/json": {
                 "schema": {
@@ -47948,7 +49734,7 @@
             }
           },
           "422": {
-            "description": "As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken`",
+            "description": "As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken`; `document_in_use`: another number for a CNPJ, one of several, with a note still being sent to it",
             "content": {
               "application/json": {
                 "schema": {
@@ -70922,11 +72708,11 @@
           }
         ],
         "requestBody": {
-          "description": "The contract's current `version`",
+          "description": "The contract's current `version` and the reason",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ServiceContractVersionBody"
+                "$ref": "#/components/schemas/ServiceContractReopenBody"
               }
             }
           },
@@ -70934,7 +72720,7 @@
         },
         "responses": {
           "200": {
-            "description": "The contract, open again (\"Reabrir contrato\"), with a new `version`; audited with who reopened. Nothing already written changes",
+            "description": "The contract, open again (\"Reabrir contrato\"), with a new `version`; audited with who reopened and why. Nothing already written changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -70964,7 +72750,7 @@
             }
           },
           "403": {
-            "description": "Missing `service_contract:update` (`forbidden`)",
+            "description": "Not the owner, an integration key, or the assistant (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70994,7 +72780,7 @@
             }
           },
           "422": {
-            "description": "The contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")",
+            "description": "A reason out of 10 to 200 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -71020,9 +72806,6 @@
         "security": [
           {
             "session": []
-          },
-          {
-            "integration_key": []
           }
         ]
       }
@@ -72392,7 +74175,7 @@
             }
           },
           "422": {
-            "description": "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)",
+            "description": "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`); an open balance between two companies, off in this version (`settlement_one_side_only`): who can pay it in both does (`POST /intercompany-settlements/both-sides`), except with interest, a discount or a credit card, and a key or the assistant can't pay it",
             "content": {
               "application/json": {
                 "schema": {
@@ -72582,7 +74365,7 @@
             }
           },
           "403": {
-            "description": "Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` from an integration key (`forbidden`)",
+            "description": "Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` or `wrong_data` from an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -72612,7 +74395,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; `invalid` on `no_money_moved`: with `keep_as_credit`, or on an offset; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
+            "description": "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved` or `wrong_data`, fewer than 10 characters; `invalid` on `no_money_moved` or `wrong_data`: with `keep_as_credit`, on an offset, or both together (on `wrong_data`); paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved` or `wrong_data`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
             "content": {
               "application/json": {
                 "schema": {
@@ -79797,7 +81580,7 @@
             }
           },
           "201": {
-            "description": "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 have no name of the scale, a participant, the linked product or a person, nor who answers for the scale or the linked product's category and unit; the list of corrections of a corrected ticket is empty, and no mark, decision, or change or deletion at the scale is shown",
+            "description": "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 have no name of the scale, a participant, the linked product or a person, nor who answers for the scale or the linked product's category, subcategory and unit; the list of corrections of a corrected ticket is empty, and no mark, decision, or change or deletion at the scale is shown",
             "content": {
               "application/json": {
                 "schema": {
@@ -80820,7 +82603,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`",
+            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null`, and `title_advance_cents` absent, without `title:read`; `title_advance_cents` is absent without `contract:read` too; and the received note's `reference` (its number) without `invoice:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -83774,6 +85557,152 @@
         ]
       }
     },
+    "/titles/{id}/advance-deductions": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_deduct",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per deduction, sent again with every retry of the same request. For 7 days, the same key and body answer the bill as it is now, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeductContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the bill and the balance as they are now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvanceDeductedBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Deducted today from the bill of a load or of a fixation of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvanceDeductedBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bill in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The bill changed since its `version`, or the advance was used or reversed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load or of a fixation of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/titles/{id}/documents": {
       "get": {
         "tags": [
@@ -84064,7 +85993,7 @@
             }
           },
           "201": {
-            "description": "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit. The title as `finance_title_get` answers it",
+            "description": "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit, a receivable due today when the preview said `broker_debit_confirms`. The title as `finance_title_get` answers it",
             "content": {
               "application/json": {
                 "schema": {
@@ -84114,7 +86043,7 @@
             }
           },
           "409": {
-            "description": "The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`)",
+            "description": "The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`); expense categories have both names of the category of the broker's debit (`category_name_in_use`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -85283,7 +87212,7 @@
             }
           },
           "422": {
-            "description": "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch`",
+            "description": "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id` (a plantio on the entry of a contract's advance or of its return too); `category_kind_mismatch`",
             "content": {
               "application/json": {
                 "schema": {
@@ -88570,6 +90499,140 @@
           "disregard"
         ]
       },
+      "AdvanceCarryData": {
+        "type": "object",
+        "required": [
+          "deductions",
+          "waiting_amount",
+          "stopped_by_month"
+        ],
+        "properties": {
+          "deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvanceDeductionData"
+            },
+            "description": "What each salary took of it, by month, its own month too; on a canceled advance, what the\nsalaries already paid keep"
+          },
+          "stopped_by_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The month of the `salary` typed by hand that stopped it: `waiting_amount` comes off no\nother salary. `null` while it goes on, or with nothing waiting",
+            "example": "2027-01"
+          },
+          "waiting_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What no salary took yet",
+            "example": 80001
+          }
+        }
+      },
+      "AdvanceDeductedBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AdvanceDeductedData"
+          }
+        }
+      },
+      "AdvanceDeductedData": {
+        "type": "object",
+        "description": "The bill and the contract after the deduction",
+        "required": [
+          "title_id",
+          "title_open_amount",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the contract still has in advance",
+            "example": 0
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title_open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the bill still owes",
+            "example": 2800000
+          }
+        }
+      },
+      "AdvanceDeductionData": {
+        "type": "object",
+        "required": [
+          "salary_id",
+          "month",
+          "amount",
+          "paid"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 299999
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "month_closed": {
+            "type": "boolean",
+            "description": "Nobody paid the salary, but its month, or the one it is due in, is closed: it doesn't change\neither"
+          },
+          "paid": {
+            "type": "boolean",
+            "description": "The salary has a payment, so it doesn't change"
+          },
+          "salary_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AdvanceOpenTitleData": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "load_on",
+          "due_on",
+          "open_amount"
+        ],
+        "properties": {
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The first open installment's"
+          },
+          "fixation": {
+            "type": "boolean",
+            "description": "The bill is a fixation's, shared by its loads"
+          },
+          "load_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day of the load, or of the fixation"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AdvanceReversalData": {
         "type": "object",
         "required": [
@@ -88588,7 +90651,78 @@
             ]
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "description": "Empty for an integration key and the assistant"
+          }
+        }
+      },
+      "AdvanceSplitBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdvanceSplitData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AdvanceSplitData": {
+        "type": "object",
+        "required": [
+          "deductions",
+          "waiting_amount",
+          "no_deduction_reason"
+        ],
+        "properties": {
+          "deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvanceSplitPartData"
+            },
+            "description": "What each automatic salary launched already would take, by month; one with a payment, or of\na closed month, takes nothing"
+          },
+          "no_deduction_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoDeductionReasonData",
+                "description": "Why the salary of the advance's own month takes nothing; `null` when it takes a part.\n`salary_paid`: it has a payment; `month_closed`: its month, or the one it is due in, is\nclosed; `salary_not_launched`: the automatic one isn't there, and no later one takes it now\n(`null` when one does); `first_salary_not_launched`: the employee has none yet, and the first\none will be of this month; `salary_used_up`: other advances and discounts took all it could\ngive"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiting_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What would wait for the next automatic salaries",
+            "example": 80001
+          }
+        }
+      },
+      "AdvanceSplitPartData": {
+        "type": "object",
+        "required": [
+          "month",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 299999
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-12"
           }
         }
       },
@@ -88674,7 +90808,7 @@
           "quantity": {
             "type": "integer",
             "format": "int64",
-            "example": 19819800
+            "example": 19219800
           }
         },
         "additionalProperties": false
@@ -90409,6 +92543,15 @@
             ],
             "example": "1234"
           },
+          "no_longer_owed_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What was left of its bill when the purchase was undone after a payment: nobody owes it, and\n`payable_open_amount` is 0. Absent on any other purchase",
+            "example": 1800000
+          },
           "payable_open_amount": {
             "type": "integer",
             "format": "int64",
@@ -90698,6 +92841,334 @@
           "bought_on": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "BrokerDebitBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BrokerDebitDetailData"
+          }
+        }
+      },
+      "BrokerDebitChangeData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "cause",
+          "amount_before",
+          "amount_after",
+          "at"
+        ],
+        "properties": {
+          "amount_after": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3000
+          },
+          "amount_before": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4000
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cause": {
+            "type": "string",
+            "description": "`payment_undone` or `load_back`",
+            "example": "payment_undone"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`reduced`, `canceled` or `to_check`",
+            "example": "reduced"
+          }
+        }
+      },
+      "BrokerDebitData": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "status",
+          "broker_id",
+          "broker_name",
+          "contract_id",
+          "contract_number",
+          "contract_kind",
+          "contract_partner_name",
+          "product_name",
+          "harvest_name",
+          "sale_id",
+          "sold_on",
+          "quantity",
+          "undone_on",
+          "undone_reason",
+          "commission_amount",
+          "proposed_amount",
+          "amount",
+          "last_change",
+          "decided_at",
+          "decided_by_name",
+          "decline_reason",
+          "title_id",
+          "title_amount",
+          "title_open_amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents he has to give back now; 0 once it left by itself",
+            "example": 3000
+          },
+          "broker_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "broker_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the broker was removed: it can only be declined",
+            "example": "João"
+          },
+          "commission_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents of the load's commission, before it was undone",
+            "example": 5000
+          },
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "sale"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
+          },
+          "contract_partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Empresa B"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decline_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` too for a caller who may not read reasons"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The `origin_id` of its receivable"
+          },
+          "last_change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BrokerDebitChangeData",
+                "description": "The last change the system made by itself"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "proposed_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents of that commission already paid to him when the load was undone",
+            "example": 4000
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grams of the load, only what was under this contract",
+            "example": 30000000
+          },
+          "sale_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sold_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "description": "`waiting`, `confirmed`, `declined` or `canceled`",
+            "example": "waiting"
+          },
+          "title_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents of its receivable, as it is now",
+            "example": 3000
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its receivable; `null` until it is confirmed"
+          },
+          "title_open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 3000
+          },
+          "undone_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "undone_reason": {
+            "type": "string",
+            "description": "`ticket_reversed`, `sale_canceled`, `allocation_ended`, `fixation_released` or `not_charged`",
+            "example": "sale_canceled"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BrokerDebitDetailData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BrokerDebitData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "events"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BrokerDebitEventData"
+                },
+                "description": "Everything that happened to it, oldest first"
+              }
+            }
+          }
+        ]
+      },
+      "BrokerDebitEventData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "cause",
+          "amount_before",
+          "amount_after",
+          "by_name",
+          "at"
+        ],
+        "properties": {
+          "amount_after": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4000
+          },
+          "amount_before": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the system did it"
+          },
+          "cause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`payment_undone` or `load_back`, only of what the system changed"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`proposed`, `reduced`, `canceled`, `to_check`, `confirmed` or `declined`",
+            "example": "proposed"
+          }
+        }
+      },
+      "BrokerDebitListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrokerDebitData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
@@ -92369,6 +94840,17 @@
           "pending"
         ],
         "properties": {
+          "advances": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ForecastAmountsData",
+                "description": "What the contracts' advances already took off what is to pay and to receive; absent at zero, or\nwithout `contract:read`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "balance": {
             "type": "integer",
             "format": "int64",
@@ -93698,6 +96180,38 @@
         },
         "additionalProperties": false
       },
+      "CloseInputRestBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "lines",
+          "reason"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The `line` of each item whose missing quantity won't come"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, with line breaks if wanted",
+            "example": "O fornecedor não tem mais",
+            "maxLength": 10000,
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "CloseTimeSheetBody": {
         "type": "object",
         "properties": {
@@ -94849,6 +97363,17 @@
             "type": "boolean",
             "description": "True when the sócio has more than 500 open payables"
           },
+          "to_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PositionReturns",
+                "description": "What he paid of undone operations, still to be returned to him; in `total`. Absent when none"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "total": {
             "type": "integer",
             "format": "int64",
@@ -95234,6 +97759,27 @@
               "format": "uuid"
             },
             "description": "The `item_id` of each item done; the others stay unchecked."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfirmBrokerDebitBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "due_on"
+        ],
+        "properties": {
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Not before today (Brasília)",
+            "example": "2026-04-10"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The proposal's current one"
           }
         },
         "additionalProperties": false
@@ -95841,7 +98387,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Absent for an integration key and the assistant"
           },
           "paid_on": {
             "type": "string",
@@ -95879,6 +98426,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "fixation": {
+            "type": "boolean",
+            "description": "The bill is a fixation's, shared by its loads"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -95888,9 +98439,25 @@
             "description": "`deduction` or `return`",
             "example": "deduction"
           },
+          "load_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day of the load that bill is of, or of the fixation"
+          },
           "moved_on": {
             "type": "string",
             "format": "date"
+          },
+          "offset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Of a deduction, what `POST /offsets/{id}/reverse` undoes"
           },
           "reversal": {
             "oneOf": [
@@ -95941,6 +98508,16 @@
               "$ref": "#/components/schemas/ContractAdvanceData"
             },
             "description": "Oldest money first, reversed ones included"
+          },
+          "open_titles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AdvanceOpenTitleData"
+            },
+            "description": "The bills of the contract's loads and fixations the balance can be deducted from, the first\ndue first, at most 50; empty without a balance, absent while deducting is off"
           },
           "returned": {
             "type": "integer",
@@ -99045,7 +101622,8 @@
         "enum": [
           "this_month",
           "last_month",
-          "this_year"
+          "this_year",
+          "last_year"
         ]
       },
       "DashboardChartPointData": {
@@ -100306,6 +102884,49 @@
             "example": 3
           }
         }
+      },
+      "DeclineBrokerDebitBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "10 to 200 characters after trimming, no control character (personal data)",
+            "example": "Combinado com o corretor"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The proposal's current one"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeductContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "amount",
+          "version"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0, at most the contract's balance in advance and what the bill still owes",
+            "example": 2000000,
+            "minimum": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The bill's version the screen read",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
       },
       "DefaultDueBody": {
         "type": "object",
@@ -102403,6 +105024,36 @@
               "version"
             ],
             "properties": {
+              "advance_carry": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AdvanceCarryData",
+                    "description": "Only on an advance that goes on to the next automatic salaries"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "advances_from_other_months": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OtherMonthAdvanceData"
+                },
+                "description": "What this automatic salary took of the advances of earlier months; the part of its own\nmonth's advances isn't here"
+              },
+              "advances_left": {
+                "type": "integer",
+                "format": "int64",
+                "description": "What the advances taken off this automatic salary, and the others of its month, still had\nafter it, for the next salaries",
+                "example": 80001
+              },
+              "advances_waiting": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Of `advances_left`, what no salary took yet: without what later salaries, launched already,\ntook",
+                "example": 80001
+              },
               "amount": {
                 "type": "integer",
                 "format": "int64"
@@ -102506,7 +105157,7 @@
               "undeducted_advances": {
                 "type": "integer",
                 "format": "int64",
-                "description": "The sum of the month's advances not taken off this automatic salary; 0 when there is none",
+                "description": "The sum of the month's advances not taken off this automatic salary, with what it could\nstill take of the ones that go on to other months; 0 when there is none",
                 "example": 0
               },
               "version": {
@@ -102588,6 +105239,11 @@
           "amount": {
             "type": "integer",
             "format": "int64"
+          },
+          "waiting_advances": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the filtered advances that go on to other months still have for the next salaries"
           }
         }
       },
@@ -103040,6 +105696,23 @@
           }
         }
       },
+      "EntryAdvanceData": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "linked"
+        ],
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "The entry already existed: undoing the advance leaves it in the account"
+          }
+        }
+      },
       "EntryReversalBlockerData": {
         "type": "object",
         "required": [
@@ -103313,7 +105986,7 @@
             ],
             "format": "int64",
             "description": "The balance before the line, in the product's smallest unit; `null` without\n`stock_balance:read`.",
-            "example": -131234940
+            "example": -97418530
           },
           "harvest_id": {
             "type": [
@@ -103355,7 +106028,7 @@
             ],
             "format": "int64",
             "description": "`current` plus the line's quantity; `null` without `stock_balance:read`.",
-            "example": -202460980
+            "example": -145734150
           },
           "unit": {
             "$ref": "#/components/schemas/ErrorBalanceUnit"
@@ -104399,6 +107072,22 @@
             "type": "integer",
             "format": "int64"
           },
+          "receivable_advance_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The part of `receivable_settled_amount` deducted from the contract's advance; absent at zero,\nor without `contract:read`"
+          },
+          "receivable_advance_available": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What can be deducted now from the contract's advance; absent when nothing can, or without\n`contract:read`"
+          },
           "receivable_amount": {
             "type": [
               "integer",
@@ -104421,6 +107110,21 @@
           "receivable_offset_only": {
             "type": "boolean",
             "description": "The receivable is closed with no money, only by an encontro de contas"
+          },
+          "receivable_open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "receivable_settled_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only for who has `title:read`, as the next two: what was received or deducted from the\nreceivable, in cents"
           },
           "receivable_status": {
             "type": [
@@ -104929,6 +107633,7 @@
         "type": "object",
         "required": [
           "kind",
+          "company_role",
           "invoice_note",
           "link_suggestion",
           "another_input_purchase"
@@ -104937,6 +107642,14 @@
           "another_input_purchase": {
             "type": "boolean",
             "description": "The two notes are in different purchases of inputs"
+          },
+          "company_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "By the XML: `recipient`, `issuer`, or `null` when neither is this company",
+            "example": "recipient"
           },
           "invoice_note": {
             "oneOf": [
@@ -105007,6 +107720,34 @@
             "example": "input_purchase"
           }
         }
+      },
+      "GiveBackContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "amount",
+          "returned_on",
+          "account_id"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An own bank or cash account"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0, at most what is left of the oldest advance with a balance",
+            "example": 300000,
+            "minimum": 1
+          },
+          "returned_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the money moved: not after today, nor before the account's opening or the advance it\ngives back"
+          }
+        },
+        "additionalProperties": false
       },
       "GrainDebtActionBody": {
         "type": "object",
@@ -105402,7 +108143,7 @@
             "type": "integer",
             "format": "int64",
             "description": "The debt, positive",
-            "example": 170779800
+            "example": 194059800
           },
           "reference_price": {
             "oneOf": [
@@ -105421,7 +108162,7 @@
             ],
             "format": "int64",
             "description": "quantity_grams × price_per_sack / 60000, half up",
-            "example": 17077980
+            "example": 19405980
           }
         }
       },
@@ -107507,6 +110248,70 @@
           }
         }
       },
+      "InputPurchaseClosingData": {
+        "type": "object",
+        "required": [
+          "id",
+          "line",
+          "quantity",
+          "cost",
+          "reason",
+          "closed_by_name",
+          "closed_at"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Maria Souza"
+          },
+          "cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The item's `line`",
+            "example": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when an integration key or the assistant asks"
+          },
+          "reopened": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InputUndoData",
+                "description": "Not `null`: it doesn't count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "InputPurchaseData": {
         "allOf": [
           {
@@ -107533,6 +110338,10 @@
               "created_at"
             ],
             "properties": {
+              "awaits_delivery": {
+                "type": "boolean",
+                "description": "The goods enter the stock at each receipt; `false` when they entered at the register"
+              },
               "barter_contract_id": {
                 "type": [
                   "string",
@@ -107541,8 +110350,12 @@
                 "format": "uuid"
               },
               "category_id": {
-                "type": "string",
-                "format": "uuid"
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "`null` without `input_purchase:read`"
               },
               "category_name": {
                 "type": [
@@ -107551,9 +110364,24 @@
                 ],
                 "example": "Combustível"
               },
+              "closings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InputPurchaseClosingData"
+                },
+                "description": "What will not come, the reopened ones included, by `closed_at`"
+              },
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "delivery": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`awaiting`, `partial`, `received`, `received_with_difference`, or `not_received`; `null` when canceled, reversed, or undone",
+                "example": "received"
               },
               "freight_id": {
                 "type": [
@@ -107607,6 +110435,13 @@
                 "type": "string",
                 "format": "date"
               },
+              "receipts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InputReceiptData"
+                },
+                "description": "The undone ones included, by `received_on`"
+              },
               "status": {
                 "type": "string",
                 "example": "registered"
@@ -107623,9 +110458,26 @@
                 "example": "Posto Estrada"
               },
               "total": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "format": "int64",
                 "description": "What the supplier is paid: the items and the freight of the same nota"
+              },
+              "undone": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InputUndoData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           }
@@ -107700,9 +110552,41 @@
           "package_grams"
         ],
         "properties": {
-          "cost": {
+          "closed_quantity": {
             "type": "integer",
+            "format": "int64",
+            "description": "What was closed as not coming"
+          },
+          "cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
+          },
+          "excess_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What came beyond what was bought"
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The item's place in the purchase, from 1",
+            "example": 1
+          },
+          "missing_cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The part of `stock_cost` still to come"
+          },
+          "missing_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What is still to come"
           },
           "package_grams": {
             "type": [
@@ -107731,6 +110615,11 @@
             ],
             "example": "Diesel S10"
           },
+          "product_removed": {
+            "type": "boolean",
+            "description": "It has no page any more; its name comes still, unless it was deleted for good",
+            "example": false
+          },
           "product_subcategory": {
             "type": [
               "string",
@@ -107749,8 +110638,16 @@
             "type": "integer",
             "format": "int64"
           },
-          "stock_cost": {
+          "received_quantity": {
             "type": "integer",
+            "format": "int64",
+            "description": "What came, the `excess_quantity` included; the whole `quantity` when `awaits_delivery` is `false`"
+          },
+          "stock_cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "What the item enters the stock with: its cost and its share of the freight"
           }
@@ -107771,6 +110668,125 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "InputReceiptData": {
+        "type": "object",
+        "required": [
+          "id",
+          "received_on",
+          "received_by_name",
+          "created_at",
+          "excess_reason",
+          "items"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "excess_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InputReceiptItemData"
+            }
+          },
+          "received_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João Souza"
+          },
+          "received_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "undone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InputUndoData",
+                "description": "Not `null`: it doesn't count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "InputReceiptItemData": {
+        "type": "object",
+        "required": [
+          "line",
+          "quantity",
+          "excess",
+          "cost"
+        ],
+        "properties": {
+          "cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What it entered the stock with"
+          },
+          "excess": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What came beyond what was bought"
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The item's `line`",
+            "example": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What came, the `excess` included"
+          }
+        }
+      },
+      "InputUndoData": {
+        "type": "object",
+        "description": "`null` for the names and the texts typed when an integration key or the assistant asks",
+        "required": [
+          "at",
+          "by_name",
+          "reason"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` also when an integration key did it",
+            "example": "Maria Souza"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -108143,6 +111159,13 @@
           },
           "other_company_purged": {
             "type": "boolean"
+          },
+          "payroll_hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only `true`: a payroll line, for who may not see it; the description is \"Pagamento de pessoal\" and both sides are `null`"
           },
           "refunds": {
             "type": "array",
@@ -109388,6 +112411,7 @@
           "code",
           "day",
           "weight_kg",
+          "inbound",
           "removed"
         ],
         "properties": {
@@ -109405,6 +112429,13 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "inbound": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`false` when the ticket was corrected to an exit after the tie; null when it was removed"
           },
           "removed": {
             "type": "boolean"
@@ -110191,6 +113222,24 @@
           }
         }
       },
+      "LinkContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "transaction_id"
+        ],
+        "properties": {
+          "confirm_above_contract": {
+            "type": "boolean",
+            "description": "It passes what the contract is still worth and the person saw it"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of the entries `linkable-transactions` answers"
+          }
+        },
+        "additionalProperties": false
+      },
       "LinkDocumentBody": {
         "type": "object",
         "required": [
@@ -110385,6 +113434,63 @@
           },
           "withdrawal": {
             "$ref": "#/components/schemas/LinkableWithdrawalData"
+          }
+        }
+      },
+      "LinkableTransactionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "occurred_on",
+          "description",
+          "amount"
+        ],
+        "properties": {
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `account:read`"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "LinkableTransactionListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkableTransactionData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
@@ -111615,6 +114721,61 @@
           }
         }
       },
+      "MonthSalaryBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MonthSalaryData"
+          }
+        }
+      },
+      "MonthSalaryData": {
+        "type": "object",
+        "required": [
+          "will_launch",
+          "has_advances",
+          "left_amount",
+          "advances_amount"
+        ],
+        "properties": {
+          "advances_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The sum of the month's advances; `null` without `employee_payment:read`",
+            "example": 50000
+          },
+          "has_advances": {
+            "type": "boolean",
+            "description": "The month has an `advance` of this employee"
+          },
+          "left_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What that salary would leave to pay, after its lines and advances; `null` when none is to come,\nand without `employee_payment:read`",
+            "example": 230000
+          },
+          "month_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opaque: sent back in `POST /employee-payments`, which refuses the `salary` when the month changed\nsince. It holds no amount"
+          },
+          "will_launch": {
+            "type": "boolean",
+            "description": "The automatic salary of the month is still to come. `false` for a month launched already (even if\ncanceled since), typed by hand, closed or stopped, and for who has no automatic salary in it"
+          }
+        }
+      },
       "MonthStatementData": {
         "type": "object",
         "required": [
@@ -112281,6 +115442,16 @@
         },
         "additionalProperties": false
       },
+      "NoDeductionReasonData": {
+        "type": "string",
+        "enum": [
+          "salary_paid",
+          "month_closed",
+          "salary_not_launched",
+          "first_salary_not_launched",
+          "salary_used_up"
+        ]
+      },
       "NoPayeeData": {
         "type": "object",
         "required": [
@@ -112378,13 +115549,17 @@
           "broker_debit_proposed"
         ],
         "properties": {
+          "broker_debit_confirms": {
+            "type": "boolean",
+            "description": "Confirming also makes the broker's debit a receivable due today; `false` or missing: it is\nonly proposed"
+          },
           "broker_debit_proposed": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int64",
-            "description": "The part already paid, proposed as a debit of the broker; `null` when there is none or\n`reverse_commission` was not sent. Nothing is collected from the broker"
+            "description": "The part already paid, proposed as a debit of the broker; `null` when there is none or\n`reverse_commission` was not sent. Nothing is collected from the broker by itself, unless\n`broker_debit_confirms`"
           },
           "commissions": {
             "type": "array",
@@ -114105,6 +117280,31 @@
           "name": {
             "type": "string",
             "example": "Fazenda São Carlos"
+          }
+        }
+      },
+      "OtherMonthAdvanceData": {
+        "type": "object",
+        "required": [
+          "advance_id",
+          "month",
+          "amount"
+        ],
+        "properties": {
+          "advance_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What this salary took of it",
+            "example": 80001
+          },
+          "month": {
+            "type": "string",
+            "description": "The advance's month",
+            "example": "2026-12"
           }
         }
       },
@@ -117424,9 +120624,62 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "example": -6077980
+            "example": -8405980
           },
           "grain_value_missing": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PositionReturnLine": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "description",
+          "last_settled_on",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40000
+          },
+          "description": {
+            "type": "string",
+            "example": "Compra de milho 16/09/2026"
+          },
+          "last_settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The last payment to be returned"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PositionReturns": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PositionReturnLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
             "type": "boolean"
           }
         }
@@ -117540,7 +120793,7 @@
             "type": "integer",
             "format": "int64",
             "description": "The balance before this line, after the earlier lines of the batch.",
-            "example": -131234940
+            "example": -97418530
           },
           "harvest_id": {
             "type": [
@@ -117573,7 +120826,7 @@
           "resulting": {
             "type": "integer",
             "format": "int64",
-            "example": -202460980
+            "example": -145734150
           },
           "unit": {
             "type": "string",
@@ -117772,7 +121025,7 @@
           "resulting": {
             "type": "integer",
             "format": "int64",
-            "example": 428773960
+            "example": 451684380
           },
           "unit": {
             "type": "string",
@@ -122678,6 +125931,13 @@
             "type": "string",
             "example": "salary"
           },
+          "month_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for a `salary`: the `month_seen` of `GET /employee-payments/month-salary`, refused when the\nmonth's advances or salaries changed since. Without it nothing is compared"
+          },
           "notes": {
             "type": [
               "string",
@@ -122961,6 +126221,13 @@
           "items"
         ],
         "properties": {
+          "awaits_delivery": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true`: the goods didn't come yet; else they enter the stock now"
+          },
           "category_id": {
             "type": "string",
             "format": "uuid"
@@ -123033,6 +126300,67 @@
             "format": "uuid"
           }
         }
+      },
+      "RegisterInputReceiptBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "received_on",
+          "items"
+        ],
+        "properties": {
+          "excess_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required, and kept, only when more came than was missing",
+            "example": "O fornecedor mandou a mais",
+            "maxLength": 10000
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisterInputReceiptItemBody"
+            },
+            "description": "Only the items that came"
+          },
+          "received_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-12"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterInputReceiptItemBody": {
+        "type": "object",
+        "required": [
+          "line",
+          "quantity"
+        ],
+        "properties": {
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The item's `line`",
+            "example": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All that came, in the unit of the item's `quantity`",
+            "example": 1000000,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterIntegrationKeyBody": {
         "type": "object",
@@ -125539,6 +128867,10 @@
             "type": "string",
             "description": "Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies",
             "example": "Lançada em duplicidade."
+          },
+          "wrong_data": {
+            "type": "boolean",
+            "description": "`true`: the payment exists, typed with wrong data: no proof is asked, `reason` takes 10 characters"
           }
         },
         "additionalProperties": false
@@ -125580,6 +128912,10 @@
               "null"
             ],
             "description": "`true`: another payment comes next; `false`: none. Required once the operation was undone"
+          },
+          "wrong_data": {
+            "type": "boolean",
+            "description": "`true`: the payment exists, typed with wrong data: no proof is asked, `reason` takes 10 characters"
           }
         },
         "additionalProperties": false
@@ -125821,6 +129157,29 @@
           "reason": {
             "type": "string",
             "example": "Compra de 200 sc registrada depois do fechamento"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReopenInputRestBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why, with line breaks if wanted",
+            "example": "O fornecedor achou o resto",
+            "maxLength": 10000,
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
           }
         },
         "additionalProperties": false
@@ -127292,7 +130651,7 @@
       },
       "ReverseMovementBody": {
         "type": "object",
-        "description": "ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,\nan empty body and `{}` reverse as before.",
+        "description": "ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,\nan empty body and `{}` reverse as before, except a grain purchase, which needs `reason`.",
         "properties": {
           "confirm_negative_balance": {
             "type": "boolean",
@@ -127303,7 +130662,7 @@
               "string",
               "null"
             ],
-            "description": "Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control\ncharacters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the\nreversal and in the audit (personal field). Accepted on every reversal.",
+            "description": "Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control\ncharacters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the\nreversal and in the audit (personal field). Accepted on every reversal; required to undo a grain purchase.",
             "example": "Saída lançada por engano; o uso vai pelas aplicações no talhão."
           },
           "scope": {
@@ -129647,7 +133006,7 @@
               "string",
               "null"
             ],
-            "example": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+            "example": "https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
           },
           "version": {
             "type": [
@@ -130847,12 +134206,19 @@
           }
         }
       },
-      "ServiceContractVersionBody": {
+      "ServiceContractReopenBody": {
         "type": "object",
         "required": [
           "version"
         ],
         "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is opened again, 10 to 200 characters. Required (422 `invalid` without it)"
+          },
           "version": {
             "type": "integer",
             "format": "int64"
@@ -131445,6 +134811,11 @@
             ],
             "format": "int64",
             "example": 350
+          },
+          "input_receipts_active": {
+            "type": "boolean",
+            "description": "An input purchase may be registered before its goods come (`awaits_delivery`)",
+            "example": false
           },
           "producer_payment_business_days": {
             "type": [
@@ -132094,6 +135465,67 @@
           }
         }
       },
+      "ShareholderAdvanceLine": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "contract_number",
+          "status",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "example": 2000000
+          },
+          "contract_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` without `contract:read` and `title:read`"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without `contract:read` and `title:read`, or for a contract without a number",
+            "example": "012/2027"
+          },
+          "status": {
+            "type": "string",
+            "description": "The contract's: `open` or `closed`",
+            "example": "open"
+          }
+        }
+      },
+      "ShareholderAdvances": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareholderAdvanceLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
       "ShareholderData": {
         "type": "object",
         "required": [
@@ -132123,6 +135555,9 @@
           "grain_debts"
         ],
         "properties": {
+          "advances": {
+            "$ref": "#/components/schemas/ShareholderAdvances"
+          },
           "grain_debts": {
             "$ref": "#/components/schemas/GrainDebtsData"
           },
@@ -132131,6 +135566,17 @@
           },
           "paid_bills": {
             "$ref": "#/components/schemas/PaidBillsData"
+          },
+          "to_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PositionReturns",
+                "description": "What he was paid of undone operations, still to be returned by him; in `total`. Absent when none"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total": {
             "type": "integer",
@@ -132250,7 +135696,7 @@
             "type": "integer",
             "format": "int64",
             "description": "> 0 a favor do sócio; < 0 a favor da empresa; 0 zerado",
-            "example": -6077980
+            "example": -8405980
           },
           "partner_id": {
             "type": "string",
@@ -132266,7 +135712,7 @@
           "shareholder_owes_total": {
             "type": "integer",
             "format": "int64",
-            "example": 21077980
+            "example": 23405980
           }
         }
       },
@@ -132630,7 +136076,7 @@
               "string",
               "null"
             ],
-            "example": "Carlos"
+            "example": "Cassio"
           },
           "operator_user_id": {
             "type": "string",
@@ -134278,6 +137724,13 @@
               "string",
               "null"
             ]
+          },
+          "payroll_hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only `true`: a payroll line, for who may not see it; the description is \"Pagamento de pessoal\", without the partner, the category and the title"
           },
           "title_id": {
             "type": [
@@ -136264,6 +139717,14 @@
             ],
             "example": "authorized"
           },
+          "title_advance_cents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The part of `title_settled_cents` deducted from a contract's advance, which goes back to it\nwhen the posting is undone; absent when nothing is"
+          },
           "title_amount_cents": {
             "type": [
               "integer",
@@ -137470,6 +140931,68 @@
           }
         }
       },
+      "TitleContractAdvanceData": {
+        "type": "object",
+        "description": "What can be deducted from the bill",
+        "required": [
+          "contract_id",
+          "balance",
+          "available",
+          "tax_withheld",
+          "items"
+        ],
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The balance, up to what the bill still owes"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the contract has in advance"
+          },
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TitleContractAdvanceItemData"
+            },
+            "description": "The advances with something left, the oldest money first"
+          },
+          "tax_withheld": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The taxes withheld on the purchase, already out of the bill; 0 on a sale"
+          }
+        }
+      },
+      "TitleContractAdvanceItemData": {
+        "type": "object",
+        "required": [
+          "paid_on",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "TitleCustomerCreditData": {
         "type": "object",
         "description": "Money of a reversed payment the customer left as a credit",
@@ -137808,6 +141331,15 @@
                 ],
                 "format": "date"
               },
+              "no_longer_owed_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Only on the bill of an operation undone after a payment: what was left of it, which nobody owes any more; `open_amount` is then zero",
+                "example": 60000
+              },
               "not_charged_amount": {
                 "type": "integer",
                 "format": "int64",
@@ -137942,7 +141474,7 @@
                   "boolean",
                   "null"
                 ],
-                "description": "Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both\ncompanies at once (`settlement:create` and `account:read` in both, an open title); the\nserver still checks"
+                "description": "Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both\ncompanies at once (`settlement:create` and `account:read` in both, an open title, and in the\nother company an account that isn't a credit card's); the server still checks"
               },
               "not_charged": {
                 "type": "array",
@@ -137950,6 +141482,14 @@
                   "$ref": "#/components/schemas/NotChargedData"
                 },
                 "description": "Every \"Não cobrar\" on the title, live and reversed, oldest first (#140)"
+              },
+              "one_side_settlement": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while\nthe server doesn't refuse one side alone. `refused`: `POST /settlements` answers\n`settlement_one_side_only`, except with interest, a discount, a credit card or a date before the\naccounts. `alone`: it goes through, and the other company's side doesn't change",
+                "example": "refused"
               },
               "settlements": {
                 "type": "array",
@@ -138362,7 +141902,7 @@
           },
           "description": {
             "type": "string",
-            "example": "Compra de milho 23/09/2026"
+            "example": "Compra de milho 16/09/2026"
           },
           "encontro_amount": {
             "type": "integer",
@@ -138841,6 +142381,22 @@
           "title_has_settlements"
         ],
         "properties": {
+          "title_advance_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The part of `title_settled_amount` deducted from the contract's advance; absent at zero,\nor without `contract:read`"
+          },
+          "title_advance_available": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What can be deducted now from the contract's advance; absent when nothing can, or without\n`contract:read`"
+          },
           "title_amount": {
             "type": [
               "integer",
@@ -138890,11 +142446,26 @@
             "type": "boolean",
             "description": "Closed with no money: everything settled on it came from an encontro de contas"
           },
+          "title_open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "title_overdue": {
             "type": [
               "boolean",
               "null"
             ]
+          },
+          "title_settled_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only on a purchase, a sale and a part of it, for who has `title:read`, as the next two: what\nwas paid or deducted from it, in cents"
           },
           "title_status": {
             "type": [
@@ -139037,6 +142608,14 @@
               "encontros"
             ],
             "properties": {
+              "advance_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero,\nor without `contract:read`"
+              },
               "author": {
                 "oneOf": [
                   {
@@ -139051,6 +142630,17 @@
               "can_encontro": {
                 "type": "boolean",
                 "description": "Whether the caller may record an \"Encontro de contas\" from this title now; the server still\nchecks"
+              },
+              "contract_advance": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TitleContractAdvanceData",
+                    "description": "On the open bill of a contract's load, for who has `contract:read`, while the contract has a\nbalance in advance"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "contract_sales_open_amount": {
                 "type": [
@@ -139576,6 +143166,17 @@
             ],
             "example": "Energia"
           },
+          "contract_advance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntryAdvanceData",
+                "description": "The contract it is the live advance of; absent without `contract:read` and `title:read`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "counterpart_account_id": {
             "type": [
               "string",
@@ -139645,6 +143246,13 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "payroll_hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only `true`: a payroll line, for who may not see it; the description is \"Pagamento de pessoal\" and what it pays is `null`"
           },
           "planting_id": {
             "type": [
@@ -139872,6 +143480,29 @@
               "null"
             ],
             "example": "A venda digitada era de outra carga"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UndoInputPurchaseBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why, with line breaks if wanted",
+            "example": "Pedido registrado duas vezes",
+            "maxLength": 10000,
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
           }
         },
         "additionalProperties": false

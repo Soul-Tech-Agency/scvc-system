@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { BarsChart, BarsChartId, ChartChosen, ChartId, ColumnsChartId } from "../api/chart-types";
 import { aChartCard, aChartValue, aSampleValue, catalogWithCharts, columnsChart, months, SAMPLE_BARS, SAMPLE_CHARTS } from "../test/chart-factories";
 import { IDS } from "../test/dashboard-factories";
-import { chartDefaults, choiceToReady, drawableCharts, NEW_CHOICE, suggestedChartTitle } from "./chart-choice";
+import { chartDefaults, choiceToReady, drawableCharts, NEW_CHOICE, periodOptions, suggestedChartTitle } from "./chart-choice";
 import { chartModel, currentColumn } from "./chart-model";
 import { scaleOf, shortValue } from "./chart-scale";
-import { barName, chartSentence, chartSubtitle, columnName, noteTexts, restName, seriesName } from "./chart-text";
+import { barName, chartSentence, chartSubtitle, columnName, noteTexts, periodText, restName, seriesName } from "./chart-text";
 import { isKnownChartCard, isKnownChartValue } from "./known-chart";
 
 const SPACE = "\u00a0";
@@ -186,6 +186,16 @@ describe("the first choices of a chart", () => {
   });
 });
 
+describe("the periods of a chart", () => {
+  const offered = (...given: Parameters<typeof periodOptions>) => periodOptions(...given).map(({ label }) => label);
+
+  it("offers last year only when it is on, or when the card already has it", () => {
+    expect(offered("this_month")).toEqual(["Este mês", "Mês passado", "Este ano"]);
+    expect(offered("last_year")).toEqual(["Este mês", "Mês passado", "Este ano", "Ano passado"]);
+    expect(offered("this_month", true)).toEqual(["Este mês", "Mês passado", "Este ano", "Ano passado"]);
+  });
+});
+
 describe("the scale", () => {
   it("ends at a round number and always has zero", () => {
     expect(scaleOf([412300, 388150])).toEqual({ high: 500000, low: 0, range: 500000 });
@@ -319,6 +329,14 @@ describe("the texts of a chart", () => {
     );
   });
 
+  it.each([
+    ["this_year", "2027-01-01", "2027-12-31", "Este ano: 2027"],
+    ["last_year", "2026-01-01", "2026-12-31", "Ano passado: 2026"],
+  ] as const)("names the year of %s, asked on 1 January", (period, from, to, text) => {
+    const card = aChartCard("expenses_by_category", { ready: { chart: "expenses_by_category", options: { period } } });
+    expect(periodText(card, { ...SAMPLE_BARS.expenses_by_category, period: { from, to } })).toBe(text);
+  });
+
   it("says that income was received, not paid, without money moving", () => {
     expect(noteTexts(SAMPLE_BARS.income_by_category, aChartCard("income_by_category"), {})).toEqual([
       "Inclui contas quitadas sem entrar dinheiro, como na troca por grão.",
@@ -333,6 +351,10 @@ describe("a stored chart card", () => {
     expect(isKnownChartCard(aChartCard(id))).toBe(true);
   });
 
+  it("is known with last year, before the screen offers it", () => {
+    expect(read({ ready: { chart: "expenses_by_category", options: { period: "last_year" } } })).toBe(true);
+  });
+
   it.each([1, 2, 3])("is known with its place, model and order on the phone, at width %i", (width) => {
     expect(read({ width, grid: { x: 0, y: 0, w: 6, h: 4 }, model: "from_a_newer_version", phone: 3 })).toBe(true);
   });
@@ -345,7 +367,7 @@ describe("a stored chart card", () => {
     ["no months", { ready: { chart: "money_in_and_out", options: {} } }],
     ["other months", { ready: { chart: "money_in_and_out", options: { months: 24 } } }],
     ["an option that the chart does not take", { ready: { chart: "expected_cash", options: { account_id: "a" } } }],
-    ["another period", { ready: { chart: "expenses_by_category", options: { period: "last_year" } } }],
+    ["another period", { ready: { chart: "expenses_by_category", options: { period: "next_year" } } }],
     ["no product", { ready: { chart: "own_stock_by_month", options: { months: 6 } } }],
     ["a harvest that the chart does not take", { ready: { chart: "stock_by_harvest", options: { product_id: "a", harvest: "b" } } }],
     ["no crop", { ready: { chart: "harvested_by_month", options: { months: 6 } } }],

@@ -16,6 +16,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::employee_history::EmployeeHistory;
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::ports::payment_account_change_directory::PaymentAccountChangeDirectory;
 use crate::application::repositories::traits::company_link_repository::CompanyLinkRepository;
@@ -129,6 +130,7 @@ pub fn router(
     purge_guard: PartnerPurgeGuard,
     payment_account_changes: Arc<dyn PaymentAccountChangeDirectory>,
     employee_history: Arc<dyn EmployeeHistory>,
+    fiscal_notes: Arc<dyn FiscalNoteDirectory>,
 ) -> Router {
     let users: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
     let companies: Arc<dyn CompanyRepository> = Arc::new(PgCompanyRepository::new(pool.clone()));
@@ -208,8 +210,14 @@ pub fn router(
         update_partner_document: UpdatePartnerDocumentUseCase::new(
             partners.clone(),
             documents.clone(),
+            fiscal_notes.clone(),
+            SEVERAL_DOCUMENTS_OPEN,
         ),
-        remove_partner_document: RemovePartnerDocumentUseCase::new(partners.clone(), documents),
+        remove_partner_document: RemovePartnerDocumentUseCase::new(
+            partners.clone(),
+            documents,
+            fiscal_notes,
+        ),
         register_payment_account: RegisterPaymentAccountUseCase::new(
             payment_accounts.clone(),
             partners.clone(),
@@ -500,6 +508,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::employee_history::no_employees;
+    use crate::application::ports::fakes::fiscal_note_directory::no_notes;
     use crate::application::usecases::fixtures::{
         CATALOG, ana, anonymous, bruno, company_owned_by, jose, no_account_changes, nothing_open,
     };
@@ -574,6 +583,7 @@ mod tests {
             nothing_open(),
             no_account_changes(),
             no_employees(),
+            no_notes(),
         )
         .oneshot(request)
         .await
@@ -2853,6 +2863,7 @@ mod tests {
             nothing_open(),
             no_account_changes(),
             no_employees(),
+            no_notes(),
         )
         .oneshot(request)
         .await
@@ -4683,7 +4694,7 @@ mod tests {
             "bank_account": {
                 "bank_code": "341", "branch": "5566-4", "number": "55443-2", "kind": "savings"
             },
-            "holder": { "name": "Carlos Souza", "document": "11.222.333/0001-81" },
+            "holder": { "name": "Cassio Souza", "document": "11.222.333/0001-81" },
             "notes": "conta da empresa"
         });
         let (_, pix_created) = send(&pool, who(), Method::POST, &accounts, Some(pix)).await;
@@ -4738,7 +4749,7 @@ mod tests {
             "341",
             "5566-4",
             "55443-2",
-            "Carlos Souza",
+            "Cassio Souza",
             "11222333000181",
             "conta da empresa",
             "observação nova do pix",

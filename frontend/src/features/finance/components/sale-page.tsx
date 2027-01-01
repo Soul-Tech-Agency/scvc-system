@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, CircleCheck, Clock, TriangleAlert, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -30,6 +30,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
+import { returnedAdvance } from "@/lib/records/returned-advance";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useWaitWindow, type WaitWindow } from "@/lib/wait-window";
 
@@ -82,6 +83,7 @@ import {
 } from "../lib/sale-split";
 import { useSettlementAdvice } from "../lib/settlement-advice";
 import { useSaleHasNote } from "../lib/use-sale-has-note";
+import { DeductAdvanceButton, useAdvanceOffers } from "./advance-offers";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useTicketLinks } from "./commercial-filters";
@@ -160,6 +162,9 @@ export const SALE_TEXTS = {
     "A divisão entre contratos ainda pode mudar. Se a venda já tiver nota fiscal, só como correção, com o motivo.",
   fixSplitPartly: "Uma parte desta venda já tem recebimento. Estorne as baixas para mudar essa parte.",
   fixSplitSettled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
+  fixSplitPartlyDeducted:
+    "Uma parte desta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar essa parte.",
+  fixSplitDeducted: "Esta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar a divisão.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",
@@ -168,6 +173,13 @@ export const SALE_TEXTS = {
   reverse: "Estornar venda",
   history: "Ver o histórico desta venda",
 };
+
+function splitSettledText(sale: Sale): string {
+  if (returnedAdvance(sale) > 0) {
+    return isSplitLocked(sale) ? SALE_TEXTS.fixSplitDeducted : SALE_TEXTS.fixSplitPartlyDeducted;
+  }
+  return isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly;
+}
 
 export function partlyUnpricedSentence(grams: number): string {
   return `A venda ainda não tem preço em ${sacksText(grams)}, então essa parte não gerou conta a receber.`;
@@ -566,7 +578,7 @@ function FixationReceivableLine({ sale, receivable }: { sale: Sale; receivable: 
   );
 }
 
-function MoneyAndStock({ sale }: { sale: Sale }) {
+function MoneyAndStock({ sale, onDeduct }: { sale: Sale; onDeduct: ((titleId: string) => void) | null }) {
   const canSeeMovements = useCan("movement:read");
   const canOpenTickets = useTicketLinks();
   const receivables = fixationReceivables(sale);
@@ -575,7 +587,10 @@ function MoneyAndStock({ sale }: { sale: Sale }) {
     title = (
       <span className="flex flex-col gap-1">
         {saleParts(sale).map((part) => (
-          <TitleSummary key={part.id} record={part} kind="receivable" show="amount" />
+          <Fragment key={part.id}>
+            <TitleSummary record={part} kind="receivable" show="amount" />
+            <DeductAdvanceButton bill={part} onDeduct={onDeduct} />
+          </Fragment>
         ))}
         {receivables.map((receivable) => (
           <FixationReceivableLine key={receivable.id} sale={sale} receivable={receivable} />
@@ -584,7 +599,12 @@ function MoneyAndStock({ sale }: { sale: Sale }) {
       </span>
     );
   } else if (sale.title_id) {
-    title = <TitleSummary record={sale} kind="receivable" show="amount" reverted={sale.status === "reverted"} />;
+    title = (
+      <span className="flex flex-col gap-2">
+        <TitleSummary record={sale} kind="receivable" show="amount" reverted={sale.status === "reverted"} />
+        <DeductAdvanceButton bill={sale} onDeduct={onDeduct} />
+      </span>
+    );
   } else if (receivables.length > 0) {
     title = (
       <span className="flex flex-col gap-1">
@@ -696,7 +716,7 @@ function FixSection({
             {hasSettledPart(sale) ? (
               <>
                 <p className="max-w-prose">
-                  {advice(isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly)}
+                  {advice(splitSettledText(sale))}
                 </p>
                 <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
               </>
@@ -716,7 +736,7 @@ function FixSection({
           </div>
         ) : null}
         <p className="max-w-prose text-sm">{text}</p>
-        {hasSettledPart(sale) && !sale.grain_debt_charge ? (
+        {hasSettledPart(sale) && !sale.grain_debt_charge && returnedAdvance(sale) === 0 ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>{advice(SALE_TEXTS.fixSettled)}</AlertDescription>
@@ -771,6 +791,7 @@ function SaleView({
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [dialog, setDialog] = useState<SaleDialog>(null);
+  const advances = useAdvanceOffers(sale);
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const title = operationTitle("Venda", sale.product_name);
   const description = `${buyerName(sale)} · ${formatCalendarDate(sale.sold_on)}`;
@@ -866,7 +887,7 @@ function SaleView({
         <SaleContractsSection sale={sale} />
       ) : null}
       <ValuesSection sale={sale} />
-      <MoneyAndStock sale={sale} />
+      <MoneyAndStock sale={sale} onDeduct={advances.onDeduct} />
       <OperationInvoices
         operation="sale"
         operationId={sale.id}
@@ -897,11 +918,13 @@ function SaleView({
         open={dialog === "define"}
         onOpenChange={(open) => setDialog(open ? "define" : null)}
         sale={sale}
-        onDone={() => {
+        onDone={(updated) => {
           finished.current = true;
+          if (updated) advances.saved(updated);
         }}
         onCloseAutoFocus={focusStatus}
       />
+      {advances.dialog}
       <CancelSaleDialog
         sale={sale}
         open={dialog === "cancel"}

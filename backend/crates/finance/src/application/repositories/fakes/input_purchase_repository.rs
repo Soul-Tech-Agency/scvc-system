@@ -8,6 +8,7 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::input_purchase_repository::{
     InputPurchaseFilter, InputPurchaseRepository,
 };
+use crate::enterprise::entities::input_delivery::{Delivered, Deliveries, InputDelivery};
 use crate::enterprise::entities::input_purchase::InputPurchase;
 
 #[async_trait]
@@ -54,6 +55,14 @@ impl InputPurchaseRepository for FakeFinance {
                 .iter()
                 .any(|contract| contract.barter_purchase_ids().contains(&id))
         };
+        let is_pending = |purchase: &InputPurchase| {
+            let none = Deliveries::default();
+            let deliveries = state.input_deliveries.get(&purchase.id()).unwrap_or(&none);
+            matches!(
+                Delivered::of(purchase, deliveries).delivery,
+                Some(InputDelivery::Awaiting | InputDelivery::Partial)
+            )
+        };
         let mut purchases: Vec<InputPurchase> = state
             .input_purchases
             .iter()
@@ -72,6 +81,9 @@ impl InputPurchaseRepository for FakeFinance {
                     && filter
                         .in_barter
                         .is_none_or(|wanted| in_barter(purchase.id()) == wanted)
+                    && filter
+                        .pending_delivery
+                        .is_none_or(|wanted| is_pending(purchase) == wanted)
                     && ((filter.alike_supplier_id.is_none() && filter.alike_category_id.is_none())
                         || filter.alike_supplier_id == Some(purchase.supplier_id())
                         || filter.alike_category_id == Some(purchase.category_id()))
@@ -129,6 +141,24 @@ impl InputPurchaseRepository for FakeFinance {
                     .iter()
                     .filter(|id| ids.contains(id))
                     .map(move |id| (*id, contract.id()))
+            })
+            .collect())
+    }
+
+    async fn deliveries(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Deliveries>, RepositoryError> {
+        assert!(!ids.is_empty(), "asked with no purchase that waits");
+        let state = self.state();
+        Ok(state
+            .input_purchases
+            .iter()
+            .filter(|purchase| purchase.company_id() == company_id && ids.contains(&purchase.id()))
+            .filter_map(|purchase| {
+                let deliveries = state.input_deliveries.get(&purchase.id())?;
+                Some((purchase.id(), deliveries.clone()))
             })
             .collect())
     }

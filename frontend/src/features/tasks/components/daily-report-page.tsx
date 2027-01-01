@@ -242,12 +242,20 @@ function ReportedObservation({ observation, place }: { observation: Reported; pl
   const when = isSameDay ? formatTime(createdAt) : `registrada em ${formatDateTimeText(createdAt)}`;
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-      <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between md:gap-4">
-        <div className="flex min-w-0 flex-col items-start gap-1 md:flex-row md:gap-2">
-          <ObservationSituationBadge situation={observation.situation} />
-          <p className="min-w-0">
-            <LinkedText text={observation.text} />
-          </p>
+      <div className="flex flex-col md:flex-row md:items-start md:justify-between md:gap-4">
+        <div className="flex min-w-0 flex-col gap-1 md:gap-2">
+          <div className="flex flex-col items-start gap-1 md:flex-row md:gap-2">
+            <ObservationSituationBadge situation={observation.situation} />
+            <p className="min-w-0">
+              <LinkedText text={observation.text} />
+            </p>
+          </div>
+          {record.id !== null || opened ? (
+            <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <RecordedOn record={record} />
+              {opened ? <OpenedTask task={opened} /> : null}
+            </p>
+          ) : null}
         </div>
         <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground tabular-nums md:max-w-2/5 md:shrink-0 md:justify-end">
           <span className="wrap-anywhere">{`${personName(author)} · ${when}`}</span>
@@ -260,12 +268,6 @@ function ReportedObservation({ observation, place }: { observation: Reported; pl
           </TextLink>
         </p>
       </div>
-      {record.id !== null || opened ? (
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          <RecordedOn record={record} />
-          {opened ? <OpenedTask task={opened} /> : null}
-        </p>
-      ) : null}
       <ObservationPreviews observation={observation} place={place} />
     </li>
   );

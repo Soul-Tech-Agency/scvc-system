@@ -43,6 +43,7 @@ import {
   titleHref,
 } from "../lib/paths";
 import { isSplitSale } from "../lib/sale-split";
+import { useAdvanceOffers } from "./advance-offers";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
@@ -71,6 +72,7 @@ export const SALES_TEXTS = {
   filteredText:
     "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   noPending: "Nenhuma venda está pendente no período e nos filtros escolhidos.",
+  noneOutside: "Nenhuma carga de cliente tem peso fora de contrato no período e nos filtros escolhidos.",
   chooseContract: "Escolher o contrato",
   noneWaitingTitle: "Nenhuma carga esperando",
   noneWaitingText: "Todas as cargas de clientes com contrato já têm contrato ou preço.",
@@ -229,6 +231,7 @@ function SalesList() {
   const actionsFor = useSaleActions();
   const [dialog, setDialog] = useState<SaleDialog | null>(null);
   const [open, setOpen] = useState(false);
+  const advances = useAdvanceOffers();
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const rows = sales.data?.data;
   const chipRow = rows?.find((row) => row.contract_id === list.chipIds.contract);
@@ -241,7 +244,7 @@ function SalesList() {
 
   const pendingCount = pending.data ?? 0;
   const stripLines =
-    pending.data !== undefined && pendingCount > 0 && list.status !== "pending"
+    pending.data !== undefined && pendingCount > 0 && list.status !== "pending" && !params.awaiting_contract
       ? [
           {
             id: "pending",
@@ -359,7 +362,13 @@ function SalesList() {
     />
   ) : list.isFiltered ? (
     <FilteredEmpty
-      description={list.status === "pending" ? SALES_TEXTS.noPending : SALES_TEXTS.filteredText}
+      description={
+        list.status === "pending"
+          ? SALES_TEXTS.noPending
+          : list.params.unallocated
+            ? SALES_TEXTS.noneOutside
+            : SALES_TEXTS.filteredText
+      }
       onClear={list.clearAll}
     />
   ) : (
@@ -450,8 +459,12 @@ function SalesList() {
         open={open && dialog?.kind === "define"}
         onOpenChange={setOpen}
         sale={dialog?.kind === "define" ? dialog.sale : null}
-        onDone={refreshAll}
+        onDone={(updated) => {
+          refreshAll();
+          if (updated) advances.saved(updated);
+        }}
       />
+      {advances.dialog}
       <CancelSaleDialog
         sale={dialog?.kind === "cancel" ? dialog.sale : null}
         open={open && dialog?.kind === "cancel"}

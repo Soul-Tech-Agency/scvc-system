@@ -774,6 +774,7 @@ async fn the_list_finds_a_contract_by_any_of_its_buyers_and_counts_them() {
         broker_id: None,
         signed: None,
         complete: None,
+        advance_balance: None,
     };
 
     for partner_id in [kit.buyer, kit.supplier] {

@@ -212,6 +212,8 @@ mod tests {
             gross_amount: None,
             deduction: None,
             lines: Vec::new(),
+            goes_on: false,
+            parts: Vec::new(),
         })
         .unwrap()
     }

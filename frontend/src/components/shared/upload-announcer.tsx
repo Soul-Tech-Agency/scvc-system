@@ -41,7 +41,10 @@ function politeText(before: readonly AnnouncedUpload[], now: readonly AnnouncedU
   if (back) return UPLOAD_TEXTS.online;
   const added = now.filter(({ key, view }) => !previous.has(key) && (view === null || ADDED.has(view.status))).length;
   if (added > 0) return added === 1 ? "1 arquivo adicionado." : `${added} arquivos adicionados.`;
-  return null;
+  const held = now.find(
+    ({ key, view }) => view?.status === "waiting" && view.retryFrom !== null && !previous.get(key)?.retryFrom,
+  );
+  return held?.view?.message ?? null;
 }
 
 function needsAction({ view }: AnnouncedUpload): boolean {

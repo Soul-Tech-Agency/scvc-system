@@ -2,12 +2,12 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
-use super::{hide_payroll, label_ids};
+use super::{hide_advances, hide_payroll, label_ids};
 use crate::application::repositories::traits::transaction_repository::{
     PeriodBalance, TransactionEntry, TransactionFilter,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, load_labels, page, parse, reads_reasons,
+    Labels, Ports, Repositories, hides_pay, load_labels, page, parse, reads_reasons,
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -67,6 +67,7 @@ impl ListTransactionsUseCase {
             category_id: request.category_id,
             planting_id: request.planting_id,
             reversed: self.reversed,
+            hide_pay: hides_pay(actor),
         };
 
         let mut entries = self
@@ -75,6 +76,7 @@ impl ListTransactionsUseCase {
             .list(actor.company_id(), &filter, &page)
             .await?;
         hide_payroll(&self.repositories, actor, &mut entries.items).await?;
+        hide_advances(actor, &mut entries.items);
         let labels = load_labels(
             &self.repositories,
             &self.ports,

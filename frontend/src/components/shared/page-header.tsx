@@ -16,6 +16,7 @@ export type PageHeaderProps = {
   description?: ReactNode;
   count?: ReactNode;
   actions?: ReactNode;
+  actionsBesideTitle?: boolean;
   links?: readonly HeaderLink[];
   primaryAction?: ReactNode;
   breadcrumb?: ReactNode;
@@ -28,18 +29,26 @@ export function PageHeader({
   description,
   count,
   actions,
+  actionsBesideTitle = false,
   links = [],
   primaryAction,
   breadcrumb,
   className,
 }: PageHeaderProps) {
   const hasActions = Boolean(actions) || Boolean(primaryAction) || links.length > 0;
+  const primaryBelow = actionsBesideTitle && Boolean(primaryAction);
   const linksInMenu = Boolean(primaryAction) && links.length > 0;
   return (
     <div className={cn("flex flex-col gap-3 pb-6", className)}>
       {breadcrumb}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
+      <div
+        className={cn(
+          "flex gap-4 sm:flex-row sm:items-start sm:justify-between",
+          actionsBesideTitle ? "items-start justify-between" : "flex-col",
+          primaryBelow && "max-sm:flex-wrap",
+        )}
+      >
+        <div className={cn("flex min-w-0 flex-col gap-1", primaryBelow && "max-sm:flex-1")}>
           {badges ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <h1 className="text-[1.75rem]/8 font-semibold tracking-tight wrap-anywhere sm:text-[1.625rem]/8">
@@ -62,7 +71,12 @@ export function PageHeader({
           ) : null}
         </div>
         {hasActions ? (
-          <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap">
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap",
+              primaryBelow && "max-sm:contents",
+            )}
+          >
             {actions}
             {links.map(({ label, href, icon: Icon }) => (
               <Button

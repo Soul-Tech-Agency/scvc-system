@@ -134,8 +134,8 @@ async fn qa_s2_problem2_an_assistant_batch_whose_second_item_fails_writes_nothin
     let world = Assisted::new(pool).await;
     let before = written(&world.api.pool).await;
     let body = json!({ "movements": [
-        adjustment(&world.soy, Some(&world.b), "increase", 71_226_040),
-        adjustment(&world.soy, None, "decrease", 71_226_040),
+        adjustment(&world.soy, Some(&world.b), "increase", 48_315_620),
+        adjustment(&world.soy, None, "decrease", 48_315_620),
     ] });
 
     let (header, status, refused) = world.confirmed_batch(&body).await;
@@ -168,7 +168,7 @@ async fn qa_s2_problem2_an_assistant_batch_whose_second_item_fails_writes_nothin
     // The fixed swap (a decrease on A instead of company stock), on its own
     // confirmation, flagged as the preview would: both sides written.
     let mut fixed = body.clone();
-    fixed["movements"][1] = adjustment(&world.soy, Some(&world.a), "decrease", 71_226_040);
+    fixed["movements"][1] = adjustment(&world.soy, Some(&world.a), "decrease", 48_315_620);
     fixed["movements"][1]["confirm_negative_balance"] = json!(true);
     let (_, status, out) = world.confirmed_batch(&fixed).await;
     assert_eq!(status, StatusCode::CREATED, "{out}");

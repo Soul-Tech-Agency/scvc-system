@@ -10,7 +10,7 @@ use crate::application::usecases::paid_by_other::settlement_paid_by_other;
 use crate::application::usecases::partner_credit::settlement_of_credit;
 use crate::application::usecases::reversal::waits_only_for_its_payments;
 use crate::application::usecases::settlement::remove::CORRECTION_OF_UNDONE;
-use crate::application::usecases::{Repositories, rule};
+use crate::application::usecases::{Repositories, refuse_hidden_pay, rule};
 use crate::enterprise::entities::offset::{Offset, reversal_is_final};
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -45,6 +45,7 @@ impl UpdateSettlementUseCase {
         request: UpdateSettlementRequest,
     ) -> Result<Infallible, UseCaseError> {
         actor.require("settlement:update")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "settlement").await?;
 
         let settlement = self
             .repositories

@@ -164,7 +164,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 
 ### Adiantamentos
 
-`contract-advances.md`, sections 1 to 3. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
+`contract-advances.md`, sections 1 to 8. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
 
 ### O contrato
 
@@ -242,11 +242,13 @@ One row per fixation, oldest first. Registered with `fixation-dialog.md`.
 | Conta a receber | the receivable's value as a link to `/financeiro/contas-a-receber/{receivable_id}` (with `title:read`), and its situation badge; "—" when the fixation has none yet | right | `receivable_id`, `receivable_amount`, `receivable_status` (`open`, `partial`, `settled`) |
 | (Ações) | "Remover" (`ghost`, `sm`; owner or `fixation:delete`): always enabled | right | — |
 
-**Remover a fixação (`simple`):** title "Remover a fixação de {quantidade} sc a {preço}?"; text "Ela sai do contrato, e a conta a receber dela também. Esta ação não pode ser desfeita.", or, when `used_quantity` is above zero, "As cargas que ela precificou voltam a aguardar preço, e o que a conta a receber dela tem em aberto é estornado. Com algum valor já recebido, estorne a baixa antes. Se a comissão percentual do corretor já foi paga, o valor pago fica como devolução sugerida. Esta ação não pode ser desfeita." (a commission per saca or of a fixed amount doesn't move; the page doesn't know whether a percentage one of those loads was paid, also to an earlier broker, so the sentence is always there; no screen shows the suggested return yet); the reason "Motivo da remoção" is required; buttons "Cancelar" and "Remover". Success: toast "Fixação removida." A refusal (`title_has_settlements`, `title_has_offset_history`) shows its message in an `Alert` inside the dialog.
+**Remover a fixação (`simple`):** title "Remover a fixação de {quantidade} sc a {preço}?"; text "Ela sai do contrato, e a conta a receber dela também. Esta ação não pode ser desfeita.", or, when `used_quantity` is above zero, "As cargas que ela precificou voltam a aguardar preço, e o que a conta a receber dela tem em aberto é estornado. Com algum valor já recebido, estorne a baixa antes. Se a comissão percentual do corretor já foi paga, o valor pago fica como devolução sugerida. Esta ação não pode ser desfeita." (a commission per saca or of a fixed amount doesn't move; the page doesn't know whether a percentage one of those loads was paid, also to an earlier broker, so the sentence is always there; no screen shows the suggested return yet); the reason "Motivo da remoção" is required; buttons "Cancelar" and "Remover". Success: toast "Fixação removida." A refusal (`title_has_settlements`, `title_has_offset_history`, `sale_invoiced`) shows its message in an `Alert` inside the dialog; `sale_invoiced` (loads it priced have an NF-e, FIS-P6) brings one link "Ver a nota {número}" per note, for who has `invoice:read`.
 
 ### Fixações (purchase contract a fixar) and Entregas (the others)
 
 The rows are the contract's purchases (or sales), the latest 10, newest first, with the link "Ver todas as compras deste contrato" (or "vendas") to the list filtered by `contrato` and `periodo=todos`. The section's heading says which: "Entregas (compras)" for a purchase contract with a fixed price, "Entregas (vendas)" for a sale contract, and "Fixações" for a purchase contract a fixar (the table's hidden caption is "Entregas do contrato" or "Fixações do contrato").
+
+On a contract with a live advance, each row is a block, at every width, with the figures of its bill and "Abater adiantamento": `contract-advances.md`, section 6.
 
 Purchase contract a fixar, "Fixações":
 

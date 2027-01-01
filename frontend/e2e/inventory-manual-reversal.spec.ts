@@ -43,7 +43,7 @@ const partnerIncrease = aMovement({
       owner_id: "pm",
       owner_name: "Magno Filho",
       harvest_name: "Soja 2025/26",
-      quantity: 71_226_040,
+      quantity: 48_315_620,
     }),
   ],
 });
@@ -111,8 +111,8 @@ test.describe("Estorno de um movimento manual", () => {
                   owner_id: "pm",
                   harvest_id: "h1",
                   unit: "kilogram",
-                  current: 34_467_560,
-                  resulting: -36_758_480,
+                  current: 21_902_960,
+                  resulting: -26_412_660,
                 },
               },
             },
@@ -122,7 +122,7 @@ test.describe("Estorno de um movimento manual", () => {
         reversed = true;
         return reply({
           data: reversedOf(partnerIncrease),
-          negative_balances: [{ product_id: "p1", owner_id: "pm", harvest_id: "h1", quantity: -36_758_480 }],
+          negative_balances: [{ product_id: "p1", owner_id: "pm", harvest_id: "h1", quantity: -26_412_660 }],
         });
       },
     });
@@ -131,13 +131,13 @@ test.describe("Estorno de um movimento manual", () => {
     await dialog.getByRole("button", { name: "Estornar" }).click();
 
     const step = page.getByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
-    await expect(step).toContainText("−612,64 sc (−36.758,48 kg)");
+    await expect(step).toContainText("−440,21 sc (−26.412,66 kg)");
     await expect(step.getByRole("button", { name: "Voltar" })).toBeFocused();
     await waitForAnimations(page);
     await expectAccessible(page);
 
     await step.getByRole("button", { name: "Estornar assim" }).click();
-    await expect(page.getByText("Ajuste estornado. O saldo de Magno Filho ficou em −612,64 sc.")).toBeVisible();
+    await expect(page.getByText("Ajuste estornado. O saldo de Magno Filho ficou em −440,21 sc.")).toBeVisible();
     expect(bodies).toEqual([{}, { confirm_negative_balance: true }]);
   });
 });

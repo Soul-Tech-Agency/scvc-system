@@ -62,6 +62,33 @@ describe("MonthSalariesPage", () => {
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
+  it("says where the vales came from and what is left for the next salary (#183, AC-15)", async () => {
+    const other = (reference: string, amount: number) => ({ advance_id: reference, month: reference, amount });
+    const salary = {
+      origin: "scheduled_salary",
+      reference_month: month,
+      gross_amount: 300_000,
+    };
+    serveEmployeePayments(() => [
+      anEmployeePayment({ ...salary, id: "ana", employee_name: "Ana", amount: 1, advances_left: 380_000, advances_waiting: 80_001 }),
+      anEmployeePayment({ ...salary, id: "maria", employee_name: "Maria", amount: 1, advances_left: 600_000, advances_waiting: 600_000 }),
+      anEmployeePayment({
+        ...salary,
+        id: "joao",
+        employee_name: "João",
+        amount: 169_999,
+        advances_left: 80_001,
+        advances_waiting: 0,
+        advances_from_other_months: [other("2025-11", 30_001), other("2025-12", 50_000)],
+      }),
+    ]);
+    renderPage(<MonthSalariesPage />);
+    await screen.findByRole("table");
+    expect(cells("Ana")[3]).toBe("-R$ 2.999,99Faltam R$ 800,01, no próximo salário");
+    expect(cells("Maria")[3]).toBe("-R$ 2.999,99Faltam R$ 6.000,00, nos próximos salários");
+    expect(cells("João")[3]).toBe(`-R$ 1.300,01do vale de 11/2025, de 12/2025 e de ${formatYearMonth(month)}`);
+  });
+
   it("sends every line, typed by who edits, and shows the server's refusal", async () => {
     serveEmployeePayments(() => [withLines]);
     const bodies: unknown[] = [];

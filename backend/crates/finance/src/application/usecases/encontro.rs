@@ -16,9 +16,10 @@ use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::not_charged::{issued_on, offset_summary, title_summary};
 use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::period_lock::{self, check_month};
+use crate::application::usecases::reversal::{BILL_UNDONE, owes_nothing_more};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::{
-    Ports, Repositories, attempt_of, invalid, record_removed, rule,
+    Ports, Repositories, attempt_of, invalid, record_removed, refuse_hidden_pay, rule,
 };
 use crate::enterprise::entities::offset::{EncontroDraft, Offset};
 use crate::enterprise::entities::settlement::Settlement;
@@ -185,6 +186,7 @@ impl RegisterEncontroUseCase {
     }
 
     async fn title(&self, actor: &Actor, side: EncontroSideInput) -> Result<Title, UseCaseError> {
+        refuse_hidden_pay(&self.repositories, actor, side.title_id, "title").await?;
         let title = self
             .repositories
             .titles
@@ -208,6 +210,9 @@ impl RegisterEncontroUseCase {
     async fn check_allowed(&self, actor: &Actor, title: &Title) -> Result<(), UseCaseError> {
         if title.origin().is_intercompany() {
             return Err(rule("offset_title_intercompany", PARTNER_MISMATCH));
+        }
+        if owes_nothing_more(&self.repositories, title).await? {
+            return Err(rule("encontro_title_excluded", BILL_UNDONE));
         }
         if self
             .repositories
@@ -506,6 +511,7 @@ impl EncontroCandidatesUseCase {
         actor.require("title:read")?;
         let company_id = actor.company_id();
         let repositories = &self.register.repositories;
+        refuse_hidden_pay(repositories, actor, title_id, "title").await?;
         let title = repositories
             .titles
             .find(company_id, title_id)
@@ -1653,7 +1659,13 @@ mod tests {
                 .await
                 .unwrap();
 
-            let refused = check_undo(&kit.repositories, &kit.owner(), &targets).await;
+            let refused = check_undo(
+                &kit.repositories,
+                &*kit.fiscal_notes,
+                &kit.owner(),
+                &targets,
+            )
+            .await;
 
             assert!(matches!(
                 refused,

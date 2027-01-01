@@ -1,12 +1,18 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
+use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::transaction_repository::{
-    PeriodBalance, TransactionEntry, TransactionFilter, TransactionRepository,
+    AdvanceSearch, EntryAdvance, PeriodBalance, TransactionEntry, TransactionFilter,
+    TransactionRepository,
 };
+use crate::enterprise::entities::contract_advance::AdvanceMoveTarget;
 use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
@@ -68,6 +74,15 @@ fn entry(state: &State, transaction: &Transaction) -> TransactionEntry {
         title_id,
         counterpart_account_id,
         customer_credit,
+        payroll_hidden: false,
+        advance: state
+            .contract_advances
+            .iter()
+            .find(|advance| advance.is_live() && advance.transaction_id == transaction.id())
+            .map(|advance| EntryAdvance {
+                contract_id: advance.contract_id,
+                linked: advance.linked,
+            }),
     }
 }
 
@@ -113,6 +128,17 @@ impl TransactionRepository for FakeFinance {
         filter: &TransactionFilter,
         page: &PageRequest,
     ) -> Result<Page<TransactionEntry>, RepositoryError> {
+        let hidden = if filter.hide_pay {
+            let ids: Vec<Uuid> = self
+                .state()
+                .transactions
+                .iter()
+                .map(Transaction::id)
+                .collect();
+            self.payroll_among(company_id, &ids).await?
+        } else {
+            HashSet::new()
+        };
         let state = self.state();
         let mut entries: Vec<TransactionEntry> = state
             .transactions
@@ -138,11 +164,16 @@ impl TransactionRepository for FakeFinance {
                         .planting_id
                         .is_none_or(|id| transaction.planting_id() == Some(id))
             })
-            .map(|transaction| entry(&state, transaction))
+            .map(|transaction| TransactionEntry {
+                payroll_hidden: hidden.contains(&transaction.id()),
+                ..entry(&state, transaction)
+            })
             .filter(|entry| {
                 filter
                     .category_id
                     .is_none_or(|id| entry.category_id == Some(id))
+                    && (!entry.payroll_hidden
+                        || filter.category_id.is_none() && filter.planting_id.is_none())
             })
             .collect();
         entries.sort_by_key(|entry| {
@@ -153,6 +184,62 @@ impl TransactionRepository for FakeFinance {
             ))
         });
         Ok(paginate(entries, page))
+    }
+
+    async fn linkable_as_advance(
+        &self,
+        company_id: Uuid,
+        search: &AdvanceSearch,
+        page: &PageRequest,
+    ) -> Result<Page<Transaction>, RepositoryError> {
+        let state = self.state();
+        let text = search.text.as_deref().map(str::trim).unwrap_or_default();
+        let mut found: Vec<Transaction> = state
+            .transactions
+            .iter()
+            .filter(|entry| {
+                entry.company_id() == company_id
+                    && !entry.is_removed()
+                    && entry.direction() == search.direction
+                    && search.id.is_none_or(|id| entry.id() == id)
+                    && (text.is_empty()
+                        || entry
+                            .description()
+                            .to_lowercase()
+                            .contains(&text.to_lowercase())
+                        || search.amount == Some(entry.amount()))
+            })
+            .filter(|entry| {
+                let TransactionOrigin::Manual(category_id) = entry.origin() else {
+                    return false;
+                };
+                !state
+                    .categories
+                    .iter()
+                    .any(|category| category.id() == category_id && category.is_payroll())
+                    && !state.accounts.iter().any(|account| {
+                        account.id() == entry.account_id() && account.kind() == AccountKind::Card
+                    })
+            })
+            .filter(|entry| {
+                !state
+                    .contract_advances
+                    .iter()
+                    .any(|advance| advance.is_live() && advance.transaction_id == entry.id())
+                    && !state.contract_advance_moves.iter().any(|used| {
+                        used.is_live()
+                            && used.target
+                                == AdvanceMoveTarget::Return {
+                                    transaction_id: entry.id(),
+                                }
+                    })
+            })
+            .cloned()
+            .collect();
+        found.sort_by_key(|entry| {
+            std::cmp::Reverse((entry.occurred_on(), entry.created_at(), entry.id()))
+        });
+        Ok(paginate(found, page))
     }
 
     async fn period_balances(

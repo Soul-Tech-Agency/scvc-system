@@ -52,14 +52,14 @@ mod tests {
 
     #[test]
     fn values_the_grain_debt_at_the_reference_price_half_up_to_the_cent() {
-        assert_eq!(reference_value(170_779_800, 6_000).unwrap(), 17_077_980);
+        assert_eq!(reference_value(194_059_800, 6_000).unwrap(), 19_405_980);
         assert_eq!(reference_value(30_000, 1).unwrap(), 1);
         assert_eq!(reference_value(29_999, 1).unwrap(), 0);
     }
 
     #[test]
     fn the_net_is_what_the_company_owes_minus_what_the_shareholder_owes() {
-        assert_eq!(net(15_000_000, 21_077_980).unwrap(), -6_077_980);
+        assert_eq!(net(15_000_000, 23_405_980).unwrap(), -8_405_980);
         assert_eq!(net(4_000_000, 1_000_000).unwrap(), 3_000_000);
         assert_eq!(net(1_000, 1_000).unwrap(), 0);
     }
@@ -81,6 +81,6 @@ mod tests {
 
     #[test]
     fn the_debt_is_the_negative_balance_as_a_positive_quantity() {
-        assert_eq!(debt_grams(-170_779_800).unwrap(), 170_779_800);
+        assert_eq!(debt_grams(-194_059_800).unwrap(), 194_059_800);
     }
 }

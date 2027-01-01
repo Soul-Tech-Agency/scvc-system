@@ -75,6 +75,7 @@ impl ListPartnerTaxProfilesUseCase {
             .collect();
         let data = resolve(
             self.tax_profile_repository.as_ref(),
+            self.partner_directory.as_ref(),
             actor.company_id(),
             entries,
         )

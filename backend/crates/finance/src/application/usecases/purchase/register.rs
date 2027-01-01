@@ -444,13 +444,7 @@ impl RegisterPurchaseUseCase {
         } else {
             None
         };
-        let months = month_changes(
-            &self.repositories,
-            actor,
-            purchase.competence().month(),
-            &added(&purchase),
-        )
-        .await?;
+        let months = month_changes(&self.repositories, actor, &purchase, &added(&purchase)).await?;
         let mut books = Vec::new();
         if let Some(contract) = &contract {
             books.extend(earn(&self.repositories, contract, &purchase_delivery(&purchase)).await?);

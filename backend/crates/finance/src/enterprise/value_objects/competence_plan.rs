@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::NaiveDate;
 use uuid::Uuid;
 
+use crate::enterprise::entities::monthly_withholding::MonthGuide;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::competence::{
     Competence, CompetenceSource, CompetenceWarning, PendingCompetence, PendingReason, Resolved,
@@ -98,12 +99,37 @@ impl PlanPurchase {
 }
 
 #[derive(Debug, Clone)]
+pub struct ApartAmount {
+    pub purchase_id: Uuid,
+    pub guide: MonthGuide,
+    pub amount: i64,
+}
+
+/// What leaves a guide; `guide_id` is `None` in a month without one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeavingAmount {
+    pub tax_id: Uuid,
+    pub guide_id: Option<Uuid>,
+    pub amount: i64,
+}
+
+/// A month by the guide its new amounts go to. An amount on others leaves each, when none has a
+/// payment.
+#[derive(Debug, Clone)]
 pub struct PlanMonth {
     pub tax_id: Uuid,
     pub month: NaiveDate,
     pub withheld: i64,
-    pub payable: Option<Title>,
+    pub payable: Option<MonthGuide>,
     pub referenced: Vec<i16>,
+    /// The purchases whose amount, or a part of one, is on another guide of the month.
+    pub elsewhere: Vec<Uuid>,
+    /// What each amount has on another guide than `payable` (#155, FIN-P7).
+    pub apart: Vec<ApartAmount>,
+    /// What leaves a guide with nothing paid is a reversal (#155).
+    pub guide_reversal: bool,
+    /// What enters a month whose guide has a payment opens another guide (#155).
+    pub second_guide: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,8 +144,10 @@ pub struct PlanItem {
     pub warnings: Vec<CompetenceWarning>,
     pub amounts: Vec<(Uuid, i64)>,
     /// The taxes of an undone purchase that stay in the month as `Reverted`: they were paid on its
-    /// guide.
+    /// guide, or on one of them, which keeps only its part.
     pub reverted: Vec<Uuid>,
+    /// What leaves each guide of its month, of a purchase that moves money.
+    pub leaves: Vec<LeavingAmount>,
     pub outcome: Option<Outcome>,
     pub before: Competence,
     pub after: Option<Competence>,
@@ -165,7 +193,20 @@ type MonthKey = (Uuid, NaiveDate);
 fn settled_of(month: Option<&PlanMonth>) -> i64 {
     month
         .and_then(|month| month.payable.as_ref())
-        .map_or(0, Title::settled)
+        .map_or(0, MonthGuide::paid)
+}
+
+fn apart_of<'a>(
+    figures: &BTreeMap<MonthKey, &'a PlanMonth>,
+    purchase: &PlanPurchase,
+    tax_id: Uuid,
+) -> Vec<&'a ApartAmount> {
+    let month = figures.get(&(tax_id, purchase.stored.month())).copied();
+    month
+        .into_iter()
+        .flat_map(|month| &month.apart)
+        .filter(|apart| apart.purchase_id == purchase.id)
+        .collect()
 }
 
 fn held(purchase: &PlanPurchase, outcome: Outcome) -> Option<Competence> {
@@ -319,16 +360,52 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
         BTreeSet::new()
     };
     let leaves = |index: usize| {
-        let reverting = &reverting;
-        purchases[index]
+        let (reverting, figures) = (&reverting, &figures);
+        let purchase = &purchases[index];
+        purchase
             .counted
             .iter()
             .filter(move |(tax_id, _)| !reverting.contains(&(index, *tax_id)))
+            .map(move |(tax_id, amount)| {
+                let apart: i64 = apart_of(figures, purchase, *tax_id)
+                    .iter()
+                    .map(|apart| apart.amount)
+                    .sum();
+                (*tax_id, amount - apart, *amount)
+            })
     };
+    let mut kept_apart: BTreeSet<(usize, Uuid)> = BTreeSet::new();
+    let mut leaving_apart: BTreeMap<usize, Vec<(&ApartAmount, bool)>> = BTreeMap::new();
     let mut forced_entry: BTreeSet<usize> = BTreeSet::new();
     let mut leaving: Vec<usize> = Vec::new();
     for &index in &candidates {
         let purchase = &purchases[index];
+        let elsewhere = purchase.counted.iter().any(|(tax_id, _)| {
+            figures
+                .get(&(*tax_id, purchase.stored.month()))
+                .is_some_and(|month| month.elsewhere.contains(&purchase.id))
+                && apart_of(&figures, purchase, *tax_id).is_empty()
+        });
+        let apart: Vec<(&ApartAmount, bool)> = purchase
+            .counted
+            .iter()
+            .filter_map(|(tax_id, _)| figures.get(&(*tax_id, purchase.stored.month())).copied())
+            .flat_map(|month| {
+                month
+                    .apart
+                    .iter()
+                    .filter(|apart| apart.purchase_id == purchase.id)
+                    .map(|apart| (apart, month.guide_reversal))
+            })
+            .collect();
+        let (stay, leave): (Vec<_>, Vec<_>) = apart
+            .into_iter()
+            .partition(|(apart, _)| apart.guide.paid() > 0);
+        let may_stay = mode.forced() && purchase.undone_held();
+        if elsewhere || (!stay.is_empty() && !may_stay) {
+            outcomes[index] = Some(Outcome::HeldLeavingSettled);
+            continue;
+        }
         let to = purchase.target();
         let paid = !purchase.undone_held()
             && purchase
@@ -342,19 +419,31 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
         if paid {
             forced_entry.insert(index);
         }
+        leaving_apart.insert(index, leave);
+        kept_apart.extend(
+            stay.iter()
+                .map(|(apart, _)| (index, apart.guide.title.id())),
+        );
         leaving.push(index);
     }
     let mut admitted: Vec<usize> = leaving;
+    let opens_next = |key: &MonthKey| {
+        figures.get(key).is_some_and(|month| {
+            month
+                .payable
+                .as_ref()
+                .is_some_and(|guide| guide.is_followed(month.second_guide))
+        })
+    };
     let deltas = |admitted: &[usize]| {
         let mut deltas: BTreeMap<MonthKey, i64> = BTreeMap::new();
         for &index in admitted {
             let purchase = &purchases[index];
-            for (tax_id, amount) in leaves(index) {
-                *deltas
-                    .entry((*tax_id, purchase.stored.month()))
-                    .or_default() -= amount;
-                if !purchase.undone_held() {
-                    *deltas.entry((*tax_id, purchase.target())).or_default() += amount;
+            for (tax_id, here, amount) in leaves(index) {
+                *deltas.entry((tax_id, purchase.stored.month())).or_default() -= here;
+                let entered = (tax_id, purchase.target());
+                if !purchase.undone_held() && !opens_next(&entered) {
+                    *deltas.entry(entered).or_default() += amount;
                 }
             }
         }
@@ -363,11 +452,31 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
     let shrink_of = |key: &MonthKey, delta: i64| {
         let month = figures.get(key).copied()?;
         let payable = month.payable.as_ref()?;
-        let target = (month.withheld + delta).max(payable.settled());
-        let shrink = payable.amount() - target;
-        (delta < 0 && shrink > 0 && !payable.can_adjust(-shrink)).then_some((month, shrink))
+        let shrink = -payable.delta_to(month.withheld + delta);
+        (delta < 0 && shrink > 0 && !payable.can_lose(shrink, month.guide_reversal))
+            .then_some((month, shrink))
     };
     loop {
+        let mut lost: BTreeMap<Uuid, i64> = BTreeMap::new();
+        admitted.retain(|index| {
+            let leave = leaving_apart
+                .get(index)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let fits = leave.iter().all(|(apart, guide_reversal)| {
+                let before = lost.get(&apart.guide.title.id()).copied().unwrap_or(0);
+                apart.guide.can_lose(before + apart.amount, *guide_reversal)
+            });
+            if fits {
+                for (apart, _) in leave {
+                    *lost.entry(apart.guide.title.id()).or_default() += apart.amount;
+                }
+            } else {
+                outcomes[*index] = Some(Outcome::HeldInstallments);
+            }
+            fits
+        });
+        let fitting = admitted.len();
         loop {
             let protected: BTreeMap<MonthKey, Outcome> = deltas(&admitted)
                 .iter()
@@ -406,29 +515,59 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
                 month
                     .payable
                     .clone()?
+                    .title
                     .force_shrink(shrink, &month.referenced)
                     .is_err()
                     .then_some((*key, Outcome::HeldInstallments))
             })
             .collect();
-        if !hold_leavers(
+        hold_leavers(
             purchases,
             &reverting,
             &mut admitted,
             &mut outcomes,
             &blocked,
-        ) {
+        );
+        if admitted.len() == fitting {
             break;
         }
     }
     let final_deltas = deltas(&admitted);
+    let mut opened: BTreeMap<MonthKey, i64> = BTreeMap::new();
+    for &index in &admitted {
+        let purchase = &purchases[index];
+        for (tax_id, _, amount) in leaves(index) {
+            let entered = (tax_id, purchase.target());
+            if !purchase.undone_held() && opens_next(&entered) {
+                *opened.entry(entered).or_default() += amount;
+            }
+        }
+    }
     let mut gross_out: BTreeMap<MonthKey, i64> = BTreeMap::new();
     for &index in &admitted {
         let purchase = &purchases[index];
-        for (tax_id, amount) in leaves(index) {
+        for (tax_id, here, _) in leaves(index) {
             *gross_out
-                .entry((*tax_id, purchase.stored.month()))
-                .or_default() += amount;
+                .entry((tax_id, purchase.stored.month()))
+                .or_default() += here;
+        }
+    }
+    let leaves_apart = |index: usize, tax_id: Uuid| {
+        apart_of(&figures, &purchases[index], tax_id)
+            .into_iter()
+            .map(|apart| (apart.guide.title.id(), apart.amount))
+            .filter(|(guide_id, _)| !kept_apart.contains(&(index, *guide_id)))
+            .collect::<Vec<_>>()
+    };
+    let mut left_apart: BTreeMap<MonthKey, i64> = BTreeMap::new();
+    for &index in &admitted {
+        let purchase = &purchases[index];
+        for (tax_id, _) in &purchase.counted {
+            for (_, amount) in leaves_apart(index, *tax_id) {
+                *left_apart
+                    .entry((*tax_id, purchase.stored.month()))
+                    .or_default() += amount;
+            }
         }
     }
     let needs_force: BTreeSet<MonthKey> = gross_out
@@ -446,7 +585,7 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
         let forced_leave = purchase.counted.iter().any(|(tax_id, _)| {
             reverting.contains(&(index, *tax_id))
                 || needs_force.contains(&(*tax_id, purchase.stored.month()))
-        });
+        }) || kept_apart.iter().any(|(kept, _)| *kept == index);
         outcomes[index] = Some(if forced_entry.contains(&index) || forced_leave {
             Outcome::ForcedMove
         } else {
@@ -495,18 +634,28 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
         .map(|key| {
             let month = figures.get(&key).copied();
             let delta = final_deltas.get(&key).copied().unwrap_or(0);
+            let opened = opened.get(&key).copied().unwrap_or(0);
+            let left_apart = left_apart.get(&key).copied().unwrap_or(0);
             let withheld_before = month.map_or(0, |month| month.withheld);
             let payable = month.and_then(|month| month.payable.as_ref());
-            let settled = payable.map_or(0, Title::settled);
-            let payable_before = payable.map_or(0, Title::amount);
+            let settled = payable.map_or(0, MonthGuide::paid);
+            let payable_before = payable.map_or(0, MonthGuide::in_force);
             let withheld_after = withheld_before + delta;
             let target = withheld_after.max(settled);
             let payable_after = match payable {
-                Some(title) if delta != 0 => {
+                Some(guide)
+                    if delta != 0
+                        && month
+                            .is_some_and(|month| guide.loses_by_reversal(month.guide_reversal)) =>
+                {
+                    target
+                }
+                Some(guide) if delta != 0 => {
                     let referenced = month
                         .map(|month| month.referenced.as_slice())
                         .unwrap_or_default();
-                    settle_to(title, target, referenced).unwrap_or(payable_before)
+                    settle_to(&guide.title, target + guide.reversed, referenced)
+                        .map_or(payable_before, |amount| amount - guide.reversed)
                 }
                 Some(_) => payable_before,
                 None => target,
@@ -514,15 +663,15 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
             MonthFigures {
                 tax_id: key.0,
                 month: key.1,
-                withheld_before,
-                withheld_after,
-                payable_id: payable.map(Title::id),
-                payable_version: payable.map(Title::version),
-                payable_before,
-                payable_after,
+                withheld_before: withheld_before + left_apart,
+                withheld_after: withheld_after + opened,
+                payable_id: payable.map(|guide| guide.title.id()),
+                payable_version: payable.map(|guide| guide.title.version()),
+                payable_before: payable_before + left_apart,
+                payable_after: payable_after + opened,
                 settled,
                 overpaid_after: (settled - withheld_after).max(0),
-                delta,
+                delta: delta + opened - left_apart,
                 held_difference: held_differences.get(&key).copied().unwrap_or(0),
             }
         })
@@ -537,6 +686,33 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
                 .resolved
                 .resolution()
                 .filter(|_| !purchase.undone_held());
+            let mut left = Vec::new();
+            let mut reverted = Vec::new();
+            if outcome.is_some_and(|outcome| outcome.moves_money()) {
+                for (tax_id, here, _) in leaves(index).filter(|(_, here, _)| *here > 0) {
+                    left.push(LeavingAmount {
+                        tax_id,
+                        guide_id: figures
+                            .get(&(tax_id, purchase.stored.month()))
+                            .and_then(|month| month.payable.as_ref())
+                            .map(|guide| guide.title.id()),
+                        amount: here,
+                    });
+                }
+                for (tax_id, _) in &purchase.counted {
+                    let apart = leaves_apart(index, *tax_id);
+                    if reverting.contains(&(index, *tax_id))
+                        || apart.len() < apart_of(&figures, purchase, *tax_id).len()
+                    {
+                        reverted.push(*tax_id);
+                    }
+                    left.extend(apart.into_iter().map(|(guide_id, amount)| LeavingAmount {
+                        tax_id: *tax_id,
+                        guide_id: Some(guide_id),
+                        amount,
+                    }));
+                }
+            }
             PlanItem {
                 purchase_id: purchase.id,
                 producer_id: purchase.producer_id,
@@ -548,16 +724,8 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
                     .map(|resolution| resolution.warnings.clone())
                     .unwrap_or_default(),
                 amounts: purchase.counted.clone(),
-                reverted: if outcome.is_some_and(|outcome| outcome.moves_money()) {
-                    purchase
-                        .counted
-                        .iter()
-                        .map(|(tax_id, _)| *tax_id)
-                        .filter(|tax_id| reverting.contains(&(index, *tax_id)))
-                        .collect()
-                } else {
-                    Vec::new()
-                },
+                reverted,
+                leaves: left,
                 outcome,
                 before: purchase.stored.clone(),
                 after,
@@ -612,13 +780,21 @@ mod tests {
         title
     }
 
+    fn guide(title: Title, reversed: i64) -> MonthGuide {
+        MonthGuide { title, reversed }
+    }
+
     fn month(tax: Uuid, month: NaiveDate, withheld: i64, settled: i64) -> PlanMonth {
         PlanMonth {
             tax_id: tax,
             month,
             withheld,
-            payable: (withheld > 0).then(|| payable(withheld, settled)),
+            payable: (withheld > 0).then(|| guide(payable(withheld, settled), 0)),
             referenced: if settled > 0 { vec![1] } else { vec![] },
+            elsewhere: vec![],
+            apart: vec![],
+            guide_reversal: false,
+            second_guide: false,
         }
     }
 
@@ -677,6 +853,143 @@ mod tests {
     }
 
     #[test]
+    fn what_a_reversal_took_from_the_guide_is_no_payment() {
+        let tax = Uuid::now_v7();
+        let purchases = [
+            purchase(tax, "2026-09-10", 200, to(oct())),
+            purchase(tax, "2026-10-10", 100, to(sep())),
+        ];
+        let mut september = month(tax, sep(), 700, 0);
+        september.payable = Some(guide(payable(1_000, 300), 300));
+
+        let plan = plan(
+            &purchases,
+            &[september, month(tax, oct(), 100, 0)],
+            PlanMode::Live,
+        );
+
+        assert_eq!(outcomes(&plan), [Some(Outcome::Move); 2]);
+        let september = figures(&plan, tax, sep());
+        assert_eq!(
+            (september.withheld_before, september.withheld_after),
+            (700, 600)
+        );
+        assert_eq!(
+            (september.payable_before, september.payable_after),
+            (700, 600)
+        );
+        assert_eq!((september.settled, september.overpaid_after), (0, 0));
+    }
+
+    #[test]
+    fn the_recompute_holds_what_is_on_another_guide_of_the_month() {
+        let tax = Uuid::now_v7();
+        let there = purchase(tax, "2026-09-10", 300, to(oct()));
+        let here = purchase(tax, "2026-09-11", 200, to(oct()));
+        let mut undone = purchase(tax, "2026-09-12", 100, to(oct()));
+        undone.canceled = true;
+        let mut september = month(tax, sep(), 200, 0);
+        september.elsewhere = vec![there.id, undone.id];
+        for force in [false, true] {
+            let plan = plan(
+                &[there.clone(), here.clone(), undone.clone()],
+                std::slice::from_ref(&september),
+                PlanMode::Recompute { force },
+            );
+
+            assert_eq!(
+                outcomes(&plan),
+                [
+                    Some(Outcome::HeldLeavingSettled),
+                    Some(Outcome::Move),
+                    Some(Outcome::HeldLeavingSettled)
+                ]
+            );
+            let september = figures(&plan, tax, sep());
+            assert_eq!((september.withheld_after, september.payable_after), (0, 0));
+            assert_eq!(september.held_difference, -400);
+        }
+    }
+
+    #[test]
+    fn an_amount_on_two_guides_leaves_both_and_waits_when_the_other_cannot_lose_it() {
+        let tax = Uuid::now_v7();
+        let purchases = [
+            purchase(tax, "2026-09-10", 500, to(oct())),
+            purchase(tax, "2026-09-11", 300, to(oct())),
+        ];
+        let other = two_installments_unpaid(tax).payable.unwrap();
+        let mut september = month(tax, sep(), 200, 0);
+        september.elsewhere = purchases.iter().map(|purchase| purchase.id).collect();
+        september.apart = [400, 200]
+            .iter()
+            .zip(&purchases)
+            .map(|(amount, purchase)| ApartAmount {
+                purchase_id: purchase.id,
+                guide: other.clone(),
+                amount: *amount,
+            })
+            .collect();
+
+        let plan = plan(&purchases, std::slice::from_ref(&september), PlanMode::Live);
+
+        assert_eq!(
+            outcomes(&plan),
+            [Some(Outcome::Move), Some(Outcome::HeldInstallments)]
+        );
+        let receiving = september.payable.as_ref().unwrap().title.id();
+        assert_eq!(
+            plan.items[0].leaves,
+            [(receiving, 100), (other.title.id(), 400)].map(|(guide_id, amount)| LeavingAmount {
+                tax_id: tax,
+                guide_id: Some(guide_id),
+                amount,
+            })
+        );
+        let september = figures(&plan, tax, sep());
+        assert_eq!(
+            (september.withheld_before, september.withheld_after),
+            (600, 100)
+        );
+        assert_eq!(september.delta, -500);
+        assert_eq!(figures(&plan, tax, oct()).payable_after, 500);
+    }
+
+    #[test]
+    fn what_another_guide_loses_is_counted_again_without_the_purchases_held() {
+        let (tax, paid_tax) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut held = purchase(tax, "2026-09-10", 400, to(oct()));
+        held.counted.push((paid_tax, 100));
+        let alone = purchase(tax, "2026-09-11", 600, to(oct()));
+        let other = two_installments_unpaid(tax).payable.unwrap();
+        let mut september = month(tax, sep(), 200, 0);
+        september.apart = [(&held, 400), (&alone, 600)]
+            .map(|(purchase, amount)| ApartAmount {
+                purchase_id: purchase.id,
+                guide: other.clone(),
+                amount,
+            })
+            .to_vec();
+        september.elsewhere = vec![held.id, alone.id];
+        let purchases = [held, alone];
+
+        let unpaid = month(paid_tax, sep(), 500, 0);
+        let both = plan(&purchases, &[september.clone(), unpaid], PlanMode::Live);
+        assert_eq!(outcomes(&both), [Some(Outcome::Move), Some(Outcome::Move)]);
+
+        let paid = month(paid_tax, sep(), 500, 500);
+        let plan = plan(&purchases, &[september, paid], PlanMode::Live);
+        assert_eq!(
+            outcomes(&plan),
+            [
+                Some(Outcome::HeldLeavingSettled),
+                Some(Outcome::HeldInstallments)
+            ]
+        );
+        assert_eq!(figures(&plan, tax, sep()).delta, 0);
+    }
+
+    #[test]
     fn a_live_trigger_takes_nothing_out_of_a_month_with_any_payment() {
         let tax = Uuid::now_v7();
         let purchases = [purchase(tax, "2026-09-10", 300, to(oct()))];
@@ -727,8 +1040,8 @@ mod tests {
 
     fn two_installments_half_paid(tax: Uuid) -> PlanMonth {
         let mut month = two_installments_unpaid(tax);
-        if let Some(title) = month.payable.as_mut() {
-            title.settle(1, 500).unwrap();
+        if let Some(guide) = month.payable.as_mut() {
+            guide.title.settle(1, 500).unwrap();
         }
         month.referenced = vec![1, 2];
         month
@@ -758,8 +1071,12 @@ mod tests {
             tax_id: tax,
             month: sep(),
             withheld: 1_000,
-            payable: Some(title),
+            payable: Some(guide(title, 0)),
             referenced: vec![],
+            elsewhere: vec![],
+            apart: vec![],
+            guide_reversal: false,
+            second_guide: false,
         }
     }
 
@@ -791,6 +1108,63 @@ mod tests {
             );
             assert_eq!(figures(&plan, tax, sep()).withheld_after, 1_000);
         }
+    }
+
+    #[test]
+    fn the_installments_of_a_guide_that_loses_by_reversal_hold_nothing() {
+        let tax = Uuid::now_v7();
+        let purchases = [
+            purchase(tax, "2026-09-10", 300, to(oct())),
+            purchase(tax, "2026-09-11", 300, to(oct())),
+        ];
+        for mode in [PlanMode::Live, PlanMode::Recompute { force: true }] {
+            let september = PlanMonth {
+                guide_reversal: true,
+                ..two_installments_unpaid(tax)
+            };
+
+            let plan = plan(&purchases, &[september], mode);
+
+            assert_eq!(outcomes(&plan), [Some(Outcome::Move); 2], "{mode:?}");
+            assert_eq!(figures(&plan, tax, sep()).payable_after, 400);
+        }
+    }
+
+    #[test]
+    fn what_a_forced_move_puts_in_a_paid_month_opens_another_guide_and_covers_no_leaver() {
+        let tax = Uuid::now_v7();
+        let entering = purchase(tax, "2026-09-10", 300, to(oct()));
+        let leaving = purchase(tax, "2026-10-10", 300, to(date("2026-11-01")));
+        let months = |second_guide| {
+            [
+                month(tax, sep(), 300, 0),
+                PlanMonth {
+                    second_guide,
+                    ..month(tax, oct(), 1_000, 1_000)
+                },
+            ]
+        };
+        let force = PlanMode::Recompute { force: true };
+        let purchases = [entering, leaving];
+
+        let grown = plan(&purchases, &months(false), force);
+        let followed = plan(&purchases, &months(true), force);
+
+        assert_eq!(outcomes(&grown), [Some(Outcome::ForcedMove); 2]);
+        assert_eq!(
+            outcomes(&followed),
+            [Some(Outcome::ForcedMove), Some(Outcome::HeldLeavingSettled)]
+        );
+        let october = figures(&followed, tax, oct());
+        assert_eq!(
+            (
+                october.withheld_after,
+                october.payable_after,
+                october.overpaid_after,
+                october.delta
+            ),
+            (1_300, 1_300, 0, 300)
+        );
     }
 
     #[test]
@@ -1185,7 +1559,7 @@ mod tests {
         })
         .unwrap();
         title.settle(1, 500).unwrap();
-        september.payable = Some(title);
+        september.payable = Some(guide(title, 0));
         september.referenced = vec![1, 2];
 
         let plan = plan(

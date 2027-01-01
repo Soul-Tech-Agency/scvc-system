@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::partner_incomplete_tests::env;
 use super::*;
 use crate::application::ports::fakes::employee_history::no_employees;
+use crate::application::ports::fakes::fiscal_note_directory::no_notes;
 use crate::application::usecases::fixtures::{CATALOG, no_account_changes, nothing_open};
 
 const VERSION: i64 = 20261225140000;
@@ -41,6 +42,7 @@ impl Http {
                 nothing_open(),
                 no_account_changes(),
                 no_employees(),
+                no_notes(),
             ),
             company_id: env.company,
             other_company_id: env.company2,

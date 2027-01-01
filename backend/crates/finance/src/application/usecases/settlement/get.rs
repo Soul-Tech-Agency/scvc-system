@@ -2,7 +2,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::label_ids;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, refuse_hidden_pay};
 use crate::enterprise::entities::settlement::Settlement;
 
 pub struct GetSettlementRequest {
@@ -33,6 +33,7 @@ impl GetSettlementUseCase {
         request: GetSettlementRequest,
     ) -> Result<GetSettlementResponse, UseCaseError> {
         actor.require("settlement:read")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "settlement").await?;
 
         let settlement = self
             .repositories

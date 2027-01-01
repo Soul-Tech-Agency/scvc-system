@@ -181,6 +181,13 @@ async fn the_documents_filters_use_the_partial_indexes_under_a_generic_plan(pool
     let filters = [
         ("baseline", TitleFilter::default()),
         (
+            "without_pay",
+            TitleFilter {
+                hide_pay: true,
+                ..TitleFilter::default()
+            },
+        ),
+        (
             "receipt_without",
             TitleFilter {
                 receipt: Some(Presence::Without),

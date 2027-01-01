@@ -1,6 +1,6 @@
 # Sócio withdrawals fee-free
 
-**Status:** **ready**: the rule decided by the user on 2026-12-01 18:20 ([decisions](../../delivery/decisions.md), entry "contracts 045 and 036, partner withdrawals", Q-16) Q-1 to Q-6 answered on 2026-12-02, and the screen texts and Q-26 to Q-28 on 2026-12-02 16:02 (Decisions below) · **Backlog:** #123 · **Track:** Full (money: receivables; a migration adding a Settings column) · **Modules:** `finance` (withdrawals, settings, export, audit), `mcp` (the assistant's previews), frontend (withdrawal screens, settings) · **Company kinds:** those that have withdrawals today ([company kinds](../../../backend/crates/finance/docs/company-kinds.md)); no change
+**Status:** **ready**: the rule decided by the user on 2026-12-01 18:20 ([decisions](../../delivery/decisions.md), entry "partner-sale contracts, partner withdrawals", Q-16) Q-1 to Q-6 answered on 2026-12-02, and the screen texts and Q-26 to Q-28 on 2026-12-02 16:02 (Decisions below) · **Backlog:** #123 · **Track:** Full (money: receivables; a migration adding a Settings column) · **Modules:** `finance` (withdrawals, settings, export, audit), `mcp` (the assistant's previews), frontend (withdrawal screens, settings) · **Company kinds:** those that have withdrawals today ([company kinds](../../../backend/crates/finance/docs/company-kinds.md)); no change
 
 The rules live in [finance, Withdrawal](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md) (Sócios) and [Settings](../../../backend/crates/finance/docs/board-price-and-settings.md#settings); this spec holds the stories, the acceptance criteria and the decisions.
 
@@ -14,7 +14,7 @@ Company policy (user, 2026-12-01 18:20): the company's sócios don't pay to take
 
 - The finance clerk, who today zeroes each sócio withdrawal by hand.
 - The owner, who sets the policy and reads the receivables.
-- The sócios (e.g. Magno, Magno Filho, Clovis), who must not see a debt they don't owe.
+- The sócios, who must not see a debt they don't owe.
 
 ## Terms
 

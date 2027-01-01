@@ -64,6 +64,7 @@ function tieOf(ticket: ExitTicket): NoteTicket {
     code: ticket.scale_code,
     day: ticket.second_weighing_at.slice(0, 10),
     weight_kg: ticket.final_weight_kg,
+    inbound: true,
     removed: false,
   };
 }
@@ -281,8 +282,20 @@ describe("The entry ticket of a received note (#154 AC-21 to AC-24, AC-27; #176 
     expect(await screen.findByText(text)).toHaveAttribute("href", `/balanca/tickets/${chosen.id}`);
   });
 
+  it.each([
+    [false, 1],
+    [true, 0],
+    [null, 0],
+  ])("says that a ticket whose inbound is %s is now an exit %i time(s), still with its link", async (inbound, times) => {
+    serve({ note: producerNote({ ticket: { ...tieOf(chosen), inbound } }) });
+    renderPage(<InvoicePage id={NOTE_ID} />);
+
+    expect(await screen.findByRole("link", { name: /^Ticket 48213 · / })).toBeInTheDocument();
+    expect(screen.queryAllByText("Agora é de saída")).toHaveLength(times);
+  });
+
   it("keeps the code of a removed ticket, marked and with no link, and lets the person change it", async () => {
-    serve({ note: producerNote({ ticket: { ...tieOf(chosen), day: null, weight_kg: null, removed: true } }) });
+    serve({ note: producerNote({ ticket: { ...tieOf(chosen), day: null, weight_kg: null, inbound: null, removed: true } }) });
     renderPage(<InvoicePage id={NOTE_ID} />);
 
     expect(await screen.findByText("Ticket 48213")).toBeInTheDocument();

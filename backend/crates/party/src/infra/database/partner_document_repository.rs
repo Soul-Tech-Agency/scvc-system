@@ -8,7 +8,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
-use super::partner_repository::AddressRow;
+use super::partner_repository::{AddressRow, types_of};
 use crate::application::repositories::traits::partner_document_repository::{
     DocumentSummary, DocumentWriteKind, DocumentsWrite, PartnerDocumentRepository,
 };
@@ -268,6 +268,7 @@ pub(super) async fn sync_documents(
     conn: &mut PgConnection,
     partner: &Partner,
     new_address: bool,
+    several_open: bool,
 ) -> Result<(), RepositoryError> {
     let active = active_documents(conn, partner.company_id(), partner.id()).await?;
     if let Some(deleted_at) = partner.deleted_at() {
@@ -307,6 +308,9 @@ pub(super) async fn sync_documents(
             if &fields != only.fields() {
                 if only.document() != document {
                     claim(conn, partner.company_id(), partner.id(), document).await?;
+                    if several_open && let Some(kept) = only.kept_as_removed() {
+                        insert_document(conn, &kept).await?;
+                    }
                 }
                 let mut changed = only.clone();
                 changed.change(fields);
@@ -503,15 +507,15 @@ impl PartnerDocumentRepository for PgPartnerDocumentRepository {
     async fn write(&self, write: DocumentsWrite<'_>) -> Result<(), RepositoryError> {
         let partner = write.partner;
         let mut tx = self.pool.begin().await?;
-        let locked: Option<i32> = sqlx::query_scalar(
-            "SELECT 1 FROM party.partners WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL
-             FOR UPDATE",
+        let types: Option<Vec<String>> = sqlx::query_scalar(
+            "SELECT types FROM party.partners
+             WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE",
         )
         .bind(partner.company_id())
         .bind(partner.id())
         .fetch_optional(&mut *tx)
         .await?;
-        if locked.is_none() {
+        if types.is_none_or(|types| types != types_of(partner)) {
             return Err(RepositoryError::Conflict("party.partners".to_string()));
         }
         let mut seen: Vec<(Uuid, i64)> =
@@ -538,6 +542,10 @@ impl PartnerDocumentRepository for PgPartnerDocumentRepository {
         match write.kind {
             DocumentWriteKind::Insert => insert_document(&mut tx, write.document).await?,
             DocumentWriteKind::Update => update_document(&mut tx, write.document).await?,
+            DocumentWriteKind::Renumber(kept) => {
+                update_document(&mut tx, write.document).await?;
+                insert_document(&mut tx, kept).await?;
+            }
         }
         write_mirror(&mut tx, partner, write.mirror).await?;
         outbox::enqueue(&mut tx, write.action, &[]).await?;
@@ -745,7 +753,7 @@ mod tests {
 
     mod writes {
         use shared_kernel::events::ActionPerformed;
-        use shared_kernel::value_objects::{AddressFields, Document};
+        use shared_kernel::value_objects::{AddressFields, Document, PartnerType};
 
         use super::super::*;
         use crate::application::repositories::traits::partner_document_repository::{
@@ -1209,7 +1217,7 @@ mod tests {
             pool: &PgPool,
             company_id: Uuid,
             partner_id: Uuid,
-            kind: DocumentWriteKind,
+            kind: DocumentWriteKind<'_>,
             change: impl FnOnce(&mut PartnerDocuments) -> PartnerDocument,
         ) {
             let documents = PgPartnerDocumentRepository::new(pool.clone());
@@ -1293,6 +1301,50 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn a_cnpj_written_after_the_partner_became_a_carrier_is_a_conflict(pool: PgPool) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let partners = PgPartnerRepository::new(pool.clone());
+            let documents = PgPartnerDocumentRepository::new(pool.clone());
+            let read = partner(company_id, "Cerealista Exemplo", "11444777000161");
+            partners.register(&read, &action(read.id())).await.unwrap();
+            let active = documents
+                .list_by_partner(company_id, read.id(), false)
+                .await
+                .unwrap();
+            let mut set = PartnerDocuments::new(company_id, read.id(), active);
+            let seen = set.seen();
+            let second = set.register(cnpj_fields("11444777000242"), true).unwrap();
+            let mut mirrored = read.clone();
+            mirrored.apply_mirror(&set.mirror());
+            let mut carrier = read.clone();
+            carrier
+                .change_types(vec![PartnerType::Producer, PartnerType::Carrier])
+                .unwrap();
+            partners
+                .save(&carrier, carrier.document(), &action(carrier.id()))
+                .await
+                .unwrap();
+
+            let late = documents
+                .write(DocumentsWrite {
+                    partner: &mirrored,
+                    seen,
+                    mirror: &set.mirror(),
+                    document: &second,
+                    kind: DocumentWriteKind::Insert,
+                    action: &action(second.id()),
+                })
+                .await;
+
+            assert!(matches!(late, Err(RepositoryError::Conflict(_))));
+            assert_eq!(
+                active_documents_of(&pool, read.id()).await,
+                ["11444777000161"]
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_partner_save_read_before_one_of_two_cnpjs_left_is_a_conflict_and_keeps_the_last(
             pool: PgPool,
         ) {
@@ -1351,6 +1403,115 @@ mod tests {
             assert_eq!(
                 active_documents_of(&pool, stored.id()).await,
                 ["11444777000242"]
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_corrected_number_stays_removed_with_the_id_of_the_document_in_use(pool: PgPool) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let stored = partner(company_id, "Loja Exemplo", "11444777000161");
+            PgPartnerRepository::new(pool.clone())
+                .register(&stored, &action(stored.id()))
+                .await
+                .unwrap();
+            change_documents(
+                &pool,
+                company_id,
+                stored.id(),
+                DocumentWriteKind::Insert,
+                |set| set.register(cnpj_fields("11444777000242"), true).unwrap(),
+            )
+            .await;
+            let documents = PgPartnerDocumentRepository::new(pool.clone());
+            let active = documents
+                .list_by_partner(company_id, stored.id(), false)
+                .await
+                .unwrap();
+            let [branch, other] = [active[0].id(), active[1].id()];
+
+            for number in ["11444777000323", "11444777000404"] {
+                let kept = documents
+                    .find_by_id(company_id, stored.id(), branch)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .kept_as_removed()
+                    .unwrap();
+                change_documents(
+                    &pool,
+                    company_id,
+                    stored.id(),
+                    DocumentWriteKind::Renumber(&kept),
+                    |set| {
+                        set.update(branch, cnpj_fields(number)).unwrap();
+                        set.find(branch).cloned().unwrap()
+                    },
+                )
+                .await;
+            }
+            change_documents(
+                &pool,
+                company_id,
+                stored.id(),
+                DocumentWriteKind::Update,
+                |set| set.remove(other).unwrap(),
+            )
+            .await;
+
+            let read: Vec<(String, Uuid, bool)> =
+                find_fiscal_documents(&pool, company_id, &[stored.id()])
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|found| (found.document.as_str().to_string(), found.id, found.removed))
+                    .collect();
+            assert_eq!(
+                read,
+                [
+                    ("11444777000161".to_string(), branch, true),
+                    ("11444777000242".to_string(), other, true),
+                    ("11444777000323".to_string(), branch, true),
+                    ("11444777000404".to_string(), branch, false),
+                ]
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn the_only_cnpj_corrected_on_the_partner_leaves_the_old_one_and_keeps_the_address(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let mut stored = partner(company_id, "Loja Exemplo", "11444777000161");
+            stored.change_address(Some(address("Bauru")));
+            PgPartnerRepository::new(pool.clone())
+                .register(&stored, &action(stored.id()))
+                .await
+                .unwrap();
+            sqlx::query("DELETE FROM party.partner_document_addresses")
+                .execute(&pool)
+                .await
+                .unwrap();
+            stored
+                .change_document(Some(Document::new("11444777000242").unwrap()), None)
+                .unwrap();
+
+            let mut conn = pool.acquire().await.unwrap();
+            sync_documents(&mut conn, &stored, false, true)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                all_documents(&pool, stored.id()).await,
+                [
+                    ("11444777000242".to_string(), None, true, 1),
+                    ("11444777000161".to_string(), None, false, 0),
+                ]
+            );
+            assert_eq!(
+                cities_of(&pool, company_id, stored.id()).await,
+                ["Bauru", "Bauru"]
             );
         }
 

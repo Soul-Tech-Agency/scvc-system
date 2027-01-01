@@ -1,6 +1,7 @@
 pub mod automatic;
 pub mod cancel;
 pub mod get;
+pub mod invoiced;
 #[cfg(test)]
 mod legacy_money_tests;
 pub mod list;
@@ -18,6 +19,7 @@ use shared_kernel::Actor;
 
 use crate::application::usecases::LabelIds;
 use crate::application::usecases::commercial::sale_title_origins;
+use crate::application::usecases::contract_advance::ask_advances;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 
@@ -95,6 +97,7 @@ pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> La
         }
         ids.titles.extend(sale_title_origins(sale));
     }
+    ask_advances(actor, &mut ids);
     ids
 }
 

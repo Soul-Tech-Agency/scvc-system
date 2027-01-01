@@ -2,6 +2,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
+use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
@@ -12,6 +13,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::broker_debit::{BrokerDebit, BrokerDebitEvent};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::broker_debit::BrokerDebitCause;
+use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone)]
@@ -63,6 +65,13 @@ impl Debits {
                 })
                 .collect(),
         ))
+    }
+
+    pub fn find(&self, proposal_id: Uuid) -> Option<&BrokerDebit> {
+        self.0
+            .iter()
+            .map(|debit| &debit.state)
+            .find(|state| state.proposal_id == proposal_id)
     }
 
     /// What they add up to.
@@ -135,6 +144,44 @@ impl Debits {
         Ok(())
     }
 
+    /// The months the bills of the debits of these commissions are due in.
+    pub fn due_months_of(&self, commissions: &HashSet<Uuid>) -> Vec<NaiveDate> {
+        self.0
+            .iter()
+            .filter(|debit| commissions.contains(&debit.state.commission_id))
+            .flat_map(Debit::due_months)
+            .collect()
+    }
+
+    /// The load these commissions were of came back worth `value`: what the broker still holds of it
+    /// pays it, and comes off its debits. Answers how much. A debit he already gave something back
+    /// of, or whose bill is due in a `closed` month, stays whole for a person to check, and a refused
+    /// one stays as it is.
+    pub fn pay_load(
+        &mut self,
+        value: i64,
+        commissions: &HashSet<Uuid>,
+        closed: &[NaiveDate],
+    ) -> Result<i64, DomainError> {
+        let cause = BrokerDebitCause::LoadBack;
+        let mut left = value;
+        for debit in &mut self.0 {
+            let state = &debit.state;
+            let asks = !state.declined && state.amount > 0;
+            if left == 0 || !asks || !commissions.contains(&state.commission_id) {
+                continue;
+            }
+            if debit.is_settled() || debit.due_months().iter().any(|due| closed.contains(due)) {
+                debit.events.push(debit.state.lower(0, true, cause));
+            } else {
+                let less = left.min(debit.state.amount);
+                debit.lower(less, cause)?;
+                left -= less;
+            }
+        }
+        Ok(value - left)
+    }
+
     pub fn is_changed(&self) -> bool {
         self.0.iter().any(Debit::is_changed)
     }
@@ -178,6 +225,13 @@ impl Debits {
 impl Debit {
     fn is_settled(&self) -> bool {
         self.bill.as_ref().is_some_and(Title::has_settlements)
+    }
+
+    fn due_months(&self) -> Vec<NaiveDate> {
+        let installments = self.bill.iter().flat_map(Title::installments);
+        installments
+            .map(|installment| first_of_month(installment.due_on()))
+            .collect()
     }
 
     fn is_changed(&self) -> bool {

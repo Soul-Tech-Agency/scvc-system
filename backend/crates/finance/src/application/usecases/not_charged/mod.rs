@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::application::usecases::brokerage::bill_months;
 use crate::application::usecases::period_lock::{check_month, refuse_closed};
+use crate::application::usecases::reversal::{BILL_UNDONE, owes_nothing_more};
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
 use crate::enterprise::entities::title::{Title, title_has_reimbursement};
@@ -34,7 +35,7 @@ use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
-use commission::{TitleCommission, commission_of};
+use commission::{ConfirmedDebit, TitleCommission, commission_of};
 use token::{PreviewClaims, SESSION_CHANNEL, TitleBinding};
 
 pub const READ_PERMISSION: &str = "title:read";
@@ -184,6 +185,9 @@ async fn excluded(
     if title.is_reimbursed() {
         return Ok(Some(title_has_reimbursement().into()));
     }
+    if owes_nothing_more(repositories, title).await? {
+        return Ok(Some(rule("not_charged_origin_excluded", BILL_UNDONE)));
+    }
     let category = repositories
         .categories
         .find(company_id, title.category_id())
@@ -280,6 +284,7 @@ pub fn claims(
     user_id: Uuid,
     checked: &Checked,
     input: &NotChargedInput,
+    confirmed: &[ConfirmedDebit<'_>],
 ) -> PreviewClaims {
     PreviewClaims {
         company_id: actor.company_id(),
@@ -296,6 +301,10 @@ pub fn claims(
         reverse_commission: input.reverse_commission,
         commissions: checked.commission.bindings.clone(),
         broker_payables: checked.commission.payable_bindings.clone(),
+        charged_brokers: confirmed
+            .iter()
+            .map(|(_, proposal)| proposal.broker_id())
+            .collect(),
     }
 }
 

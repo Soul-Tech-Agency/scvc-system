@@ -97,7 +97,8 @@ impl MonthlyWithholdingRepository for PgMonthlyWithholdingRepository {
             "SELECT DISTINCT s.title_id
              FROM finance.settlements s
              JOIN finance.titles t ON t.id = s.title_id AND t.company_id = $1
-             WHERE s.title_id = ANY($2)",
+             LEFT JOIN finance.offsets o ON o.id = s.offset_id
+             WHERE s.title_id = ANY($2) AND o.purpose IS DISTINCT FROM 'reversal'",
         )
         .bind(company_id)
         .bind(title_ids)

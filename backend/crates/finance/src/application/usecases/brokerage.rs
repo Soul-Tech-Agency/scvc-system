@@ -11,6 +11,7 @@ use super::contract_advance::has_live_advance;
 use super::period_lock::{closed_months, due_months, refuse_closed};
 use super::{Ports, Repositories, invalid, product_name, require_partner, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::enterprise::entities::broker_debit::BrokerDebit;
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe, earner, heirs};
 use crate::enterprise::entities::commission::{
     Commission, CommissionLoad, CommissionMark, Delivery, carried, paid_shares,
@@ -348,8 +349,8 @@ pub struct Book {
     raises_on: Option<NaiveDate>,
     /// The highest installment a payment of the bill undone since names.
     named: i16,
-    /// The month, open when it was read, of the bill a load raises.
-    raises_in: Option<NaiveDate>,
+    /// The months, open when they were read, of the bills a load raises or lowers.
+    read_open: Vec<NaiveDate>,
 }
 
 /// The payments of a broker's bill undone in a commit, as far as they were for loads undone before.
@@ -420,7 +421,7 @@ impl Book {
             marks: Vec::new(),
             raises_on: None,
             named: 0,
-            raises_in: None,
+            read_open: Vec::new(),
         };
         if let Some(fixed) = Commission::fixed(&book.brokerage) {
             book.add(fixed);
@@ -480,7 +481,7 @@ impl Book {
             marks: Vec::new(),
             raises_on: None,
             named: 0,
-            raises_in: None,
+            read_open: Vec::new(),
         })
     }
 
@@ -687,12 +688,40 @@ impl Book {
         self.brokerage.broker_id()
     }
 
+    pub fn contract(&self) -> &Contract {
+        &self.contract
+    }
+
+    pub fn debit(&self, proposal_id: Uuid) -> Option<&BrokerDebit> {
+        self.debits.find(proposal_id)
+    }
+
+    /// The debits come down to what the bill still keeps of loads undone: a payment undone by a
+    /// version that didn't know them left them above it.
+    pub async fn recount_debits(
+        &mut self,
+        repositories: &Repositories,
+    ) -> Result<(), UseCaseError> {
+        let forgiven = self.forgiven(repositories, &[]).await?;
+        let kept = self.carried - forgiven.of_undone(&self.commissions);
+        if self.debits.worth() > kept {
+            self.debits
+                .level(kept, BrokerDebitCause::PaymentUndone, &HashSet::new())?;
+        }
+        Ok(())
+    }
+
     pub fn contract_id(&self) -> Uuid {
         self.contract.id()
     }
 
     pub fn commissions(&self) -> &[Commission] {
         &self.commissions
+    }
+
+    /// The debits the commissions reversed now propose.
+    pub fn proposals(&self) -> &[BrokerDebitProposal] {
+        &self.proposals
     }
 
     /// What the commissions reversed now propose to take back from the broker.
@@ -934,6 +963,40 @@ impl Book {
         let commission = self.commissions[index].clone();
         self.changed.insert(commission.id());
         Ok(Some(commission))
+    }
+
+    /// A load that comes back worth `value` to the broker it was of is paid first with what he still
+    /// holds of it, which nobody asks back any more: only the rest raises his bill (user,
+    /// 2026-12-28).
+    async fn pay_with_debits(
+        &mut self,
+        repositories: &Repositories,
+        load: Option<Uuid>,
+        value: i64,
+    ) -> Result<(), UseCaseError> {
+        let value = value.min(self.carried);
+        let Some(load) = load.filter(|_| {
+            value > 0
+                && self.debits.worth() > 0
+                && repositories.commissions.pays_loads_with_debits()
+        }) else {
+            return Ok(());
+        };
+        let company_id = self.contract.company_id();
+        let same: HashSet<Uuid> = repositories
+            .commissions
+            .loads(company_id, &[self.brokerage.id()])
+            .await?
+            .into_iter()
+            .filter(|(_, undone)| undone.id == load)
+            .map(|(commission_id, _)| commission_id)
+            .collect();
+        let due = self.debits.due_months_of(&same);
+        let closed = closed_months(repositories, company_id, &due).await?;
+        self.carried -= self.debits.pay_load(value, &same, &closed)?;
+        self.read_open
+            .extend(due.into_iter().filter(|month| !closed.contains(month)));
+        Ok(())
     }
 
     fn can_take_off(&self, value: i64) -> bool {
@@ -1313,7 +1376,7 @@ impl Book {
             .await?
             .is_empty()
         {
-            self.raises_in = Some(month);
+            self.read_open.push(month);
             return Ok(());
         }
         self.raises_on = add_months(first_of_month(today()), 1).pred_opt();
@@ -1341,15 +1404,7 @@ impl Book {
         let company_id = self.contract.company_id();
         let category =
             system_category(repositories, actor, SystemCategory::BrokerCommission).await?;
-        let product = product_name(ports, company_id, self.contract.product_id()).await?;
-        let harvest = ports
-            .harvests
-            .find(company_id, &[self.contract.harvest_id()])
-            .await?
-            .into_iter()
-            .find(|harvest| harvest.id == self.contract.harvest_id())
-            .map(|harvest| harvest.name);
-        let description = describe(self.contract.kind(), product.as_deref(), harvest.as_deref());
+        let description = describe_account(ports, "Comissão de corretagem", &self.contract).await?;
         Ok(generated(GeneratedTitle {
             company_id,
             kind: TitleKind::Payable,
@@ -1458,8 +1513,9 @@ impl Book {
                 .map(|reversal| PeriodTouch::month(reversal.company_id(), reversal.reversed_on())),
         );
         changes.periods.extend(
-            self.raises_in
-                .map(|month| PeriodTouch::month(self.contract.company_id(), month)),
+            self.read_open
+                .iter()
+                .map(|month| PeriodTouch::month(self.contract.company_id(), *month)),
         );
         changes
             .commission_reversals
@@ -1561,6 +1617,29 @@ impl Book {
             "broker_debit_changes": self.debits.json(),
         })
     }
+}
+
+/// The description of an account with the broker of a contract.
+pub async fn describe_account(
+    ports: &Ports,
+    what: &str,
+    contract: &Contract,
+) -> Result<String, UseCaseError> {
+    let company_id = contract.company_id();
+    let product = product_name(ports, company_id, contract.product_id()).await?;
+    let harvest = ports
+        .harvests
+        .find(company_id, &[contract.harvest_id()])
+        .await?
+        .into_iter()
+        .find(|harvest| harvest.id == contract.harvest_id())
+        .map(|harvest| harvest.name);
+    Ok(describe(
+        what,
+        contract.kind(),
+        product.as_deref(),
+        harvest.as_deref(),
+    ))
 }
 
 fn lowered_months(before: &Title, after: Option<&Title>) -> Vec<PeriodTouch> {
@@ -1840,7 +1919,11 @@ async fn assign(
     }
     if let Some(brokerage) = earner(&brokerages, delivery.date) {
         let index = open_book(repositories, contract, brokerage, books).await?;
-        books[index].earn(delivery)?;
+        if let Some(commission) = books[index].earn(delivery)? {
+            books[index]
+                .pay_with_debits(repositories, delivery.load, commission.counted())
+                .await?;
+        }
     }
     Ok(())
 }
@@ -1943,7 +2026,10 @@ pub async fn price(
     let mut books = books_of_deliveries(repositories, company_id, &origins).await?;
     for book in &mut books {
         for delivery in &priced {
-            book.price(delivery)?;
+            if let Some(commission) = book.price(delivery)? {
+                book.pay_with_debits(repositories, delivery.load, commission.counted())
+                    .await?;
+            }
         }
     }
     books.retain(Book::has_changes);

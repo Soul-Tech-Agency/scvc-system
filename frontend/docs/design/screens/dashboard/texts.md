@@ -163,7 +163,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Nothing to offer | Não há gráficos para o que você pode ver agora. | spec |
 | Category | Categoria · Escolha a categoria. | spec |
 | Category that no longer exists | Esta categoria não existe mais. Escolha outra. | approve |
-| Period | Período · Últimos 6 meses · Últimos 12 meses · Este mês · Mês passado · Este ano | spec |
+| Period | Período · Últimos 6 meses · Últimos 12 meses · Este mês · Mês passado · Este ano · Ano passado | spec |
 | Suggested title | {gráfico} · {conta} · {categoria} por mês · {gráfico} · {produto} · {safra} | spec |
 | Harvest of a chart | Todas as safras | spec |
 | Model | Modelo · Só o número · Número e explicação · Número e comparação · Número e gráfico · Resumido · Gráfico · Gráfico e tabela · Maiores · Barras | spec |

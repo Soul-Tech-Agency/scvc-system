@@ -238,6 +238,11 @@ pub struct BarterPurchaseData {
     total: i64,
     #[schema(example = 4_800_000)]
     payable_open_amount: i64,
+    /// What was left of its bill when the purchase was undone after a payment: nobody owes it, and
+    /// `payable_open_amount` is 0. Absent on any other purchase
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 1_800_000)]
+    no_longer_owed_amount: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -268,6 +273,7 @@ impl BarterData {
                     invoice_number: item.purchase.invoice_number().map(str::to_string),
                     total: item.purchase.total(),
                     payable_open_amount: item.payable_open_amount,
+                    no_longer_owed_amount: item.no_longer_owed_amount,
                 })
                 .collect(),
             value: barter.value,
@@ -725,6 +731,8 @@ pub struct ContractListQuery {
     signed: Option<String>,
     #[param(example = "false")]
     complete: Option<String>,
+    #[param(example = "true")]
+    advance_balance: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -825,11 +833,11 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(ContractListQuery),
     responses(
-        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open`, `closed`, or `removed`, which answers only the removed ones, the latest removal first, with `deleted_at`, `removed_by_name`, and `removal_reason`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)", body = ContractListBody),
+        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open`, `closed`, or `removed`, which answers only the removed ones, the latest removal first, with `deleted_at`, `removed_by_name`, and `removal_reason`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut; `advance_balance` (`true` or `false`) keeps the contracts with something left of what was advanced on them or not, only with `title:read`. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)", body = ContractListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "Invalid page, kind, modality, status, `signed`, or `complete` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:read`, or `title:read` with `advance_balance` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, kind, modality, status, `signed`, `complete`, or `advance_balance` (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -854,6 +862,7 @@ pub async fn list(
                 broker_id: query.broker_id,
                 signed: query.signed,
                 complete: query.complete,
+                advance_balance: query.advance_balance,
             },
         )
         .await?;

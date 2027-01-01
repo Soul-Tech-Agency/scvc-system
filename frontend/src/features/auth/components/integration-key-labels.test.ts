@@ -12,6 +12,7 @@ describe("payPermissions", () => {
     "title:update",
     "title:delete",
     "change_record:read",
+    "employee_payment:delete",
     "employee_payment:read",
     "payroll:read",
   ])("finds %s only on a key without Contas a pagar", (code) => {

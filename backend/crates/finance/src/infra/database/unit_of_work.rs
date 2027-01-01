@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, PurchaseRequestExpenseChanged};
@@ -14,6 +16,7 @@ use super::card_repository::{
 use super::contract_advances::is_in_contract;
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
+use super::figure_rules::withheld_pieces;
 use super::fiscal_note_titles::lets_its_note_go;
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::intercompany_repository::write_refund as write_intercompany_refund;
@@ -35,20 +38,23 @@ use super::sharing_repository::{
     delete_offers_of_account, write_account_offer, write_sharing_link,
 };
 use super::shortfall_charges;
-use super::title_repository::{TitleRow, assemble};
+use super::title_repository::month_guides;
+use super::undo_hold::undo_receipts;
 use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED,
-    PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED,
-    SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY,
-    UnitOfWork, UnsettledTitles, closed_period_of, launches_salary, period_closed_conflict,
+    AdvanceCarryChange, Changes, HARVEST_CLOSED, InputRestChange, MonthlyWithholdingChange,
+    NewInputReceipt, PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE,
+    RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
+    Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
+    closed_period_of, launches_salary, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
 };
 use crate::application::usecases::period_lock::refusal_of;
+use crate::application::usecases::withholding::SECOND_GUIDE_ACTIVE;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
@@ -62,7 +68,9 @@ use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
-use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, adjusted_due_date};
+use crate::enterprise::entities::monthly_withholding::{
+    MonthlyWithholding, adjusted_due_date, receiving_guide,
+};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
@@ -84,11 +92,22 @@ type StoredAccount = (String, i64, NaiveDate, Option<DateTime<Utc>>, i64);
 
 pub struct PgUnitOfWork {
     pool: PgPool,
+    second_guide: bool,
 }
 
 impl PgUnitOfWork {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            second_guide: SECOND_GUIDE_ACTIVE,
+        }
+    }
+
+    /// As the release that opens another guide in a month whose guide has a payment.
+    #[cfg(test)]
+    pub fn opening_next_guides(mut self) -> Self {
+        self.second_guide = true;
+        self
     }
 }
 
@@ -413,31 +432,39 @@ async fn write_transaction(
             } else {
                 lock_undone_account(conn, transaction).await?;
             }
-            let updated = sqlx::query(
-                "UPDATE finance.transactions
-                 SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
-                     category_id = $7, planting_id = $8, deleted_at = $9, reversal_reason = $11,
-                     version = version + 1
-                 WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $10",
-            )
-            .bind(transaction.id())
-            .bind(transaction.company_id())
-            .bind(transaction.account_id())
-            .bind(transaction.amount())
-            .bind(transaction.occurred_on())
-            .bind(transaction.description())
-            .bind(transaction.origin().category_id())
-            .bind(transaction.planting_id())
-            .bind(transaction.deleted_at())
-            .bind(transaction.version())
-            .bind(transaction.reversal_reason())
-            .execute(&mut *conn)
-            .await
-            .map_err(write_error)?;
-            expect_one(updated.rows_affected(), "transactions")?;
+            update_transaction(conn, transaction).await?;
         }
     }
     Ok(())
+}
+
+/// The only statement that changes a transaction; it refuses one changed since it was read.
+async fn update_transaction(
+    conn: &mut PgConnection,
+    transaction: &Transaction,
+) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE finance.transactions
+         SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
+             category_id = $7, planting_id = $8, deleted_at = $9, reversal_reason = $11,
+             version = version + 1
+         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $10",
+    )
+    .bind(transaction.id())
+    .bind(transaction.company_id())
+    .bind(transaction.account_id())
+    .bind(transaction.amount())
+    .bind(transaction.occurred_on())
+    .bind(transaction.description())
+    .bind(transaction.origin().category_id())
+    .bind(transaction.planting_id())
+    .bind(transaction.deleted_at())
+    .bind(transaction.version())
+    .bind(transaction.reversal_reason())
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    expect_one(updated.rows_affected(), "transactions")
 }
 
 type TouchedRow = (Uuid, Uuid, Uuid, NaiveDate);
@@ -1722,6 +1749,7 @@ async fn write_purchase_withholdings(
         .bind(purchase.id())
         .execute(&mut *conn)
         .await?;
+    write_kept_parts(conn, purchase).await?;
     let withholdings = purchase.withholdings();
     if withholdings.is_empty() {
         return Ok(());
@@ -1771,6 +1799,55 @@ async fn write_purchase_withholdings(
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
+    Ok(())
+}
+
+/// The parts the purchase no longer has are erased and the smaller ones written: only
+/// `apply_months` adds to one. They never pass the amount they are in.
+async fn write_kept_parts(
+    conn: &mut PgConnection,
+    purchase: &Purchase,
+) -> Result<(), RepositoryError> {
+    let mut tax_ids = Vec::new();
+    let mut guides = Vec::new();
+    let mut amounts = Vec::new();
+    for withholding in purchase.withholdings() {
+        let mut own = withholding.amount().unwrap_or_default();
+        for part in withholding.parts() {
+            own -= part.amount;
+            tax_ids.push(withholding.tax_id());
+            guides.push(part.guide_title_id);
+            amounts.push(part.amount);
+        }
+        if own < 0 {
+            return Err(conflict("purchase_withholdings"));
+        }
+    }
+    sqlx::query(
+        "DELETE FROM finance.purchase_withholding_parts h
+         WHERE h.purchase_id = $1
+           AND (h.tax_id, h.guide_title_id) NOT IN (SELECT * FROM unnest($2::uuid[], $3::uuid[]))",
+    )
+    .bind(purchase.id())
+    .bind(&tax_ids)
+    .bind(&guides)
+    .execute(&mut *conn)
+    .await?;
+    if tax_ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE finance.purchase_withholding_parts h SET amount = k.amount
+         FROM unnest($2::uuid[], $3::uuid[], $4::bigint[]) AS k (tax_id, guide_title_id, amount)
+         WHERE h.purchase_id = $1 AND h.tax_id = k.tax_id
+           AND h.guide_title_id = k.guide_title_id AND h.amount <> k.amount",
+    )
+    .bind(purchase.id())
+    .bind(&tax_ids)
+    .bind(&guides)
+    .bind(&amounts)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -1898,36 +1975,158 @@ pub(super) async fn referenced_installments(
     .await?)
 }
 
-pub(super) async fn withheld_total(
+/// What the month withheld on this `guide`, `Reverted` amounts included, and the purchases with an
+/// amount, or a part of one, on another. An amount that names no guide is on the month's `first`.
+/// Without a `guide`, all the month withheld.
+pub(super) async fn withheld_on(
     conn: &mut PgConnection,
     company_id: Uuid,
     tax_id: Uuid,
     month: NaiveDate,
-) -> Result<i64, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT COALESCE(SUM(w.amount), 0)::bigint
+    first: Option<Uuid>,
+    guide: Option<Uuid>,
+) -> Result<(i64, Vec<Uuid>), RepositoryError> {
+    Ok(sqlx::query_as(concat!(
+        "SELECT COALESCE(SUM(piece.amount) FILTER (WHERE $5::uuid IS NULL OR own.guide = $5), 0)
+                  ::bigint,
+                COALESCE(array_agg(w.purchase_id) FILTER (WHERE own.guide <> $5), '{}')
          FROM finance.purchase_withholdings w
-         JOIN finance.purchases p ON p.id = w.purchase_id
+         JOIN finance.purchases p ON p.id = w.purchase_id",
+        withheld_pieces!(),
+        " CROSS JOIN LATERAL (SELECT COALESCE(piece.guide_title_id, $4::uuid) AS guide) own
          WHERE p.company_id = $1 AND w.tax_id = $2 AND w.amount IS NOT NULL
            AND w.status IN ('withheld', 'reverted')
-           AND COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date) = $3",
-    )
+           AND COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date) = $3"
+    ))
     .bind(company_id)
     .bind(tax_id)
     .bind(month)
+    .bind(first)
+    .bind(guide)
     .fetch_one(&mut *conn)
     .await?)
 }
 
-/// ADR 0028 Delta 4 §2, option (a) (user, F-7): under the month-row lock, each month's payable
-/// is set to `max(W, S)`, `W` read after this transaction's own purchase writes. A shrink the
-/// last installment can't take, or of a guide with anything paid (user, 2026-12-28), is a conflict,
-/// so the write is read again, unless `forced` (the owner's forced move), which
-/// takes it off the installments' open parts (`force_shrink`).
+/// The purchases of these changes that already had an amount on a guide of the month, and only have a
+/// larger one, with the guide they name and by how much.
+async fn grown_amounts(
+    conn: &mut PgConnection,
+    tax_id: Uuid,
+    changes: &[&MonthlyWithholdingChange],
+) -> Result<Vec<(Uuid, Option<Uuid>, i64)>, RepositoryError> {
+    let (purchase_ids, deltas): (Vec<Uuid>, Vec<i64>) = changes
+        .iter()
+        .filter(|change| change.delta > 0)
+        .map(|change| (change.purchase_id, change.delta))
+        .unzip();
+    Ok(sqlx::query_as(
+        "SELECT w.purchase_id, w.guide_title_id, k.delta
+         FROM finance.purchase_withholdings w
+         JOIN unnest($2::uuid[], $3::bigint[]) AS k (purchase_id, delta)
+           ON k.purchase_id = w.purchase_id
+         WHERE w.tax_id = $1 AND w.amount > k.delta",
+    )
+    .bind(tax_id)
+    .bind(&purchase_ids)
+    .bind(&deltas)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Puts on `guide` only what these amounts grew.
+async fn add_parts(
+    conn: &mut PgConnection,
+    purchase_ids: &[Uuid],
+    amounts: &[i64],
+    tax_id: Uuid,
+    guide: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO finance.purchase_withholding_parts AS h
+           (purchase_id, tax_id, guide_title_id, amount)
+         SELECT purchase_id, $3, $4, amount
+         FROM unnest($1::uuid[], $2::bigint[]) AS k (purchase_id, amount)
+         ON CONFLICT (purchase_id, tax_id, guide_title_id)
+         DO UPDATE SET amount = h.amount + EXCLUDED.amount",
+    )
+    .bind(purchase_ids)
+    .bind(amounts)
+    .bind(tax_id)
+    .bind(guide)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
+/// Takes back into the row a part that is on the row's own guide: with the month's first one removed,
+/// an amount that names none is on the next.
+async fn merge_own_parts(
+    conn: &mut PgConnection,
+    purchase_ids: &[Uuid],
+    tax_id: Uuid,
+    first: Option<Uuid>,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "DELETE FROM finance.purchase_withholding_parts h
+         USING finance.purchase_withholdings w
+         WHERE h.purchase_id = ANY($1) AND h.tax_id = $2
+           AND w.purchase_id = h.purchase_id AND w.tax_id = h.tax_id
+           AND h.guide_title_id = COALESCE(w.guide_title_id, $3)",
+    )
+    .bind(purchase_ids)
+    .bind(tax_id)
+    .bind(first)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Names the guide the amounts that enter a month are on, whole. The month's first one is not named.
+async fn name_guide(
+    conn: &mut PgConnection,
+    purchase_ids: &[Uuid],
+    tax_id: Uuid,
+    guide: Option<Uuid>,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "UPDATE finance.purchase_withholdings SET guide_title_id = $3
+         WHERE purchase_id = ANY($1) AND tax_id = $2 AND guide_title_id IS DISTINCT FROM $3",
+    )
+    .bind(purchase_ids)
+    .bind(tax_id)
+    .bind(guide)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    sqlx::query(
+        "DELETE FROM finance.purchase_withholding_parts
+         WHERE purchase_id = ANY($1) AND tax_id = $2",
+    )
+    .bind(purchase_ids)
+    .bind(tax_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// ADR 0028 Delta 4 §2, option (a) (user, F-7): under the month-row lock, each guide in force is
+/// set to `max(W, S)` plus what reversals took from it: `W` is what is on it, read after this
+/// transaction's own purchase writes, and `S` what was paid. A shrink the last installment can't
+/// take, or of a guide with anything paid (user, 2026-12-28), is a conflict, so the write is read
+/// again, unless `forced` (the owner's forced move), which takes it off the installments' open
+/// parts (`force_shrink`). What leaves with a [`GuideExit`] is a reversal, only of a guide with
+/// nothing paid, whose amount stays, written before the rest: one it empties receives nothing more.
+/// What enters the month goes to its [`receiving_guide`]. With none in force, or only ones with a
+/// payment while `second_guide`, the next guide opens: with none in force, for all the month
+/// withheld; else, only for what enters. An amount already on a guide that grows stays on it; when
+/// that guide no longer grows, or was removed, only the difference goes to the one that receives, as
+/// a part (FIN-P7).
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
     changes: &[MonthlyWithholdingChange],
     forced: bool,
+    second_guide: bool,
 ) -> Result<(), RepositoryError> {
     let Some(first) = changes.first() else {
         return Ok(());
@@ -1998,6 +2197,17 @@ pub(super) async fn apply_months(
     .into_iter()
     .map(MonthRow::into_month)
     .collect();
+    let month_ids: Vec<Uuid> = locked.iter().map(MonthlyWithholding::id).collect();
+    sqlx::query(
+        "SELECT id FROM finance.titles
+         WHERE company_id = $1 AND origin = 'monthly_withholding' AND origin_id = ANY($2)
+           AND deleted_at IS NULL
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(company_id)
+    .bind(&month_ids)
+    .execute(&mut *conn)
+    .await?;
     for month in locked {
         let of_month: Vec<&MonthlyWithholdingChange> = changes
             .iter()
@@ -2005,82 +2215,153 @@ pub(super) async fn apply_months(
                 (change.month.tax_id(), change.month.month()) == (month.tax_id(), month.month())
             })
             .collect();
-        let withheld = withheld_total(conn, company_id, month.tax_id(), month.month()).await?;
-        let rows = sqlx::query_as::<_, TitleRow>(
-            "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
-                    t.fiscal_invoice_id, t.version, t.created_at, t.deleted_at,
-                    t.origin_seq, t.reversed_by_offset_id
-             FROM finance.titles t
-             WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
-               AND t.deleted_at IS NULL
-             FOR UPDATE",
-        )
-        .bind(company_id)
-        .bind(month.id())
-        .fetch_all(&mut *conn)
-        .await?;
-        let current = assemble(conn, rows).await?.into_iter().next();
-        let change = match current {
-            Some(mut title) => {
-                let delta = withheld.max(title.settled()) - title.amount();
-                if delta == 0 {
-                    continue;
-                }
-                let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
-                if leaving && !forced && title.settled() > 0 {
-                    return Err(conflict("titles"));
-                }
-                if title.can_adjust(delta) {
-                    title.adjust(delta).map_err(|_| conflict("titles"))?;
-                } else if forced {
-                    let referenced = referenced_installments(conn, title.id()).await?;
-                    title
-                        .force_shrink(-delta, &referenced)
-                        .map_err(|_| conflict("titles"))?;
-                } else {
-                    return Err(conflict("titles"));
-                }
-                Stored::Changed(title)
+        let mut guides = month_guides(conn, company_id, month.id()).await?;
+        let mut left: BTreeSet<Uuid> = BTreeSet::new();
+        for exit in of_month.iter().filter_map(|change| change.exit.as_ref()) {
+            let guide = guides
+                .iter_mut()
+                .find(|guide| guide.title.id() == exit.guide_id && guide.paid() == 0)
+                .ok_or_else(|| conflict("titles"))?;
+            let taken = guide
+                .title
+                .leave_guide(&exit.offset)
+                .map_err(|_| conflict("titles"))?;
+            write_offset(conn, &Stored::New(exit.offset.clone())).await?;
+            for settlement in taken {
+                write_settlement(conn, &Stored::New(settlement)).await?;
             }
-            None if withheld <= 0 => continue,
-            None => {
-                let delta = withheld;
-                let payable = of_month
-                    .iter()
-                    .find_map(|change| change.payable.as_ref())
-                    .ok_or_else(|| conflict("titles"))?;
-                let due_on = setting_due_on(&settings, month.tax_id(), month.month())?;
-                if month.due_on() != due_on {
-                    sqlx::query(
-                        "UPDATE finance.monthly_withholdings SET due_on = $3
-                         WHERE id = $1 AND company_id = $2",
-                    )
-                    .bind(month.id())
-                    .bind(company_id)
-                    .bind(due_on)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(write_error)?;
-                }
-                Stored::New(
-                    Title::new(TitleDraft {
-                        company_id,
-                        kind: TitleKind::Payable,
-                        partner_id: Some(month.payee_id()),
-                        description: &payable.description,
-                        category_id: payable.category_id,
-                        origin: TitleOrigin::MonthlyWithholding(month.id()),
-                        installments: vec![InstallmentDraft {
-                            due_on,
-                            amount: delta,
-                        }],
+            guide.reversed += exit.offset.amount();
+            left.insert(exit.guide_id);
+        }
+        for guide in &guides {
+            if guide.title.is_reversed() && left.contains(&guide.title.id()) {
+                write_title(conn, &Stored::Changed(guide.title.clone()), None).await?;
+            }
+        }
+        let first = guides.first().map(|guide| guide.title.id());
+        let grown = grown_amounts(conn, month.tax_id(), &of_month).await?;
+        let (apart, differences): (Vec<Uuid>, Vec<i64>) = grown
+            .iter()
+            .filter(|(_, on, _)| {
+                on.or(first).is_some_and(|own| {
+                    !guides.iter().any(|guide| {
+                        guide.title.id() == own
+                            && !guide.title.is_reversed()
+                            && !guide.is_followed(second_guide)
                     })
-                    .map_err(|_| conflict("titles"))?,
-                )
-            }
+                })
+            })
+            .map(|(purchase_id, _, delta)| (*purchase_id, *delta))
+            .unzip();
+        let (entering, amounts): (Vec<Uuid>, Vec<i64>) = of_month
+            .iter()
+            .filter(|change| {
+                change.delta > 0 && !grown.iter().any(|(id, ..)| *id == change.purchase_id)
+            })
+            .map(|change| (change.purchase_id, change.delta))
+            .unzip();
+        let in_force = receiving_guide(&guides);
+        let receiving = in_force
+            .filter(|guide| !guide.is_followed(second_guide))
+            .map(|guide| guide.title.id());
+        let opening: i64 = if receiving.is_some() {
+            0
+        } else if in_force.is_some() {
+            amounts.iter().chain(&differences).sum()
+        } else {
+            withheld_on(conn, company_id, month.tax_id(), month.month(), first, None)
+                .await?
+                .0
         };
-        write_title(conn, &change, None).await?;
+        let receiving = if opening > 0 {
+            let payable = of_month
+                .iter()
+                .find_map(|change| change.payable.as_ref())
+                .ok_or_else(|| conflict("titles"))?;
+            let due_on = setting_due_on(&settings, month.tax_id(), month.month())?;
+            if month.due_on() != due_on {
+                sqlx::query(
+                    "UPDATE finance.monthly_withholdings SET due_on = $3
+                     WHERE id = $1 AND company_id = $2",
+                )
+                .bind(month.id())
+                .bind(company_id)
+                .bind(due_on)
+                .execute(&mut *conn)
+                .await
+                .map_err(write_error)?;
+            }
+            let mut description = payable.description.clone();
+            if !guides.is_empty() {
+                description.push_str(&format!(" (guia {})", guides.len() + 1));
+            }
+            let mut title = Title::new(TitleDraft {
+                company_id,
+                kind: TitleKind::Payable,
+                partner_id: Some(month.payee_id()),
+                description: &description,
+                category_id: payable.category_id,
+                origin: TitleOrigin::MonthlyWithholding(month.id()),
+                installments: vec![InstallmentDraft {
+                    due_on,
+                    amount: opening,
+                }],
+            })
+            .map_err(|_| conflict("titles"))?;
+            title
+                .number_after(guides.last().map_or(0, |guide| guide.title.origin_seq()))
+                .map_err(|_| conflict("titles"))?;
+            let opened = title.id();
+            write_title(conn, &Stored::New(title), None).await?;
+            Some(opened)
+        } else {
+            receiving
+        };
+        let named = receiving.filter(|guide| first.is_some_and(|first| first != *guide));
+        name_guide(conn, &entering, month.tax_id(), named).await?;
+        if !apart.is_empty() {
+            let guide = receiving.ok_or_else(|| conflict("titles"))?;
+            add_parts(conn, &apart, &differences, month.tax_id(), guide).await?;
+        }
+        if !grown.is_empty() {
+            let ids: Vec<Uuid> = grown.iter().map(|(id, ..)| *id).collect();
+            merge_own_parts(conn, &ids, month.tax_id(), first).await?;
+        }
+        let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
+        for guide in guides {
+            if guide.title.is_reversed() {
+                continue;
+            }
+            let guide_id = guide.title.id();
+            let (withheld, _) = withheld_on(
+                conn,
+                company_id,
+                month.tax_id(),
+                month.month(),
+                first,
+                Some(guide_id),
+            )
+            .await?;
+            let delta = guide.delta_to(withheld);
+            if delta == 0 && !left.contains(&guide_id) {
+                continue;
+            }
+            if delta < 0 && leaving && !forced && guide.paid() > 0 {
+                return Err(conflict("titles"));
+            }
+            let mut title = guide.title;
+            if title.can_adjust(delta) {
+                title.adjust(delta).map_err(|_| conflict("titles"))?;
+            } else if forced {
+                let referenced = referenced_installments(conn, title.id()).await?;
+                title
+                    .force_shrink(-delta, &referenced)
+                    .map_err(|_| conflict("titles"))?;
+            } else {
+                return Err(conflict("titles"));
+            }
+            write_title(conn, &Stored::Changed(title), None).await?;
+        }
     }
     Ok(())
 }
@@ -2136,7 +2417,8 @@ async fn check_recalculated_months(
            JOIN finance.monthly_withholdings m
              ON m.id = t.origin_id AND m.company_id = t.company_id
            WHERE t.company_id = $1 AND m.tax_id = $2 AND t.origin = 'monthly_withholding'
-             AND t.deleted_at IS NULL AND NOT (t.id = ANY($3)))",
+             AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL
+             AND NOT (t.id = ANY($3)))",
     )
     .bind(recalculated.company_id)
     .bind(recalculated.tax_id)
@@ -2636,6 +2918,18 @@ async fn write_employee_payment(
             .bind(salary_lines::to_json(payment.lines()))
             .execute(&mut *conn)
             .await?;
+            if payment.goes_on() {
+                sqlx::query(
+                    "INSERT INTO finance.salary_advance_parts
+                       (company_id, advance_id, salary_id, amount)
+                     VALUES ($1, $2, $2, $3)",
+                )
+                .bind(payment.company_id())
+                .bind(payment.id())
+                .bind(payment.amount())
+                .execute(&mut *conn)
+                .await?;
+            }
         }
         Stored::Changed(payment) => {
             let updated = sqlx::query(
@@ -2661,6 +2955,47 @@ async fn write_employee_payment(
     Ok(())
 }
 
+/// Replaces what each of these salaries takes from advances of other months.
+async fn write_advance_parts(
+    conn: &mut PgConnection,
+    carry: &AdvanceCarryChange,
+) -> Result<(), RepositoryError> {
+    let salaries: Vec<Uuid> = carry
+        .parts
+        .iter()
+        .map(|(salary_id, _)| *salary_id)
+        .collect();
+    sqlx::query(
+        "DELETE FROM finance.salary_advance_parts
+         WHERE company_id = $1 AND salary_id = ANY($2) AND salary_id <> advance_id",
+    )
+    .bind(carry.company_id)
+    .bind(&salaries)
+    .execute(&mut *conn)
+    .await?;
+    let mut advances = Vec::new();
+    let mut takers = Vec::new();
+    let mut amounts = Vec::new();
+    for (salary_id, parts) in &carry.parts {
+        for (advance_id, amount) in parts {
+            advances.push(*advance_id);
+            takers.push(*salary_id);
+            amounts.push(*amount);
+        }
+    }
+    sqlx::query(
+        "INSERT INTO finance.salary_advance_parts (company_id, advance_id, salary_id, amount)
+         SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::bigint[])",
+    )
+    .bind(carry.company_id)
+    .bind(&advances)
+    .bind(&takers)
+    .bind(&amounts)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 async fn write_input_purchase(
     conn: &mut PgConnection,
     change: &Stored<InputPurchase>,
@@ -2671,8 +3006,9 @@ async fn write_input_purchase(
             sqlx::query(
                 "INSERT INTO finance.input_purchases
                    (id, company_id, supplier_id, invoice_number, purchased_on, category_id, status,
-                    version, created_at, purchase_request_id, freight_value, freight_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    version, created_at, purchase_request_id, freight_value, freight_id,
+                    awaits_delivery)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -2686,6 +3022,7 @@ async fn write_input_purchase(
             .bind(purchase.purchase_request_id())
             .bind(purchase.freight_value())
             .bind(purchase.freight_id())
+            .bind(purchase.awaits_delivery())
             .execute(&mut *conn)
             .await?;
             let items = purchase.items();
@@ -2713,18 +3050,136 @@ async fn write_input_purchase(
         }
         Stored::Changed(purchase) => {
             let updated = sqlx::query(
-                "UPDATE finance.input_purchases SET status = $4, version = version + 1
+                "UPDATE finance.input_purchases
+                 SET status = $4, version = version + 1, undone_at = COALESCE(undone_at, $5),
+                     undone_by = COALESCE(undone_by, $6), undo_reason = COALESCE(undo_reason, $7)
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
             .bind(purchase.version())
             .bind(purchase.status().as_str())
+            .bind(purchase.undone().map(|undone| undone.at))
+            .bind(purchase.undone().and_then(|undone| undone.by))
+            .bind(
+                purchase
+                    .undone()
+                    .and_then(|undone| undone.reason.as_deref()),
+            )
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "input_purchases")?;
         }
     }
+    Ok(())
+}
+
+/// As `insert_input_receipt`, after its purchase's new version.
+async fn write_input_rest(
+    conn: &mut PgConnection,
+    change: &InputRestChange,
+) -> Result<(), RepositoryError> {
+    match change {
+        InputRestChange::Closed {
+            company_id,
+            input_purchase_id,
+            closings,
+        } => {
+            let ids: Vec<Uuid> = closings.iter().map(|closing| closing.id).collect();
+            let lines: Vec<i16> = closings.iter().map(|closing| closing.line).collect();
+            let quantities: Vec<i64> = closings.iter().map(|closing| closing.quantity).collect();
+            let costs: Vec<i64> = closings.iter().map(|closing| closing.cost).collect();
+            let reasons: Vec<Option<&str>> = closings
+                .iter()
+                .map(|closing| closing.reason.as_deref())
+                .collect();
+            let people: Vec<Uuid> = closings.iter().map(|closing| closing.closed_by).collect();
+            let moments: Vec<DateTime<Utc>> =
+                closings.iter().map(|closing| closing.closed_at).collect();
+            sqlx::query(
+                "INSERT INTO finance.input_purchase_closings
+                   (company_id, input_purchase_id, id, line, quantity, cost, reason, closed_by,
+                    closed_at)
+                 SELECT $1, $2, *
+                 FROM unnest($3::uuid[], $4::smallint[], $5::bigint[], $6::bigint[], $7::text[],
+                             $8::uuid[], $9::timestamptz[])",
+            )
+            .bind(company_id)
+            .bind(input_purchase_id)
+            .bind(&ids)
+            .bind(&lines)
+            .bind(&quantities)
+            .bind(&costs)
+            .bind(&reasons)
+            .bind(&people)
+            .bind(&moments)
+            .execute(&mut *conn)
+            .await?;
+        }
+        InputRestChange::Reopened {
+            company_id,
+            input_purchase_id,
+            closing_id,
+            reopened,
+        } => {
+            let updated = sqlx::query(
+                "UPDATE finance.input_purchase_closings
+                 SET reopened_at = $4, reopened_by = $5, reopen_reason = $6
+                 WHERE id = $1 AND company_id = $2 AND input_purchase_id = $3
+                   AND reopened_at IS NULL",
+            )
+            .bind(closing_id)
+            .bind(company_id)
+            .bind(input_purchase_id)
+            .bind(reopened.at)
+            .bind(reopened.by)
+            .bind(reopened.reason.as_deref())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "input_purchase_closings")?;
+        }
+    }
+    Ok(())
+}
+
+/// After its purchase's new version, whose row keeps any other receipt or undo out.
+async fn insert_input_receipt(
+    conn: &mut PgConnection,
+    new: &NewInputReceipt,
+) -> Result<(), RepositoryError> {
+    let receipt = &new.receipt;
+    sqlx::query(
+        "INSERT INTO finance.input_receipts
+           (id, company_id, input_purchase_id, received_on, excess_reason, received_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(receipt.id)
+    .bind(new.company_id)
+    .bind(new.input_purchase_id)
+    .bind(receipt.received_on)
+    .bind(receipt.excess_reason.as_deref())
+    .bind(receipt.received_by)
+    .bind(receipt.created_at)
+    .execute(&mut *conn)
+    .await?;
+    let lines: Vec<i16> = receipt.items.iter().map(|item| item.line).collect();
+    let quantities: Vec<i64> = receipt.items.iter().map(|item| item.quantity).collect();
+    let excesses: Vec<i64> = receipt.items.iter().map(|item| item.excess).collect();
+    let costs: Vec<i64> = receipt.items.iter().map(|item| item.cost).collect();
+    sqlx::query(
+        "INSERT INTO finance.input_receipt_items
+           (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+         SELECT $1, $2, *
+         FROM unnest($3::smallint[], $4::bigint[], $5::bigint[], $6::bigint[])",
+    )
+    .bind(receipt.id)
+    .bind(new.input_purchase_id)
+    .bind(&lines)
+    .bind(&quantities)
+    .bind(&excesses)
+    .bind(&costs)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -2962,8 +3417,9 @@ async fn insert_broker_debit_event(
 ) -> Result<(), RepositoryError> {
     sqlx::query(
         "INSERT INTO finance.broker_debit_events
-           (id, company_id, proposal_id, seq, kind, cause, amount, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+           (id, company_id, proposal_id, seq, kind, cause, amount, title_id, reason, created_by,
+            created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(event.id)
     .bind(event.company_id)
@@ -2972,6 +3428,9 @@ async fn insert_broker_debit_event(
     .bind(event.kind.as_str())
     .bind(event.cause.map(|cause| cause.as_str()))
     .bind(event.amount)
+    .bind(event.title_id)
+    .bind(&event.reason)
+    .bind(event.created_by)
     .bind(event.created_at)
     .execute(&mut *conn)
     .await
@@ -3217,8 +3676,14 @@ impl PgUnitOfWork {
         if let Some(guard) = &changes.repeating_lines {
             lock_repeating_lines(&mut tx, guard).await?;
         }
+        if let Some(carry) = &changes.advance_carry {
+            lock_employee_salaries(&mut tx, carry.company_id, carry.employee_id).await?;
+        }
         if let Some(guard) = &changes.salary_month {
             lock_salary_month(&mut tx, guard, &changes).await?;
+        }
+        if let Some(carry) = &changes.advance_carry {
+            check_advance_carry(&mut tx, carry).await?;
         }
         lock_reversed_titles(&mut tx, &changes).await?;
         for change in &changes.sharing_links {
@@ -3418,8 +3883,27 @@ impl PgUnitOfWork {
         for change in &changes.input_purchases {
             write_input_purchase(&mut tx, change).await?;
         }
+        for new in &changes.new_receipts {
+            insert_input_receipt(&mut tx, new).await?;
+        }
+        for change in &changes.input_rest {
+            write_input_rest(&mut tx, change).await?;
+        }
+        for undone in &changes.undone_receipts {
+            undo_receipts(
+                &mut tx,
+                (undone.company_id, undone.input_purchase_id),
+                &[undone.id],
+                None,
+                Some(undone.reason),
+            )
+            .await?;
+        }
         for change in &changes.employee_payments {
             write_employee_payment(&mut tx, change).await?;
+        }
+        if let Some(carry) = &changes.advance_carry {
+            write_advance_parts(&mut tx, carry).await?;
         }
         for change in &changes.harvest_closings {
             match change {
@@ -3459,7 +3943,13 @@ impl PgUnitOfWork {
             insert_broker_debit_event(&mut tx, event).await?;
         }
         shortfall_charges::write(&mut tx, &changes.service).await?;
-        apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
+        apply_months(
+            &mut tx,
+            &changes.monthly_withholdings,
+            false,
+            self.second_guide,
+        )
+        .await?;
         write_month_due_dates(&mut tx, &changes.month_due_dates).await?;
         for title in &changes.purged_titles {
             purge_title(
@@ -3497,6 +3987,8 @@ impl PgUnitOfWork {
             .await?;
             super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
             super::contract_advances::forget_texts(&mut tx, company_id, partner_id).await?;
+            super::input_purchase_repository::forget_reasons(&mut tx, company_id, partner_id)
+                .await?;
             super::company_withdrawal_repository::forget_reasons(&mut tx, company_id, partner_id)
                 .await?;
             sqlx::query(
@@ -3577,7 +4069,12 @@ impl PgUnitOfWork {
             super::bank_statement_repository::write_posted_match(&mut tx, statement, new).await?;
         }
         super::partner_credits::write_moves(&mut tx, &changes.partner_credit_moves).await?;
+        if let Some(entry) = &changes.linked_entry {
+            super::contract_advances::hold_linked_entry(&mut tx, entry).await?;
+            update_transaction(&mut tx, entry).await?;
+        }
         super::contract_advances::write(&mut tx, &changes.contract_advances).await?;
+        super::contract_advances::write_moves(&mut tx, &changes.contract_advance_moves).await?;
         for mark in &changes.card_marks {
             write_mark(&mut tx, mark).await?;
         }
@@ -3767,6 +4264,62 @@ pub(crate) fn salary_month_key(company_id: Uuid, employee_id: Uuid, month: Naive
     )
 }
 
+async fn lock_employee_salaries(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "finance.repeating_salary_lines:{company_id}:{employee_id}"
+        ))
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Every write that counts an advance over several months waits on the employee's lock, whatever its
+/// month: the one that waited finds here what the other saved and decides again, so no cent is taken
+/// twice. After the salary month's lock, which other writers take before these rows.
+async fn check_advance_carry(
+    conn: &mut PgConnection,
+    carry: &AdvanceCarryChange,
+) -> Result<(), RepositoryError> {
+    let payments: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT id, version FROM finance.employee_payments
+         WHERE company_id = $1 AND employee_id = $2
+           AND kind IN ('salary', 'advance') AND status = 'registered'
+         ORDER BY id
+         FOR UPDATE",
+    )
+    .bind(carry.company_id)
+    .bind(carry.employee_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let titles: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT t.id, t.version FROM finance.titles t
+         WHERE t.company_id = $1 AND t.origin = 'employee_payment'
+           AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL
+           AND t.origin_id IN (
+                 SELECT id FROM finance.employee_payments
+                 WHERE company_id = $1 AND employee_id = $2 AND kind = 'salary'
+                   AND origin = 'scheduled_salary' AND status = 'registered')
+         ORDER BY t.id
+         FOR UPDATE OF t",
+    )
+    .bind(carry.company_id)
+    .bind(carry.employee_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if payments != carry.payments || titles != carry.titles {
+        return Err(RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string()));
+    }
+    Ok(())
+}
+
 /// Taken before the salary month's lock, by the launch of a salary and by a change of the lines:
 /// the one that waits finds what the other saved and decides again.
 async fn lock_repeating_lines(
@@ -3774,16 +4327,7 @@ async fn lock_repeating_lines(
     guard: &RepeatingLinesGuard,
 ) -> Result<(), RepositoryError> {
     let changed = || RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string());
-    sqlx::query("SET LOCAL lock_timeout = '10s'")
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!(
-            "finance.repeating_salary_lines:{}:{}",
-            guard.company_id, guard.employee_id
-        ))
-        .execute(&mut *conn)
-        .await?;
+    lock_employee_salaries(conn, guard.company_id, guard.employee_id).await?;
     let version: Option<i64> = sqlx::query_scalar(
         "SELECT version FROM finance.repeating_salary_lines
          WHERE company_id = $1 AND employee_id = $2",

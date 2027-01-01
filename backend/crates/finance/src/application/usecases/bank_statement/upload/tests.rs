@@ -115,6 +115,7 @@ impl Bench {
             self.members.clone(),
             self.owners.clone(),
             self.sharing.clone(),
+            self.sharing.clone(),
         ))
     }
 

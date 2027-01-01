@@ -146,9 +146,11 @@ fn carrier_with_several_documents(name: &str) -> UseCaseError {
 pub enum RecipientSource {
     /// The one chosen for a new note, only needed when the buyer has several.
     Chosen(Option<Uuid>),
-    /// The one a rejected note went to.
+    /// The one a rejected note went to, with its number of now when it was corrected; none when more
+    /// than one of the buyer's had that number.
     Retried(Option<Document>),
-    /// The one of a note whose answer was lost, even when it is of a branch removed since.
+    /// The one of a note whose answer was lost: the one in use with that number, else the corrected
+    /// one that had it, else that of a branch removed since.
     Stored(Option<Document>),
 }
 
@@ -159,16 +161,24 @@ pub fn active_documents(documents: &[PartnerDocument], partner_id: Uuid) -> Vec<
         .collect()
 }
 
+/// The buyer's documents that have or had the number a note went to.
+fn documents_sent_to<'a>(
+    documents: &'a [PartnerDocument],
+    buyer_id: Uuid,
+    sent: Option<&Document>,
+) -> impl Iterator<Item = &'a PartnerDocument> {
+    documents
+        .iter()
+        .filter(move |document| document.partner_id == buyer_id && Some(&document.document) == sent)
+}
+
 /// The buyer's document a note went to: the one still in use before a removed one.
 pub fn document_sent_to<'a>(
     documents: &'a [PartnerDocument],
     buyer_id: Uuid,
     sent: Option<&Document>,
 ) -> Option<&'a PartnerDocument> {
-    documents
-        .iter()
-        .filter(|document| document.partner_id == buyer_id && Some(&document.document) == sent)
-        .min_by_key(|document| document.removed)
+    documents_sent_to(documents, buyer_id, sent).min_by_key(|document| document.removed)
 }
 
 fn recipient_of(
@@ -181,16 +191,23 @@ fn recipient_of(
         [only] => Some(*only),
         _ => None,
     };
+    let in_use = |id: Uuid| active.iter().copied().find(|document| document.id == id);
     let found = match source {
-        RecipientSource::Chosen(Some(id)) => {
-            active.iter().copied().find(|document| document.id == *id)
-        }
+        RecipientSource::Chosen(Some(id)) => in_use(*id),
         RecipientSource::Chosen(None) => only,
-        RecipientSource::Retried(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
-            .filter(|document| !document.removed)
-            .or(only),
-        RecipientSource::Stored(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
-            .filter(|document| !document.removed || document.unit_name.is_some())
+        RecipientSource::Retried(sent) => {
+            let mut ids =
+                documents_sent_to(documents, buyer.id, sent.as_ref()).map(|document| document.id);
+            ids.next()
+                .filter(|first| ids.all(|id| id == *first))
+                .and_then(in_use)
+                .or(only)
+        }
+        RecipientSource::Stored(sent) => documents_sent_to(documents, buyer.id, sent.as_ref())
+            .min_by_key(|document| (document.removed, in_use(document.id).is_none()))
+            .and_then(|document| {
+                in_use(document.id).or(document.unit_name.is_some().then_some(document))
+            })
             .or(only),
     };
     found.cloned().ok_or_else(|| match source {
@@ -209,7 +226,7 @@ fn recipient_of(
         .on_field("recipient_document_id"),
         RecipientSource::Retried(_) | RecipientSource::Stored(_) => rule(
             "recipient_document_removed",
-            "O CNPJ desta nota não está mais no cadastro do cliente. Emita uma nota nova e escolha o CNPJ.",
+            "O CNPJ desta nota mudou no cadastro do cliente. Emita uma nota nova e escolha o CNPJ.",
         ),
     })
 }

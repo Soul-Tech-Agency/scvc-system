@@ -9,21 +9,30 @@ import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
 import { formatQuantity } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import type {
+  ShareholderAdvanceLine,
   ShareholderFarmDebtLine,
   ShareholderGrainDebtLine,
   ShareholderNotChargedLine,
   ShareholderPaidBillLine,
   ShareholderPayableLine,
+  ShareholderReturns,
   ShareholderTitleLine,
 } from "../api/shareholder-positions";
 import { byEncontro } from "../lib/encontro-texts";
-import { SHAREHOLDER_TEXTS, farmDebtText, farmNotLinkedText, grainLineName } from "../lib/shareholder-texts";
+import { contractPath } from "../lib/paths";
+import {
+  SHAREHOLDER_TEXTS,
+  advanceLineName,
+  farmDebtText,
+  farmNotLinkedText,
+  grainLineName,
+} from "../lib/shareholder-texts";
 import { NoPriceBadge } from "./shareholder-net";
 
 const t = SHAREHOLDER_TEXTS;
@@ -140,6 +149,41 @@ function ListRows({ children }: { children: ReactNode }) {
 
 function TotalLabel({ truncated }: { truncated: boolean }) {
   return <>{truncated ? t.totalAll : t.total}</>;
+}
+
+export function ReturnsSection({
+  id,
+  heading,
+  returns,
+  titlesPath,
+}: {
+  id: string;
+  heading: string;
+  returns: ShareholderReturns | null | undefined;
+  titlesPath: string | null;
+}) {
+  if (!returns || returns.total === 0) return null;
+  return (
+    <PositionSection id={id} heading={heading} level={3} total={returns.total}>
+      <TruncatedNotice show={returns.truncated} />
+      <ListRows>
+        {returns.items.map((line) => (
+          <li
+            key={line.title_id}
+            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4 break-inside-avoid"
+          >
+            <TitleName
+              description={line.description}
+              sub={`${t.lastSettled}: ${formatCalendarDate(line.last_settled_on)}`}
+              href={titlesPath && `${titlesPath}/${line.title_id}`}
+            />
+            <Money value={line.amount} />
+          </li>
+        ))}
+      </ListRows>
+      <p className="text-sm text-muted-foreground">{t.returnsFootnote}</p>
+    </PositionSection>
+  );
 }
 
 export function CompanyOwesTable({
@@ -452,6 +496,28 @@ export function OpenReceivablesTable({
 
 export function grainLineKey(line: ShareholderGrainDebtLine): string {
   return `${line.product_id}-${line.harvest_id ?? "none"}`;
+}
+
+export function AdvancesList({ lines }: { lines: readonly ShareholderAdvanceLine[] }) {
+  return (
+    <ListRows>
+      {lines.map((line, index) => (
+        <li
+          key={line.contract_id ?? index}
+          className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4 break-inside-avoid"
+        >
+          {line.contract_id ? (
+            <TextLink href={contractPath(line.contract_id)} className="font-medium wrap-anywhere">
+              {advanceLineName(line)}
+            </TextLink>
+          ) : (
+            <span className="font-medium wrap-anywhere">{advanceLineName(line)}</span>
+          )}
+          <Money value={line.balance} />
+        </li>
+      ))}
+    </ListRows>
+  );
 }
 
 export function GrainDebtList({

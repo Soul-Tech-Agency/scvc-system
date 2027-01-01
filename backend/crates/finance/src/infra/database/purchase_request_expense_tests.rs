@@ -123,6 +123,7 @@ impl Pg {
                     freight: None,
                     purchase_request_id: Some(self.request),
                     purchase_request_version: None,
+                    awaits_delivery: false,
                     retry: None,
                 },
             )

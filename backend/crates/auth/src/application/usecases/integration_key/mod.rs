@@ -51,9 +51,10 @@ fn require_held(
     key: &IntegrationKey,
 ) -> Result<(), UseCaseError> {
     let codes: Vec<&str> = key.permissions().iter().map(Permission::as_str).collect();
-    if !effective_codes(&codes, IMPLIED_PERMISSIONS)
-        .iter()
-        .all(|code| actor.has(code))
+    if !codes.iter().all(|code| actor.has(code))
+        || !effective_codes(&codes, IMPLIED_PERMISSIONS)
+            .iter()
+            .all(|code| actor.has(code))
     {
         return Err(UseCaseError::Forbidden("integration_key:permissions"));
     }

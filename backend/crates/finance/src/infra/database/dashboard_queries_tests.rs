@@ -664,6 +664,7 @@ async fn the_unsigned_count_equals_the_contracts_list(pool: PgPool) {
                 broker_id: None,
                 signed: Some("false".to_string()),
                 complete: None,
+                advance_balance: None,
             },
         )
         .await

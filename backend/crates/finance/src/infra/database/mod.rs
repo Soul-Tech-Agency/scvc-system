@@ -254,6 +254,8 @@ mod fiscal_note_title_tests;
 #[cfg(test)]
 mod grain_debt_tests;
 #[cfg(test)]
+mod input_delivery_tests;
+#[cfg(test)]
 mod intercompany_migration_tests;
 #[cfg(test)]
 mod intercompany_refund_migration_tests;
@@ -328,6 +330,8 @@ mod title_reversal_reader_tests;
 #[cfg(test)]
 mod transaction_correction_tests;
 #[cfg(test)]
+mod undone_bill_tests;
+#[cfg(test)]
 mod withdrawal_waiver_tests;
 
 #[cfg(test)]
@@ -342,7 +346,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 68] = [
+    const LATEST: [(&str, &str, &str); 73] = [
         (
             "20261202100000",
             include_str!(
@@ -832,6 +836,37 @@ pub(crate) mod testing {
             include_str!(
                 "../../../migrations/20270313130000_add_harvest_closing_products_company_withdrawn.down.sql"
             ),
+        ),
+        (
+            "20270315100000",
+            include_str!("../../../migrations/20270315100000_add_salary_advance_parts.up.sql"),
+            include_str!("../../../migrations/20270315100000_add_salary_advance_parts.down.sql"),
+        ),
+        (
+            "20270316100000",
+            include_str!("../../../migrations/20270316100000_add_titles_origin_live_key.up.sql"),
+            include_str!("../../../migrations/20270316100000_add_titles_origin_live_key.down.sql"),
+        ),
+        (
+            "20270316110000",
+            include_str!("../../../migrations/20270316110000_drop_titles_origin_active_key.up.sql"),
+            include_str!(
+                "../../../migrations/20270316110000_drop_titles_origin_active_key.down.sql"
+            ),
+        ),
+        (
+            "20270317100000",
+            include_str!(
+                "../../../migrations/20270317100000_add_purchase_withholding_parts.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270317100000_add_purchase_withholding_parts.down.sql"
+            ),
+        ),
+        (
+            "20270318100000",
+            include_str!("../../../migrations/20270318100000_create_input_receipts.up.sql"),
+            include_str!("../../../migrations/20270318100000_create_input_receipts.down.sql"),
         ),
     ];
 

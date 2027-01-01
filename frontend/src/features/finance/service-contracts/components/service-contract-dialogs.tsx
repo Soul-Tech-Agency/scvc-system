@@ -5,6 +5,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ApiError, isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
+import { REOPEN_TEXTS } from "../../components/contract-dialogs";
 import { isNotFound } from "../../lib/page-errors";
 import {
   useCloseServiceContract,
@@ -16,12 +17,12 @@ import { inSentence } from "../lib/names";
 
 export const SERVICE_DIALOG_TEXTS = {
   closeText:
-    "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, reabra o contrato.",
+    "Ele não recebe mais tickets nem medições. Os tickets vinculados que ainda não foram cobrados ficam sem cobrança. As medições já feitas continuam e podem ser estornadas. Para cobrar de novo, o dono precisa reabrir o contrato.",
   closeConfirm: "Encerrar contrato",
   closePending: "Encerrando…",
   closed: "Contrato encerrado.",
   reopenText:
-    "Ele volta a receber tickets e medições, e os tickets vinculados que ainda não foram cobrados podem ser cobrados. Fica registrado quem o reabriu.",
+    "Ele volta a receber tickets e medições, e os tickets vinculados que ainda não foram cobrados podem ser cobrados. Ficam registrados quem o reabriu e o motivo.",
   reopenConfirm: "Reabrir contrato",
   reopenPending: "Reabrindo…",
   reopened: "Contrato reaberto.",
@@ -105,12 +106,13 @@ export function ReopenServiceContractDialog({ target, open, onOpenChange, onDone
       confirmLabel={SERVICE_DIALOG_TEXTS.reopenConfirm}
       pendingLabel={SERVICE_DIALOG_TEXTS.reopenPending}
       variant="default"
+      reason={{ label: REOPEN_TEXTS.reason, required: REOPEN_TEXTS.reasonRequired }}
       codes={["conflict"]}
       codeHints={{ conflict: <RefreshHint onRefresh={() => { onOpenChange(false); onRefresh(); }} /> }}
-      onConfirm={async () => {
+      onConfirm={async (reason) => {
         if (!target) return;
         try {
-          await reopen.mutateAsync({ id: target.id, version: target.version });
+          await reopen.mutateAsync({ id: target.id, version: target.version, reason });
         } catch (error) {
           if (isNotFound(error)) {
             onGone();

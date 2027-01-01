@@ -42,6 +42,7 @@ use crate::infra::database::month_close_repository::PgMonthCloseRepository;
 use crate::infra::database::period_close_repository::PgPeriodCloseRepository;
 use crate::infra::database::repositories;
 use crate::infra::database::sharing_repository::PgSharingRepository;
+use crate::infra::database::title_repository::PgTitleRepository;
 
 pub const BODY_LIMIT: usize = MAX_FILE_BYTES + 64 * 1024;
 const FILE_PART: &str = "file";
@@ -71,6 +72,7 @@ pub fn statements_router(
             members,
             owners,
             Arc::new(PgSharingRepository::new(pool.clone())),
+            Arc::new(PgTitleRepository::new(pool.clone())),
         )),
         closes: Arc::new(PgPeriodCloseRepository::new(pool.clone())),
         accounts: Arc::new(PgAccountRepository::new(pool.clone())),

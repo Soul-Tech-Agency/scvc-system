@@ -6,9 +6,11 @@ Rules: `backend/crates/finance/docs/input-purchases.md` (Input purchases, InputP
 
 ## Purpose
 
-Show one purchase of supplies as it was typed and say where it stands: whether the stock already has its entries, and what conta it made. It is never edited or removed. What the page offers is the way to undo a mistake: reverse the entries in the stock, which cancels the purchase and removes its conta.
+Show one purchase of supplies as it was typed and say where it stands: whether the stock already has its entries, and what conta it made. It is never edited or removed. What the page offers is the way to undo a mistake: reverse the entries in the stock, which cancels the purchase and leaves its conta “Estornada”.
 
 It follows the anatomy of 6.15.
+
+A purchase that waited for its goods also shows "Entrega", and who only receives sees the page without values: [input-purchase-receive.md](input-purchase-receive.md).
 
 ## Layout
 
@@ -76,10 +78,12 @@ One block, always first; its title is the situation's word with the hidden prefi
 |---|---|---|
 | Registrada, the entries exist | "A compra está registrada: {total} a pagar a {fornecedor}. O estoque registrou as entradas." and the links "Ver a conta a pagar" and "Ver os movimentos" | none |
 | Registrada, the entries do not exist yet | "A compra está registrada: {total} a pagar a {fornecedor}." and the line "Aguardando o estoque: as entradas ainda não foram registradas. Costuma levar poucos segundos." | none |
-| Cancelada | "Esta compra foi cancelada e não gera conta a pagar. As entradas dela foram estornadas no estoque." | none |
+| Registrada, and nothing came yet (`delivery` `awaiting`, #107) | "A compra está registrada: {total} a pagar a {fornecedor}.", one "Falta receber: {quantidade}" for each item with something missing ("Falta receber: 3.000 kg de {produto}" in a purchase with two or more items), and the link "Ver a conta a pagar". No waiting line and no live refetch: the goods may take months | none |
+| Cancelada | "Esta compra foi cancelada e não gera conta a pagar. As entradas dela foram estornadas no estoque." When nothing had come (`awaits_delivery` with no `receipts`): "Esta compra foi cancelada e não gera conta a pagar. Nada dela tinha entrado no estoque." Under it, with `undone`: "Estornada por {nome} em {data}: {motivo}", without the name for an integration key and without ": {motivo}" when none was sent; nothing for one undone before this | none |
+| Registrada, with `undone` filled (the stock already undid it, the financeiro answers in seconds) | the line "Estornada por…" alone, and the page reads again | none |
 | Desfeita | `warning`: "O estoque estornou as entradas desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a pagar" | none |
 
-**Waiting for the stock** (6.13): while the purchase is Registrada and its entries do not exist (the movements of origin `input_purchase` are none), the page asks for the purchase and the movements every 3 seconds, up to 40 times, paused while the tab is hidden; when the entries appear a polite status says "O estoque registrou as entradas." After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
+**Waiting for the stock** (6.13): while the purchase is Registrada, isn't waiting for its goods, and its entries do not exist (the movements of origin `input_purchase` are none), the page asks for the purchase and the movements every 3 seconds, up to 40 times, paused while the tab is hidden; when the entries appear a polite status says "O estoque registrou as entradas." After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
 
 ## Content below the block
 
@@ -120,7 +124,9 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 ## Estornar compra
 
-Opens the `ReverseMovementDialog` (kind "input_purchase") of `screens/inventory/movement.md`, on any one of the purchase's entries (the page finds them with `GET /movements?origin=input_purchase&origin_id={id}`; the stock reverses all of them together). The dialog says that all the entries are reversed together and what the financeiro does. If the stock no longer has what entered (the diesel was already used), it refuses with `insufficient_stock`, and the dialog shows the line "O estoque já não tem tudo o que entrou nesta compra. Por exemplo, parte do insumo já foi usada." When the purchase is the expense of a purchase request, the page adds one line to the dialog (the shared dialog takes an optional `extra` notice, 5.2): "O pedido 012/2026 volta para “Falta lançar”." (AC-24). While the conta has a baixa the estorno is refused (`title_has_settlements`), with the link to the conta. On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
+Opens the `ReverseMovementDialog` (kind "input_purchase") of `screens/inventory/movement.md`, on any one of the purchase's entries (the page finds them with `GET /movements?origin=input_purchase&origin_id={id}`; the stock reverses all of them together). The dialog says that all the entries are reversed together and what the financeiro does. If the stock no longer has what entered (the diesel was already used), it refuses with `insufficient_stock`, and the dialog shows the line "O estoque já não tem tudo o que entrou nesta compra. Por exemplo, parte do insumo já foi usada." When the purchase is the expense of a purchase request and its conta has no baixa, the page adds one line to the dialog (the shared dialog takes an optional `extra` notice, 5.2): "O pedido 012/2026 volta para “Falta lançar”." (AC-24). While the conta has a baixa the estorno is refused (`title_has_settlements`), with the link to the conta. On success the page reloads: the badge becomes Cancelada (or Desfeita), and focus goes to the status block's heading. Call: `POST /movements/{id}/reverse` (inventory, reverse movement).
+
+**With a reason (#107, part 8a; off until the server's parts 3a and 3b: `INPUT_PURCHASE_UNDO_ASKS_REASON` in `lib/records/movements.ts`).** The dialog says "Tudo o que esta compra trouxe sai do estoque, e a conta a pagar fica “Estornada”.", then, by case, the linked nota, "O frete é removido e a conta dele também fica “Estornada”." (a carrier's freight) and the pedido's line, and asks the required "Motivo do estorno" (line breaks are kept). It sends `{ reason, scope: "purchase" }`. When the purchase waits for its goods (`awaits_delivery`) and has no entry left in the stock, the dialog says "Nada desta compra entrou no estoque. A conta a pagar fica “Estornada”." and sends `POST /input-purchases/{id}/undo` with `{ version, reason }`; so the button shows on every Registrada that waits, for who has `movement:read`; on one that entered at its register, only once the entries exist. `conflict` shows "Esta compra mudou desde que você abriu. Atualize e tente de novo." with "Atualizar"; `period_closed`, `input_purchase_awaiting_stock` and `input_purchase_not_waiting` show the API's message; all of them keep the reason. "Como corrigir" reads: "Se digitou errado, estorne a compra: tudo o que ela trouxe sai do estoque, a compra fica cancelada e a conta a pagar fica “Estornada”. Depois registre de novo. Para mudar as parcelas ou a categoria da conta, edite a conta."
 
 ## Actions
 
@@ -138,7 +144,7 @@ As built (flat names; Q34 answered):
 
 | Part | Fields |
 |---|---|
-| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`, `stock_cost`), `freight_value`, `freight_id`, `created_at` |
+| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`, `stock_cost`, `line`, `missing_quantity`), `freight_value`, `freight_id`, `created_at`, `delivery` (`awaiting`: nothing came yet; `null` for a purchase out of force) |
 | Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` |
 
 ## States and texts

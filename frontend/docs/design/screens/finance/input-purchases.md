@@ -4,6 +4,8 @@
 
 Rules: `backend/crates/finance/docs/input-purchases.md` (Input purchases, InputPurchase, InputPurchase usecases), `backend/crates/inventory/docs/tickets-and-purchases.md` (Input purchases), `backend/crates/inventory/docs/stock-balances.md` (Average cost), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 7.1, 7.2, 7.4, 8.
 
+Who has `input_receipt:create` and not `input_purchase:read` sees the list without values: [input-purchase-receive.md](input-purchase-receive.md).
+
 ## Purpose
 
 A purchase of supplies (diesel, fertilizer, seeds, parts) from a supplier, usually typed from the supplier's nota fiscal: the supplier, the items with their quantities and total costs, and how it is paid. In one step it enters the stock, with the cost that updates the average cost of each item, and it makes the conta a pagar to the supplier.
@@ -73,7 +75,7 @@ The menu button is named "Ações da compra de insumos de {fornecedor}".
 | Ver compra | always | goes to `/financeiro/compras-de-insumos/{id}` |
 | Ver conta a pagar | owner or `title:read` | goes to `/financeiro/contas-a-pagar/{title_id}` (a purchase of supplies always has one) |
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?origem=input_purchase&origem_id={id}` |
-| Estornar compra | owner or `movement:create`, and the status is Registrada | opens the `ReverseMovementDialog` (kind "input_purchase") on one of the purchase's entries |
+| Estornar compra | owner or `movement:create`, and the status is Registrada | opens the `ReverseMovementDialog` (kind "input_purchase") on one of the purchase's entries; with `INPUT_PURCHASE_UNDO_ASKS_REASON`, also without an entry (`input-purchase.md`), and only with `movement:read` |
 | Ver pedido | the purchase is the expense of a purchase request (`purchase_request_id` is not `null`) and the member is an owner or holds `purchase_request:read` | goes to `/comercial/compras/pedidos/{purchase_request_id}` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=input_purchase&registro={id}` |
 
@@ -116,3 +118,12 @@ None (no feature spec). Derived from `InputPurchase`: `list` filters by `supplie
 
 - Names (the supplier, the category, each item's product with its category, sub-item, and unit) and the `total` come with each purchase (Q34 answered). The list gives no total of the filter (Q35).
 - The row action "Ver movimentos" lists the purchase's entries through the stock's `origin` filter, whose value is the API's (`input_purchase`), as `GET /movements` takes it.
+
+## Delivery
+
+Shown while `input_receipts_active` of `GET /finance/settings` is `true`, and also with it `false` or missing when the list brings a purchase that waited for its goods (`awaits_delivery`) or `entrega` is in the address (AC-57). Otherwise the list is the one above, with no request besides the settings. With the switch off, a waiting purchase outside the period is only noticed when the period brings it.
+
+- **Situação:** under the badge of a purchase Registrada and not undone, its `delivery` as text: "Falta receber", "Recebida em parte", "Recebida", "Recebida com diferença" (with `TriangleAlert`, `aria-hidden`), "Não recebida"; `null` shows none. On the phone, below the items.
+- **Filter "Entrega":** "Todas" · "Falta receber" (also brings "Recebida em parte"). URL `entrega=falta`; API `pending_delivery=true`.
+- **"Falta receber em {n} compras"** ("em 1 compra"), a link under the count of the list, over every purchase of the company (`meta.total` of `pending_delivery=true&per_page=1`). It opens the list with that filter, "Todo o período" and no other filter, and the focus goes to the title. Hidden with none, with the filter on, while it loads, and when its read fails.
+- **Texts** (only while the switch is `true`): "Diesel, adubo, sementes e peças que a companhia compra. Cada compra gera a conta a pagar ao fornecedor e entra no estoque na compra ou na chegada."; empty: "Registre aqui o diesel, o adubo, as sementes e as peças que a companhia compra. Cada compra gera a conta a pagar e entra no estoque na compra ou quando chegar."

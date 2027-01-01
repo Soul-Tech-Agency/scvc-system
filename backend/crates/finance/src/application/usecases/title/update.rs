@@ -17,8 +17,8 @@ use crate::application::usecases::purchase_request_expense::{
     named_by, refuse_payroll, title_changed,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_machine, require_partner,
-    require_planting,
+    Labels, Ports, Repositories, invalid, load_labels, named_category, refuse_hidden_pay,
+    require_machine, require_partner, require_planting,
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::settlement::Settlement;
@@ -106,6 +106,7 @@ impl UpdateTitleUseCase {
         request: UpdateTitleRequest,
     ) -> Result<UpdateTitleResponse, UseCaseError> {
         actor.require("title:update")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "title").await?;
         capped_installments(request.installments.as_deref().unwrap_or_default())?;
 
         let stored = self
@@ -115,6 +116,18 @@ impl UpdateTitleUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
         check_version(&stored, request.version)?;
+        let reversed: BTreeMap<i16, i64> =
+            if matches!(stored.origin(), TitleOrigin::MonthlyWithholding(_)) {
+                self.repositories
+                    .settlements
+                    .not_charged_shares(actor.company_id(), &[stored.id()])
+                    .await?
+                    .into_iter()
+                    .map(|share| (share.installment_number, share.reversed))
+                    .collect()
+            } else {
+                BTreeMap::new()
+            };
         let payroll = stored.origin().is_intercompany()
             && may_be_payroll(&self.repositories, actor, &stored).await?;
         let hidden = payroll && !sees_payroll(actor);
@@ -142,12 +155,7 @@ impl UpdateTitleUseCase {
             && category_id != title.category_id()
         {
             title.check_category_change()?;
-            let category = self
-                .repositories
-                .categories
-                .find(actor.company_id(), category_id)
-                .await?
-                .ok_or(UseCaseError::NotFound("category"))?;
+            let category = named_category(&self.repositories, actor, category_id).await?;
             title.kind().check_category(category.kind())?;
             if category.is_payroll() {
                 refuse_payroll(
@@ -191,7 +199,7 @@ impl UpdateTitleUseCase {
                     "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.",
                 ));
             }
-            let replaced = title.replace_installments(drafts);
+            let replaced = title.redate(reversed.values().sum(), drafts);
             crate::application::usecases::not_charged::origin_guard::checked(
                 &self.repositories,
                 actor.company_id(),
@@ -260,7 +268,7 @@ impl UpdateTitleUseCase {
             }
             changes
                 .periods
-                .extend(changed_due_months(&stored, &title, reclassified));
+                .extend(changed_due_months(&stored, &title, reclassified, &reversed));
             changes.titles.push(Stored::Changed(title.clone()));
             if title.amount() != stored.amount() {
                 changes.events.extend(title_changed(actor, &title, true));
@@ -362,28 +370,43 @@ impl UpdateTitleUseCase {
     }
 }
 
-/// The months of the bill's installments without a settlement that change: all of them with its
-/// category, planting or partner, only those of the changed installments otherwise. Its
-/// description changes nothing of a month.
-fn changed_due_months(stored: &Title, title: &Title, reclassified: bool) -> Vec<PeriodTouch> {
+/// The months of the bill's installments that change, before and after, and, with its category,
+/// planting or partner, of every installment nothing was paid on: what `reversed` took from a
+/// month's guide, by installment, is no payment. Its description changes nothing of a month.
+fn changed_due_months(
+    stored: &Title,
+    title: &Title,
+    reclassified: bool,
+    reversed: &BTreeMap<i16, i64>,
+) -> Vec<PeriodTouch> {
     let whole = reclassified || title.partner_id() != stored.partner_id();
     let by_month = |title: &Title| {
         let mut months: BTreeMap<NaiveDate, Vec<(NaiveDate, i64)>> = BTreeMap::new();
         for installment in title.installments() {
-            if installment.settled() == 0 {
-                months
-                    .entry(first_of_month(installment.due_on()))
-                    .or_default()
-                    .push((installment.due_on(), installment.amount()));
-            }
+            months
+                .entry(first_of_month(installment.due_on()))
+                .or_default()
+                .push((installment.due_on(), installment.amount()));
         }
         months
+    };
+    let unpaid = |month: NaiveDate| {
+        stored
+            .installments()
+            .iter()
+            .chain(title.installments())
+            .filter(|installment| first_of_month(installment.due_on()) == month)
+            .any(|installment| {
+                installment.settled() == 0
+                    || (installment.open() > 0
+                        && reversed.get(&installment.number()) == Some(&installment.settled()))
+            })
     };
     let (before, after) = (by_month(stored), by_month(title));
     before
         .keys()
         .chain(after.keys())
-        .filter(|&month| whole || before.get(month) != after.get(month))
+        .filter(|&month| before.get(month) != after.get(month) || (whole && unpaid(*month)))
         .map(|month| PeriodTouch::month(title.company_id(), *month))
         .collect()
 }
@@ -422,6 +445,69 @@ mod tests {
                 amount: second,
             },
         ]
+    }
+
+    #[test]
+    fn what_a_reversal_took_is_no_payment_and_what_was_paid_locks_no_due_month() {
+        let bill = |origin| {
+            let mut bill = Title::new(TitleDraft {
+                company_id: Uuid::now_v7(),
+                kind: TitleKind::Payable,
+                partner_id: Some(Uuid::now_v7()),
+                description: "Funrural retido em 03/2026",
+                category_id: Uuid::now_v7(),
+                origin,
+                installments: drafts(&split(600, 400)),
+            })
+            .unwrap();
+            bill.settle(1, 200).unwrap();
+            bill
+        };
+        let locked = |stored: &Title, title: &Title, reclassified, reversed: &[(i16, i64)]| {
+            changed_due_months(
+                stored,
+                title,
+                reclassified,
+                &reversed.iter().copied().collect(),
+            )
+            .into_iter()
+            .map(|touch| touch.month)
+            .collect::<Vec<_>>()
+        };
+        let (april, may, june) = (date("2026-04-01"), date("2026-05-01"), date("2026-06-01"));
+
+        let guide = bill(TitleOrigin::MonthlyWithholding(Uuid::now_v7()));
+        assert_eq!(
+            locked(&guide, &guide, true, &[(1, 200)]),
+            [april, may, april, may]
+        );
+        assert_eq!(locked(&guide, &guide, true, &[(1, 199)]), [may, may]);
+        assert!(locked(&guide, &guide, false, &[(1, 200)]).is_empty());
+
+        let mut moved = guide.clone();
+        moved
+            .redate(
+                200,
+                vec![
+                    InstallmentDraft {
+                        due_on: date("2026-05-10"),
+                        amount: 600,
+                    },
+                    InstallmentDraft {
+                        due_on: date("2026-06-10"),
+                        amount: 400,
+                    },
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            locked(&guide, &moved, false, &[(1, 200)]),
+            [april, may, may, june]
+        );
+
+        let manual = bill(TitleOrigin::Manual);
+        assert_eq!(locked(&manual, &manual, true, &[]), [may, may]);
+        assert!(locked(&manual, &manual, false, &[]).is_empty());
     }
 
     #[tokio::test]

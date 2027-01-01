@@ -143,6 +143,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Pagar com a conta de outra companhia (picker, aviso, rótulos, estorno nos dois lados, permissão; #78) | none (changes the settlement dialog, the conta, the lists and the extrato) | `screens/finance/intercompany-payment.md` |
 | Pagar com o cartão de crédito de outra companhia, reembolsar e estornar (#146) | none (changes the settlement dialog, the conta, the card's bill and the extrato) | `screens/finance/intercompany-card.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
+| Receber uma compra de insumos, estornar um recebimento, e as telas sem valores de quem só recebe | none (changes `/financeiro/compras-de-insumos` and `/{id}`) | `screens/finance/input-purchase-receive.md` |
 | Previsão do caixa (FIN-S4) | `/financeiro/previsao` | `screens/finance/cash-forecast.md` |
 | Fechamento: lista dos meses (#129) | `/financeiro/fechamento` | `screens/finance/period-close-months.md` |
 | Fechamento de um mês (contas, trava, histórico) | `/financeiro/fechamento/{aaaa-mm}` | `screens/finance/period-close-month.md` |
@@ -204,6 +205,7 @@ Batch 1 (backlog #26 to #29): taxes withheld from grain purchases, a broker on c
 | Nota do produtor e impostos de uma compra | `/comercial/compras/{id}/impostos` | `screens/finance/purchase-withholding-form.md` |
 | Impostos retidos de um parceiro (how each tax is withheld from a producer) | `/parceiros/{id}/impostos-retidos` | `screens/party/producer-withholdings.md` |
 | Comissões (the brokers' commissions, with the totals) | `/financeiro/comissoes` | `screens/finance/commissions.md` |
+| Devoluções de corretor (a paid commission of an undone load: confirm, refuse, history) | `/financeiro/comissoes/devolucoes` | `screens/finance/broker-debits.md` |
 | Definir a data de pagamento ao corretor (a dialog opened from a contract and from the commissions) | none | `screens/finance/broker-due-date-dialog.md` |
 | Mudar ou dar o número do contrato (a dialog opened from a contract's page, also a closed one) | none | `screens/finance/contract-number-dialog.md` |
 | Contas para pagamento de um parceiro | `/parceiros/{id}/contas-para-pagamento` | `screens/party/payment-accounts.md` |

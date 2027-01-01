@@ -1,6 +1,7 @@
 mod account;
 mod attach_targets;
 mod board_price;
+mod broker_debit;
 mod card;
 mod card_bill;
 mod card_entry;
@@ -89,6 +90,7 @@ use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 
 pub use attach_targets::attach_targets_router;
 pub use card_preview::card_preview_router;
+pub use employee_payment::{with_month_key, with_salary_launches};
 pub use intercompany_not_charged::{intercompany_not_charged_router, with_owner_directory};
 pub use sale::with_fiscal_notes;
 pub use sharing::sharing_router;
@@ -282,8 +284,28 @@ pub fn router(
         .route("/contracts/{id}/close", post(contract::close))
         .route("/contracts/{id}/advances", post(contract_advance::register))
         .route(
+            "/contracts/{id}/advances/link",
+            post(contract_advance::link),
+        )
+        .route(
+            "/contracts/{id}/advances/linkable-transactions",
+            get(contract_advance::linkable),
+        )
+        .route(
             "/contract-advances/{id}/reverse",
             post(contract_advance::reverse),
+        )
+        .route(
+            "/contracts/{id}/advance-returns",
+            post(contract_advance::give_back),
+        )
+        .route(
+            "/contract-advance-returns/{id}/reverse",
+            post(contract_advance::undo_return),
+        )
+        .route(
+            "/titles/{id}/advance-deductions",
+            post(contract_advance::deduct),
         )
         .route("/contracts/{id}/reopen", post(contract::reopen))
         .route("/contracts/{id}/restore", post(contract::restore))
@@ -404,11 +426,32 @@ pub fn router(
         )
         .route("/input-purchases/alike", get(input_purchase::alike))
         .route("/input-purchases/{id}", get(input_purchase::get))
+        .route("/input-purchases/{id}/undo", post(input_purchase::undo))
+        .route(
+            "/input-purchases/{id}/receipts",
+            post(input_purchase::receive),
+        )
+        .route(
+            "/input-purchases/{id}/closings",
+            post(input_purchase::close_rest),
+        )
+        .route(
+            "/input-purchases/{id}/closings/{closing_id}/reopen",
+            post(input_purchase::reopen_rest),
+        )
         .route(
             "/employee-payments",
             post(employee_payment::register).get(employee_payment::list),
         )
         .route("/employee-payments/summary", get(employee_payment::summary))
+        .route(
+            "/employee-payments/advance-split",
+            get(employee_payment::advance_split),
+        )
+        .route(
+            "/employee-payments/month-salary",
+            get(employee_payment::month_salary),
+        )
         .route("/employee-payments/{id}", get(employee_payment::get))
         .route(
             "/employee-payments/{id}/cancel",
@@ -433,6 +476,10 @@ pub fn router(
                 .patch(freight::update)
                 .delete(freight::remove),
         )
+        .route("/broker-debits", get(broker_debit::list))
+        .route("/broker-debits/{id}", get(broker_debit::get))
+        .route("/broker-debits/{id}/confirm", post(broker_debit::confirm))
+        .route("/broker-debits/{id}/decline", post(broker_debit::decline))
         .route("/commissions", get(commission::list))
         .route("/commissions/{id}", get(commission::get))
         .route("/quality-standards", get(quality_standard::list))
@@ -1050,7 +1097,12 @@ pub struct StatementsApiDoc;
         encontro_list::export,
         encontro_list::authors,
         contract_advance::register,
+        contract_advance::linkable,
+        contract_advance::link,
+        contract_advance::deduct,
         contract_advance::reverse,
+        contract_advance::give_back,
+        contract_advance::undo_return,
         partner_credit::use_on_bill,
         partner_credit::give_back,
         partner_credit::undo,
@@ -1164,6 +1216,10 @@ pub struct StatementsApiDoc;
         input_purchase::list,
         input_purchase::alike,
         input_purchase::get,
+        input_purchase::undo,
+        input_purchase::receive,
+        input_purchase::close_rest,
+        input_purchase::reopen_rest,
         contracts_totals::totals,
         harvest_position::position,
         harvest_closing::preview,
@@ -1175,6 +1231,8 @@ pub struct StatementsApiDoc;
         employee_payment::register,
         employee_payment::list,
         employee_payment::summary,
+        employee_payment::advance_split,
+        employee_payment::month_salary,
         employee_payment::get,
         employee_payment::cancel,
         employee_payment::deduct_advances,
@@ -1199,6 +1257,10 @@ pub struct StatementsApiDoc;
         withholding::guides,
         withholding::guides_waiting,
         withholding::purchases_waiting,
+        broker_debit::list,
+        broker_debit::get,
+        broker_debit::confirm,
+        broker_debit::decline,
         commission::list,
         commission::get,
         quality_standard::list,
@@ -1219,6 +1281,10 @@ pub struct StatementsApiDoc;
         shareholder::CompanyOwesData,
         shareholder::PaidBillsData,
         shareholder::OpenReceivablesData,
+        shareholder::AdvanceLineData,
+        shareholder::AdvancesOwedData,
+        shareholder::ReturnLineData,
+        shareholder::ReturnsData,
         shareholder::GrainDebtsData,
         shareholder::ShareholderOwesData,
         shareholder::PositionNetData,
@@ -1416,7 +1482,7 @@ pub struct StatementsApiDoc;
         service_contract::ServiceLineBody,
         service_contract::RegisterServiceContractBody,
         service_contract::UpdateServiceContractBody,
-        service_contract::ServiceContractVersionBody,
+        service_contract::ServiceContractReopenBody,
         service_contract::ServiceLineData,
         service_contract::ServiceFiguresData,
         service_contract::FlaggedTicketData,
@@ -1526,7 +1592,16 @@ pub struct StatementsApiDoc;
         input_purchase::InputPurchaseItemBody,
         input_purchase::PaidFromBody,
         input_purchase::RegisterInputPurchaseBody,
+        input_purchase::UndoInputPurchaseBody,
+        input_purchase::RegisterInputReceiptItemBody,
+        input_purchase::RegisterInputReceiptBody,
+        input_purchase::CloseInputRestBody,
+        input_purchase::ReopenInputRestBody,
         input_purchase::InputPurchaseItemData,
+        input_purchase::InputUndoData,
+        input_purchase::InputReceiptItemData,
+        input_purchase::InputReceiptData,
+        input_purchase::InputPurchaseClosingData,
         input_purchase::InputPurchaseData,
         input_purchase::InputPurchaseBody,
         input_purchase::InputPurchaseListBody,
@@ -1584,6 +1659,9 @@ pub struct StatementsApiDoc;
         receiving_capacity::ReceivingCapacityBody,
         employee_payment::RegisterEmployeePaymentBody,
         employee_payment::EmployeePaymentData,
+        employee_payment::AdvanceCarryData,
+        employee_payment::AdvanceDeductionData,
+        employee_payment::OtherMonthAdvanceData,
         employee_payment::EmployeePaymentBody,
         employee_payment::SalaryLineData,
         employee_payment::SalaryLineBody,
@@ -1602,6 +1680,12 @@ pub struct StatementsApiDoc;
         employee_payment::EmployeePaymentListBody,
         employee_payment::EmployeeMonthData,
         employee_payment::EmployeePaymentSummaryBody,
+        employee_payment::AdvanceSplitPartData,
+        employee_payment::AdvanceSplitData,
+        employee_payment::NoDeductionReasonData,
+        employee_payment::AdvanceSplitBody,
+        employee_payment::MonthSalaryData,
+        employee_payment::MonthSalaryBody,
         freight::FreightPaymentBody,
         freight::RegisterFreightBody,
         freight::UpdateFreightBody,
@@ -1644,6 +1728,14 @@ pub struct StatementsApiDoc;
         withholding::PurchaseWaitingForNoteData,
         withholding::PurchaseWaitingForNoteListBody,
         purchase::CompetenceWarningData,
+        broker_debit::BrokerDebitChangeData,
+        broker_debit::BrokerDebitData,
+        broker_debit::BrokerDebitEventData,
+        broker_debit::BrokerDebitDetailData,
+        broker_debit::BrokerDebitBody,
+        broker_debit::BrokerDebitListBody,
+        broker_debit::ConfirmBrokerDebitBody,
+        broker_debit::DeclineBrokerDebitBody,
         commission::CommissionData,
         commission::CommissionBody,
         commission::CommissionTotalsData,

@@ -774,6 +774,21 @@ mod tests {
     }
 
     #[test]
+    fn every_period_is_read_when_sent_and_when_stored() {
+        for period in ["this_month", "last_month", "this_year", "last_year"] {
+            let state = json!({
+                "cards": [chart_json("expenses_by_category", json!({ "period": period }))],
+            });
+
+            let layout = stored_layout(state.clone()).unwrap();
+
+            assert!(matches!(layout.slots(), [Slot::Chart(_)]), "{period}");
+            assert_eq!(layout_state(&layout), state);
+            assert!(send(state["cards"].clone()).is_ok(), "{period}");
+        }
+    }
+
+    #[test]
     fn a_bad_option_is_refused_on_its_own_field() {
         let id = Uuid::now_v7();
         for (chart, options, name) in [

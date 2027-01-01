@@ -50,7 +50,7 @@ use crate::application::usecases::ticket::update::{
 };
 use crate::application::usecases::ticket::without_harvest::ChooseWithoutHarvestRequest;
 use crate::application::usecases::ticket::{
-    TicketLabels, sees_balance_quantity, sees_exit, sees_title_amounts,
+    TicketLabels, link_amounts, sees_balance_quantity, sees_exit,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -74,7 +74,9 @@ use crate::enterprise::value_objects::scale_review::{
 };
 use crate::enterprise::value_objects::scale_review::{RedoMatch, RedoStatus, ScaleChangeStatus};
 use crate::enterprise::value_objects::stock_status::StockStatus;
-use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkKind, TitleRole};
+use crate::enterprise::value_objects::ticket_link::{
+    LinkAmounts, TicketLink, TicketLinkKind, TitleRole,
+};
 use crate::enterprise::value_objects::weights::kilograms;
 use crate::infra::database::field_changes::value_json;
 
@@ -687,7 +689,7 @@ impl ScaleChangeData {
         ticket: &Ticket,
         change: &ScaleChange,
         labels: &TicketLabels,
-        amounts_visible: bool,
+        amounts: LinkAmounts,
     ) -> Self {
         Self {
             closed_month: labels
@@ -713,13 +715,7 @@ impl ScaleChangeData {
             links: change
                 .links()
                 .iter()
-                .map(|link| {
-                    if amounts_visible {
-                        TicketLinkData::new(link)
-                    } else {
-                        TicketLinkData::new(&link.without_amounts())
-                    }
-                })
+                .map(|link| TicketLinkData::new(&link.showing(amounts)))
                 .collect(),
             links_checked_at: change.links_checked_at(),
             automatic: change.automatic(),
@@ -1022,6 +1018,10 @@ pub struct TicketLinkDetailData {
     title_amount_cents: Option<i64>,
     #[schema(required = true)]
     title_settled_cents: Option<i64>,
+    /// The part of `title_settled_cents` deducted from a contract's advance, which goes back to it
+    /// when the posting is undone; absent when nothing is
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title_advance_cents: Option<i64>,
     #[schema(required = true, example = "1520")]
     number: Option<String>,
     #[schema(required = true, example = "1")]
@@ -1055,6 +1055,7 @@ impl TicketLinkData {
                 title_role: detail.title_role.map(Into::into),
                 title_amount_cents: detail.title_amount_cents,
                 title_settled_cents: detail.title_settled_cents,
+                title_advance_cents: detail.title_advance_cents,
                 number: detail.number.clone(),
                 series: detail.series.clone(),
                 status: detail.status.clone(),
@@ -1209,7 +1210,7 @@ impl ScaleRemovalData {
         removal: &ScaleRemoval,
         labels: &TicketLabels,
         with_events: bool,
-        amounts_visible: bool,
+        amounts: LinkAmounts,
     ) -> Self {
         let reason_set_by = removal
             .reason()
@@ -1233,13 +1234,7 @@ impl ScaleRemovalData {
             links: removal
                 .links()
                 .iter()
-                .map(|link| {
-                    if amounts_visible {
-                        TicketLinkData::new(link)
-                    } else {
-                        TicketLinkData::new(&link.without_amounts())
-                    }
-                })
+                .map(|link| TicketLinkData::new(&link.showing(amounts)))
                 .collect(),
             links_checked_at: removal.links_checked_at(),
             reason: removal.reason().map(|reason| reason.code().into()),
@@ -1579,7 +1574,7 @@ impl TicketData {
         ticket: &Ticket,
         labels: &TicketLabels,
         quantity_visible: bool,
-        amounts_visible: bool,
+        amounts: LinkAmounts,
         with_history: bool,
         actor: &Actor,
     ) -> Self {
@@ -1739,22 +1734,22 @@ impl TicketData {
             alerted_at: stock.alerted_at(),
             scale_removal: ticket
                 .latest_scale_removal()
-                .map(|removal| ScaleRemovalData::new(removal, labels, false, amounts_visible)),
+                .map(|removal| ScaleRemovalData::new(removal, labels, false, amounts)),
             scale_removals: with_history.then(|| {
                 ticket
                     .scale_removals()
                     .iter()
-                    .map(|removal| ScaleRemovalData::new(removal, labels, true, amounts_visible))
+                    .map(|removal| ScaleRemovalData::new(removal, labels, true, amounts))
                     .collect()
             }),
             scale_change: ticket
                 .latest_scale_change()
-                .map(|change| ScaleChangeData::new(ticket, change, labels, amounts_visible)),
+                .map(|change| ScaleChangeData::new(ticket, change, labels, amounts)),
             scale_changes: with_history.then(|| {
                 ticket
                     .scale_changes()
                     .iter()
-                    .map(|change| ScaleChangeData::new(ticket, change, labels, amounts_visible))
+                    .map(|change| ScaleChangeData::new(ticket, change, labels, amounts))
                     .collect()
             }),
             scale_redos: None,
@@ -1834,7 +1829,7 @@ impl TicketBody {
                 ticket,
                 labels,
                 sees_balance_quantity(actor),
-                sees_title_amounts(actor),
+                link_amounts(actor),
                 reads,
                 actor,
             )
@@ -1977,7 +1972,7 @@ fn catch_up_id(actor: &Actor, headers: &HeaderMap) -> Result<Option<String>, Reg
         description = "A finished ticket, as the scale automation sends it. `changed_at_scale_at` is optional: the time of the scale log's mark that announced a change, kept on the change it opens. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it"
     ),
     responses(
-        (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 have no name of the scale, a participant, the linked product or a person, nor who answers for the scale or the linked product's category and unit; the list of corrections of a corrected ticket is empty, and no mark, decision, or change or deletion at the scale is shown", body = TicketBody),
+        (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 have no name of the scale, a participant, the linked product or a person, nor who answers for the scale or the linked product's category, subcategory and unit; the list of corrections of a corrected ticket is empty, and no mark, decision, or change or deletion at the scale is shown", body = TicketBody),
         (status = 200, description = "The scale already sent this ticket. The ticket as it is now, unchanged, with an `event_id` already applied and the same data; with a new `event_id` and the data the scale sent last or the ticket's current data; or without `event_id` and the data as first sent, as last sent, or as it is now after a correction. With other data, the ticket updated with them, with a correction without a user (\"Corrigido pela balança\"), and checked for the stock again", body = TicketBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
@@ -2114,7 +2109,7 @@ pub async fn list(
         )
         .await?;
     let quantity_visible = sees_balance_quantity(&actor);
-    let amounts_visible = sees_title_amounts(&actor);
+    let amounts = link_amounts(&actor);
     Ok(Json(TicketListBody {
         data: response
             .data
@@ -2124,7 +2119,7 @@ pub async fn list(
                     ticket,
                     &response.labels,
                     quantity_visible,
-                    amounts_visible,
+                    amounts,
                     false,
                     &actor,
                 );
@@ -2217,7 +2212,7 @@ pub async fn list_refused(
         )
         .await?;
     let quantity_visible = sees_balance_quantity(&actor);
-    let amounts_visible = sees_title_amounts(&actor);
+    let amounts = link_amounts(&actor);
     Ok(Json(RefusedTicketListBody {
         data: response
             .data
@@ -2227,7 +2222,7 @@ pub async fn list_refused(
                     &refused.ticket,
                     &response.labels,
                     quantity_visible,
-                    amounts_visible,
+                    amounts,
                     false,
                     &actor,
                 );
@@ -2845,7 +2840,7 @@ pub struct TicketLinkListBody {
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
     responses(
-        (status = 200, description = "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`", body = TicketLinkListBody),
+        (status = 200, description = "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null`, and `title_advance_cents` absent, without `title:read`; `title_advance_cents` is absent without `contract:read` too; and the received note's `reference` (its number) without `invoice:read`", body = TicketLinkListBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -2861,18 +2856,12 @@ pub async fn links(
     let response = usecase
         .handle(&actor, ListTicketLinksRequest { id })
         .await?;
-    let amounts_visible = sees_title_amounts(&actor);
+    let amounts = link_amounts(&actor);
     Ok(Json(TicketLinkListBody {
         data: response
             .data
             .iter()
-            .map(|link| {
-                if amounts_visible {
-                    TicketLinkData::new(link)
-                } else {
-                    TicketLinkData::new(&link.without_amounts())
-                }
-            })
+            .map(|link| TicketLinkData::new(&link.showing(amounts)))
             .collect(),
         undo_refused: response.undo_refused,
     }))

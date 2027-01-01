@@ -169,7 +169,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
 });
 
 test.describe("The estorno dialog with the keyboard only", () => {
-  test("opens on Cancelar, closes with Escape back on Estornar, and confirms with Enter", { tag: "@visual" }, async ({ page }) => {
+  test("opens on Cancelar, closes with Escape back on Estornar, asks for the reason, and confirms with Enter", { tag: "@visual" }, async ({ page }) => {
     // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
     test.slow();
     let reversed = false;
@@ -202,6 +202,15 @@ test.describe("The estorno dialog with the keyboard only", () => {
     await page.keyboard.press("Tab");
     await expect(dialog.getByRole("button", { name: "Estornar" })).toBeFocused();
     await page.keyboard.press("Enter");
+    const reason = dialog.getByRole("textbox", { name: "Motivo do estorno" });
+    await expect(reason).toBeFocused();
+    await expect(reason).toHaveAccessibleDescription("Informe o motivo do estorno.");
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.keyboard.type("Lançada por engano");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Estornar" })).toBeFocused();
+    await page.keyboard.press("Enter");
 
     await expect(page.getByText("Compra estornada.")).toBeVisible();
     await expect(dialog).toBeHidden();
@@ -219,6 +228,7 @@ test.describe("The estorno dialog with the keyboard only", () => {
 
     await page.getByRole("button", { name: "Estornar" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Estornar a compra de Soja?" });
+    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada por engano");
     await dialog.getByRole("button", { name: "Estornar" }).click();
 
     await expect(dialog.getByText("Saldo insuficiente.")).toBeVisible();

@@ -4,7 +4,7 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::payment_month;
-use super::{Repositories, brl, period_lock, rule};
+use super::{Repositories, brl, invalid, period_lock, rule};
 use crate::application::repositories::traits::document_repository::{
     DocumentView, RefundFile, RefundProof, TargetInfo,
 };
@@ -57,21 +57,32 @@ pub fn require(
         (RefundProof::OfThePayment, _) => Err(proof_of_the_payment()),
         (RefundProof::Missing, None) => Err(rule(
             "refund_proof_required",
-            "Anexe o comprovante de que o dinheiro foi devolvido. Se a baixa foi digitada por engano e nenhum dinheiro saiu nem entrou, marque essa opção e escreva o motivo.",
+            "Anexe o comprovante de que o dinheiro foi devolvido. Se a baixa foi digitada por engano e nenhum dinheiro saiu nem entrou, ou se o pagamento existe e foi lançado com dado errado, marque essa opção e escreva o motivo.",
         )),
         (RefundProof::Missing, Some(company)) => Err(UseCaseError::Domain(DomainError::Rule {
             code: "refund_proof_required",
             message: format!(
-                "Falta o comprovante de que o dinheiro foi devolvido. Anexe o comprovante na baixa, na companhia {company}, antes de estornar. Se a baixa foi digitada por engano e nenhum dinheiro saiu nem entrou, marque essa opção e escreva o motivo."
+                "Falta o comprovante de que o dinheiro foi devolvido. Anexe o comprovante na baixa, na companhia {company}, antes de estornar. Se a baixa foi digitada por engano e nenhum dinheiro saiu nem entrou, ou se o pagamento existe e foi lançado com dado errado, marque essa opção e escreva o motivo."
             ),
         })),
     }
 }
 
-/// The reason of a reversal. Where the person states that the payment was typed by mistake and no
-/// money moved, it is all there is instead of the proof (user, 2026-12-30), so it is never short.
-pub fn reason_of_reversal(input: &str, no_money_moved: bool) -> Result<String, DomainError> {
-    if no_money_moved {
+/// Only one of the two can be true of the same payment.
+pub fn refuse_two_statements(no_money_moved: bool, wrong_data: bool) -> Result<(), UseCaseError> {
+    if no_money_moved && wrong_data {
+        return Err(invalid(
+            "wrong_data",
+            "Escolha só uma opção: ou nenhum dinheiro saiu nem entrou, ou o pagamento existe e foi lançado com dado errado. Nada foi estornado.",
+        ));
+    }
+    Ok(())
+}
+
+/// The reason of a reversal. Where the person states that no money moved, or that the payment exists
+/// and was typed with wrong data, it is all there is instead of the proof, so it is never short.
+pub fn reason_of_reversal(input: &str, stated: bool) -> Result<String, DomainError> {
+    if stated {
         explained_reversal(input)
     } else {
         reversal_reason(input)
@@ -293,6 +304,129 @@ mod tests {
             reversal
                 .personal_fields
                 .contains(&"/reversal_reason".to_string())
+        );
+    }
+
+    async fn typed_with_wrong_data(
+        kit: &Kit,
+        actor: &Actor,
+        settlement: &Settlement,
+        reason: &str,
+    ) -> Result<(), UseCaseError> {
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .asking_refund_proof()
+            .stating_wrong_data(true)
+            .handle(
+                actor,
+                RemoveSettlementRequest {
+                    id: settlement.id(),
+                    reason: reason.to_string(),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    #[tokio::test]
+    async fn a_payment_typed_with_wrong_data_is_reversed_with_the_reason_and_has_its_own_action() {
+        let kit = Kit::new();
+        let (_, settlement) = paid(&kit, TitleOrigin::Sale(Uuid::now_v7())).await;
+        let clerk = kit.member(&["settlement:delete"]);
+
+        let short = typed_with_wrong_data(&kit, &clerk, &settlement, "engano").await;
+        assert!(is_invalid(&short, "reason"), "{short:?}");
+        typed_with_wrong_data(&kit, &clerk, &settlement, "O valor era outro.")
+            .await
+            .unwrap();
+
+        let saved = kit.store.state().settlements[0].clone();
+        assert!(saved.is_removed() && !saved.no_money_moved());
+        let actions = kit.store.actions();
+        let reversal = actions
+            .iter()
+            .find(|action| action.action == "finance.settlement.remove_wrong_data")
+            .unwrap();
+        let after = reversal.after.as_ref().unwrap();
+        assert_eq!(after["wrong_data"], true);
+        assert_eq!(after["reversal_reason"], "O valor era outro.");
+        assert_eq!(reversal.personal_fields, ["/reversal_reason"]);
+    }
+
+    #[tokio::test]
+    async fn wrong_data_passes_no_key_no_permission_no_company_and_no_closed_month() {
+        let kit = Kit::new();
+        let (account, settlement) = paid(&kit, TitleOrigin::Sale(Uuid::now_v7())).await;
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            kit.company_id,
+            ["settlement:delete".to_string()].into(),
+        );
+        let clerk = kit.member(&["settlement:create"]);
+        let stranger = owner(Uuid::now_v7());
+
+        let key = typed_with_wrong_data(&kit, &key, &settlement, MISTAKE).await;
+        let clerk = typed_with_wrong_data(&kit, &clerk, &settlement, MISTAKE).await;
+        let stranger = typed_with_wrong_data(&kit, &stranger, &settlement, MISTAKE).await;
+        kit.store
+            .close_period(kit.company_id, account.id(), date("2026-04-01"));
+        let closed = typed_with_wrong_data(&kit, &kit.owner(), &settlement, MISTAKE).await;
+
+        assert!(matches!(key, Err(UseCaseError::Forbidden("user"))));
+        assert!(matches!(
+            clerk,
+            Err(UseCaseError::Forbidden("settlement:delete"))
+        ));
+        assert!(matches!(
+            stranger,
+            Err(UseCaseError::NotFound("settlement"))
+        ));
+        assert!(matches!(closed, Err(UseCaseError::PeriodClosed { .. })));
+        assert!(!kit.store.state().settlements[0].is_removed());
+    }
+
+    #[tokio::test]
+    async fn wrong_data_goes_with_no_other_statement_no_credit_and_no_offset() {
+        let kit = Kit::new();
+        let (_, settlement) = paid(&kit, TitleOrigin::Sale(Uuid::now_v7())).await;
+        let offset = Settlement::offset(
+            kit.company_id,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            1,
+            1_000,
+            date("2026-04-10"),
+        )
+        .unwrap();
+        kit.store
+            .seed(|state| state.settlements.push(offset.clone()));
+
+        for (id, no_money, credit) in [
+            (settlement.id(), true, false),
+            (settlement.id(), false, true),
+            (offset.id(), false, false),
+        ] {
+            let result = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .stating_wrong_data(true)
+                .stating_no_money_moved(no_money)
+                .keeping_as_credit(credit)
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id,
+                        reason: MISTAKE.to_string(),
+                    },
+                )
+                .await
+                .map(|_| ());
+            assert!(is_invalid(&result, "wrong_data"), "{result:?}");
+        }
+        assert!(
+            kit.store
+                .state()
+                .settlements
+                .iter()
+                .all(|settlement| !settlement.is_removed())
         );
     }
 

@@ -647,6 +647,31 @@ describe("ReconciliationPage", () => {
     expect(screen.queryByRole("link", { name: nb("Abrir lançamento de 20/07/2026, −R$ 47,00") })).not.toBeInTheDocument();
   });
 
+  it("shows a payroll row the member may not see by date and amount, and still lets it be matched (#158)", async () => {
+    const hidden = { description: "Pagamento de pessoal", category_name: null, payroll_hidden: true };
+    serveDefaults(() =>
+      aReconciliation({
+        missing_in_statement: [aSystemRow(hidden)],
+        matched: [aMatch({ transactions: [aSystemRow({ ...hidden, transaction_id: "t-matched" })] })],
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />);
+
+    const rows = await screen.findByRole("table", { name: "Lançamentos do sistema que faltam no extrato" });
+    expect(within(rows).getByText("Pagamento de pessoal")).toBeInTheDocument();
+    expect(within(rows).queryByText(/^Manual/)).not.toBeInTheDocument();
+    expect(within(rows).queryByRole("link")).not.toBeInTheDocument();
+    await user.click(within(rows).getByRole("checkbox", { name: nb("Selecionar 27/07/2026, −R$ 47,00") }));
+    expect(within(rows).getByRole("checkbox")).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: /^Conciliados/ }));
+    const matched = await screen.findByRole("table", { name: "Conciliados" });
+    expect(within(matched).getByText("Pagamento de pessoal")).toBeInTheDocument();
+    expect(within(matched).queryByRole("link")).not.toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
   it("shows the empty movements of a cash account (m9)", async () => {
     serveDefaults(() =>
       aReconciliation({

@@ -402,7 +402,7 @@ N1a, N1b1, N1b2, N1c as A9/A11.8 (with `creditor_forgave`, status `not_charged`,
 
 ## A13. Revision 4 (2026-12-15 night): Q-4 (não cobrar) and NC-19 (wins over every earlier section)
 
-Source: the user's answer through the Maestro, 2026-12-15 night ("aceito as recomendações", Luan), recorded with ADR 0048 Revision 6 (`docs/adr/0048-encontro-de-contas.md` on `agent/arch-offset`, D9.1 and D9.2).
+Source: the user's answer through the Maestro, 2026-12-15 night ("aceito as recomendações", Lauro), recorded with ADR 0048 Revision 6 (`docs/adr/0048-encontro-de-contas.md` on `agent/arch-offset`, D9.1 and D9.2).
 
 ### A13.1 "Não cobrar" reasons on a partner's data-deletion request (Q-4 (não cobrar) = yes)
 

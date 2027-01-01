@@ -4,7 +4,7 @@ import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 
 import { ApiError, BUSY_CODE, TOO_MANY_REQUESTS_CODE, isApiError, isNetworkError, networkError } from "./api-error";
 import { API_BASE_URL, createApiClient, dataOf } from "./client";
-import type { StagedTarget, UploadPaths, UploadSession } from "./upload-paths";
+import type { LiveUploads, StagedTarget, UploadPaths, UploadSession } from "./upload-paths";
 
 export const PART_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000, 9_000];
 export const PARTS_AT_ONCE = 2;
@@ -122,6 +122,11 @@ export async function cancelUpload(uploadId: string, companyId?: string): Promis
   } catch {
     await remove().catch(() => undefined);
   }
+}
+
+export async function fetchLiveUploads(companyId?: string): Promise<LiveUploads> {
+  const company = companyId ?? getActiveCompanyId() ?? "";
+  return dataOf(await uploadsApi.GET("/uploads", { params: { header: { "X-Company-Id": company } } }));
 }
 
 class PartsUpload {

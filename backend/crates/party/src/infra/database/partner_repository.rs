@@ -12,11 +12,13 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::partner_document_repository::sync_documents;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::repositories::traits::partner_repository::{
     PartnerFilter, PartnerName, PartnerRepository,
 };
+use crate::application::usecases::partner_document::SEVERAL_DOCUMENTS_OPEN;
 use crate::enterprise::entities::partner::{Partner, PartnerRecord};
 use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 use crate::enterprise::value_objects::partner::phones::{PartnerPhone, PartnerPhones, PhoneLabel};
@@ -305,7 +307,7 @@ impl PgPartnerRepository {
     }
 }
 
-fn types_of(partner: &Partner) -> Vec<&'static str> {
+pub(super) fn types_of(partner: &Partner) -> Vec<&'static str> {
     partner.types().iter().map(PartnerType::as_str).collect()
 }
 
@@ -409,7 +411,7 @@ impl PgPartnerRepository {
         .await?;
         let new_address = write_address(&mut tx, partner).await?;
         write_phones(&mut tx, partner).await?;
-        super::partner_document_repository::sync_documents(&mut tx, partner, new_address).await?;
+        sync_documents(&mut tx, partner, new_address, SEVERAL_DOCUMENTS_OPEN).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -660,7 +662,7 @@ async fn write_partner(
     }
     let new_address = write_address(conn, partner).await?;
     write_phones(conn, partner).await?;
-    super::partner_document_repository::sync_documents(conn, partner, new_address).await
+    sync_documents(conn, partner, new_address, SEVERAL_DOCUMENTS_OPEN).await
 }
 
 async fn delete_partner(conn: &mut PgConnection, partner: &Partner) -> Result<(), RepositoryError> {

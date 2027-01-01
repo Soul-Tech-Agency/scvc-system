@@ -11,6 +11,7 @@ use super::{
 use crate::application::repositories::traits::partner_document_repository::PartnerDocumentRepository;
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::usecases::conflict;
+use crate::application::usecases::partner_document::carrier_single_document;
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 use crate::enterprise::value_objects::partner::phones::PartnerPhones;
@@ -113,8 +114,11 @@ impl UpdatePartnerUseCase {
             return Ok(UpdatePartnerResponse { data: partner });
         }
 
-        if (partner.document() != previous.document()
-            || partner.state_registration() != previous.state_registration())
+        let changes_document = partner.document() != previous.document()
+            || partner.state_registration() != previous.state_registration();
+        let becomes_carrier = partner.types().contains(&PartnerType::Carrier)
+            && !previous.types().contains(&PartnerType::Carrier);
+        if (changes_document || becomes_carrier)
             && self
                 .document_repository
                 .list_by_partner(actor.company_id(), partner.id(), false)
@@ -122,6 +126,9 @@ impl UpdatePartnerUseCase {
                 .len()
                 > 1
         {
+            if !changes_document {
+                return Err(carrier_single_document().on_field("types"));
+            }
             return Err(DomainError::Rule {
                 code: "partner_has_several_documents",
                 message: "Este parceiro tem mais de um documento fiscal: altere-os em Documentos fiscais."
@@ -1056,6 +1063,40 @@ mod tests {
             }
         }
         assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_partner_with_several_documents_does_not_become_a_carrier() {
+        let (company, existing, repository) = setup();
+        let documents = two_cpf_documents(&existing);
+        let becoming_carrier = || UpdatePartnerRequest {
+            types: Some(vec![PartnerType::Producer, PartnerType::Carrier]),
+            ..empty(existing.id())
+        };
+
+        let refused = UpdatePartnerUseCase::new(repository.clone(), documents)
+            .handle(&actor(&company), becoming_carrier())
+            .await;
+        assert!(repository.actions().is_empty());
+        UpdatePartnerUseCase::new(repository, no_documents())
+            .handle(&actor(&company), becoming_carrier())
+            .await
+            .unwrap();
+
+        match refused {
+            Err(UseCaseError::FieldRule {
+                code,
+                field,
+                message,
+            }) => {
+                assert_eq!((code, field), ("carrier_single_document", "types"));
+                assert_eq!(
+                    message,
+                    "Uma transportadora tem um CNPJ só. Cadastre a outra unidade separada."
+                );
+            }
+            other => panic!("expected the refusal, got {:?}", other.err()),
+        }
     }
 
     #[tokio::test]

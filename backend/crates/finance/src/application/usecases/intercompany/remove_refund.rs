@@ -10,6 +10,7 @@ use super::{
 use crate::application::repositories::traits::credit_card_repository::RefundChange;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
+use crate::application::usecases::refuse_hidden_pay;
 use crate::application::usecases::sharing::{Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
@@ -40,6 +41,7 @@ impl RemoveIntercompanyRefundUseCase {
         }
         let company_id = actor.company_id();
         let repositories = &self.sharing.repositories;
+        refuse_hidden_pay(repositories, actor, request.id, "intercompany_refund").await?;
         let not_found = || UseCaseError::NotFound("intercompany_refund");
         let mut refund = repositories
             .sharing

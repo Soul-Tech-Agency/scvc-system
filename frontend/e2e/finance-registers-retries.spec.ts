@@ -90,6 +90,10 @@ async function openPage(page: Page, path: string) {
     "GET /contract-links": () => ({ status: 200, body: pageOf([]) }),
     "GET /employees": () => ({ status: 200, body: pageOf([]) }),
     "GET /employee-payments": () => ({ status: 200, body: pageOf([]) }),
+    "GET /employee-payments/month-salary": () => ({
+      status: 200,
+      body: { data: { will_launch: false, has_advances: false, left_amount: null, advances_amount: 0 } },
+    }),
     "GET /employee-payments/*": () => ({ status: 200, body: { data: anEmployeePayment() } }),
     "GET /freights": () => ({ status: 200, body: pageOf([aFreight()]) }),
     "GET /input-purchases/*": () => ({ status: 200, body: { data: anInputPurchase() } }),

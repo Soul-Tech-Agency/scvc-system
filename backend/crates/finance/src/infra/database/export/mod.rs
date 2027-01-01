@@ -4,12 +4,14 @@ mod contract_advances;
 mod contract_attachments;
 mod credit_cards;
 mod documents;
+mod input_receipts;
 mod intercompany_settlements;
 mod labels;
 mod paid_by_other;
 mod partner_attachments;
 mod partner_credits;
 mod repeating_salary_lines;
+mod salary_advances;
 mod sale_allocations;
 mod service;
 mod service_attachments;
@@ -94,6 +96,7 @@ const SHAREHOLDERS: &str = "financeiro/socios.csv";
 const WITHHOLDING_TAXES: &str = "financeiro/impostos_retidos.csv";
 const PRODUCER_WITHHOLDINGS: &str = "financeiro/retencoes_dos_produtores.csv";
 const PURCHASE_WITHHOLDINGS: &str = "financeiro/retencoes_das_compras.csv";
+const PURCHASE_WITHHOLDING_PARTS: &str = "financeiro/partes_das_retencoes.csv";
 const MONTHLY_WITHHOLDINGS: &str = "financeiro/retencoes_mensais.csv";
 const BROKERAGES: &str = "financeiro/corretagens.csv";
 const COMMISSIONS: &str = "financeiro/comissoes.csv";
@@ -143,12 +146,16 @@ async fn export_files(
         company_withdrawals::withdrawals(&mut tx, company_id).await?,
         input_purchases(&mut tx, company_id).await?,
         input_purchase_items(&mut tx, company_id).await?,
+        input_receipts::receipts(&mut tx, company_id).await?,
+        input_receipts::items(&mut tx, company_id).await?,
+        input_receipts::closings(&mut tx, company_id).await?,
         board_prices(&mut tx, company_id).await?,
         freights(&mut tx, company_id).await?,
         settings(&mut tx, company_id).await?,
         withholding_taxes(&mut tx, company_id).await?,
         producer_withholdings(&mut tx, company_id).await?,
         purchase_withholdings(&mut tx, company_id).await?,
+        purchase_withholding_parts(&mut tx, company_id).await?,
         monthly_withholdings(&mut tx, company_id).await?,
         brokerages(&mut tx, company_id).await?,
         commissions(&mut tx, company_id).await?,
@@ -160,6 +167,7 @@ async fn export_files(
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
         repeating_salary_lines::lines(&mut tx, company_id).await?,
+        salary_advances::parts(&mut tx, company_id).await?,
         shareholders(&mut tx, company_id).await?,
         harvest_closings(&mut tx, company_id).await?,
         harvest_closing_owners(&mut tx, company_id).await?,
@@ -1637,6 +1645,10 @@ struct InputPurchaseRow {
     created_at: DateTime<Utc>,
     freight_value: Option<i64>,
     freight_id: Option<Uuid>,
+    undone_at: Option<DateTime<Utc>>,
+    undone_by: Option<Uuid>,
+    undo_reason: Option<String>,
+    awaits_delivery: bool,
 }
 
 async fn input_purchases(
@@ -1654,11 +1666,16 @@ async fn input_purchases(
         "Criada em",
         "Frete",
         "Id do frete",
+        "Estornada em",
+        "Estornada por",
+        "Motivo do estorno",
+        "Entrada no estoque",
     ]);
     each_row(
         conn,
         "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status,
-                purchase_request_id, created_at, freight_value, freight_id
+                purchase_request_id, created_at, freight_value, freight_id, undone_at, undone_by,
+                undo_reason, awaits_delivery
          FROM finance.input_purchases
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1681,6 +1698,14 @@ async fn input_purchases(
                 CsvField::date_time(row.created_at),
                 row.freight_value.map(CsvField::money).unwrap_or_default(),
                 row.freight_id.map(CsvField::uuid).unwrap_or_default(),
+                removal(row.undone_at),
+                row.undone_by.map(CsvField::uuid).unwrap_or_default(),
+                row.undo_reason.map(CsvField::text).unwrap_or_default(),
+                CsvField::text(if row.awaits_delivery {
+                    "Na chegada"
+                } else {
+                    "Na compra"
+                }),
             ]);
             Ok(())
         },
@@ -2484,6 +2509,49 @@ async fn purchase_withholdings(
     )
     .await?;
     csv.finish(PURCHASE_WITHHOLDINGS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct PurchaseWithholdingPartRow {
+    purchase_id: Uuid,
+    tax_id: Uuid,
+    guide_title_id: Uuid,
+    amount: i64,
+}
+
+async fn purchase_withholding_parts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id da compra",
+        "Id do imposto",
+        "Id do título da guia",
+        "Valor retido nesta guia",
+    ]);
+    each_row(
+        conn,
+        "SELECT h.purchase_id, h.tax_id, h.guide_title_id, h.amount
+         FROM finance.purchase_withholding_parts h
+         JOIN finance.purchases p ON p.id = h.purchase_id
+         WHERE p.company_id = $1 AND (h.purchase_id, h.guide_title_id) > ($2, $3)
+         ORDER BY h.purchase_id, h.guide_title_id
+         LIMIT $4",
+        company_id,
+        (Uuid::nil(), Uuid::nil()),
+        |row: &PurchaseWithholdingPartRow| (row.purchase_id, row.guide_title_id),
+        |row: PurchaseWithholdingPartRow| {
+            csv.row([
+                CsvField::uuid(row.purchase_id),
+                CsvField::uuid(row.tax_id),
+                CsvField::uuid(row.guide_title_id),
+                CsvField::money(row.amount),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(PURCHASE_WITHHOLDING_PARTS).map_err(corrupt)
 }
 
 #[derive(FromRow)]

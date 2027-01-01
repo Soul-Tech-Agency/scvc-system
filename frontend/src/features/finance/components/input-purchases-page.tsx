@@ -1,6 +1,6 @@
 "use client";
 
-import { PackagePlus } from "lucide-react";
+import { PackagePlus, TriangleAlert } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -17,13 +17,18 @@ import { ProductCombobox } from "@/components/shared/product-combobox";
 import { FilterField } from "@/components/shared/filter-field";
 import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
+import { INPUT_PURCHASE_UNDO_ASKS_REASON } from "@/lib/records/movements";
 
-import { useInputPurchases, type InputPurchase } from "../api/input-purchases";
+import { useInputPurchases, usePendingDeliveryCount, type InputPurchase } from "../api/input-purchases";
 import type { InputPurchaseListParams } from "../api/keys";
+import { areInputReceiptsActive, useFinanceSettings } from "../api/settings";
+import { deliveryLabel } from "../lib/input-delivery";
 import {
+  INPUT_DELIVERY_LABELS,
   INPUT_PURCHASE_STATUSES,
   REMOVED_PRODUCT_LABEL,
   REMOVED_SUPPLIER_LABEL,
@@ -38,10 +43,13 @@ import {
   historyPath,
   inputPurchasePath,
   operationMovementsPath,
+  purchaseRequestPath,
   titleHref,
 } from "../lib/paths";
 import { InputPurchaseStatusBadge } from "./finance-badges";
+import { InputPurchaseGuard } from "./input-purchase-guard";
 import { InputPurchaseReverse } from "./input-purchase-reverse";
+import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -60,7 +68,16 @@ export const INPUT_PURCHASES_TEXTS = {
   filteredText:
     "Nenhuma compra corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   noInvoice: "sem nota",
+  waitingDescription:
+    "Diesel, adubo, sementes e peças que a companhia compra. Cada compra gera a conta a pagar ao fornecedor e entra no estoque na compra ou na chegada.",
+  waitingEmptyText:
+    "Registre aqui o diesel, o adubo, as sementes e as peças que a companhia compra. Cada compra gera a conta a pagar e entra no estoque na compra ou quando chegar.",
+  pending: (count: number) => `Falta receber em ${inputPurchaseCountText(count)}`,
 };
+
+const PENDING_DELIVERY = "falta";
+const DELIVERY_OPTIONS = [{ value: PENDING_DELIVERY, label: INPUT_DELIVERY_LABELS.awaiting }] as const;
+const PENDING_DELIVERY_PATH = `${OPERATION_PATHS.inputPurchases}?entrega=${PENDING_DELIVERY}&periodo=todos`;
 
 const STATUS_OPTIONS = [
   { value: "registered", label: "Registradas" },
@@ -72,6 +89,7 @@ const purchaseFilters = {
   fornecedor: parseAsString,
   produto: parseAsString,
   situacao: parseAsStringLiteral(INPUT_PURCHASE_STATUSES),
+  entrega: parseAsStringLiteral([PENDING_DELIVERY]),
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -81,6 +99,7 @@ type FilterValues = {
   fornecedor: string | null;
   produto: string | null;
   situacao: InputPurchaseStatus | null;
+  entrega: typeof PENDING_DELIVERY | null;
 };
 
 export function invoiceText(invoiceNumber: string | null): string {
@@ -95,13 +114,35 @@ export function itemsText(purchase: Pick<InputPurchase, "items">): string {
   return `${name} e mais ${rest.length} ${rest.length === 1 ? "item" : "itens"}`;
 }
 
+function Delivery({ purchase }: { purchase: InputPurchase }) {
+  const label = purchase.status === "registered" && !purchase.undone ? deliveryLabel(purchase.delivery) : null;
+  if (label === null) return null;
+  return (
+    <span className="flex items-center gap-1 text-sm text-muted-foreground">
+      {purchase.delivery === "received_with_difference" ? (
+        <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+      ) : null}
+      {label}
+    </span>
+  );
+}
+
 function useInputPurchaseActions() {
+  const priced = useCan("input_purchase:read");
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
+  const canUndoWithoutMovements = canSeeMovements || !INPUT_PURCHASE_UNDO_ASKS_REASON;
+  const canReadRequests = useCan("purchase_request:read");
   const canSeeHistory = useCan("change_record:read");
+  const see = (purchase: InputPurchase): RowAction => ({
+    kind: "link",
+    label: "Ver compra",
+    href: inputPurchasePath(purchase.id),
+  });
+  if (!priced) return (purchase: InputPurchase): RowAction[] => [see(purchase)];
   return (purchase: InputPurchase, reverse: () => void): RowAction[] => [
-    { kind: "link", label: "Ver compra", href: inputPurchasePath(purchase.id) },
+    see(purchase),
     ...(canSeeTitles && purchase.title_id
       ? [{ kind: "link" as const, label: "Ver conta a pagar", href: titleHref(purchase.title_id, "payable") }]
       : []),
@@ -114,8 +155,17 @@ function useInputPurchaseActions() {
           },
         ]
       : []),
-    ...(canReverse && purchase.status === "registered"
+    ...(canReverse && canUndoWithoutMovements && purchase.status === "registered" && !purchase.undone
       ? [{ kind: "select" as const, label: "Estornar compra", onSelect: reverse }]
+      : []),
+    ...(purchase.purchase_request_id && canReadRequests
+      ? [
+          {
+            kind: "link" as const,
+            label: PURCHASE_REQUEST_TEXTS.see,
+            href: purchaseRequestPath(purchase.purchase_request_id),
+          },
+        ]
       : []),
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("input_purchase", purchase.id) }]
@@ -124,9 +174,18 @@ function useInputPurchaseActions() {
 }
 
 function InputPurchasesList() {
+  const priced = useCan("input_purchase:read");
+  const canReadPartners = useCan("partner:read");
+  const canReadProducts = useCan("product:read");
   const canCreate = useCan("input_purchase:create");
   const periodRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
+  const filtersSupplier = priced || canReadPartners;
+  const filtersProduct = priced || canReadProducts;
+  const settings = useFinanceSettings();
+  const receiptsActive = areInputReceiptsActive(settings.data);
+  const companyId = useActiveCompany()?.company.id;
+  const [waitsIn, setWaitsIn] = useState<string | undefined>();
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(purchaseFilters);
   const supplierChipName = usePartnerChipName(filters.fornecedor);
@@ -140,15 +199,25 @@ function InputPurchasesList() {
     ...(filters.fornecedor ? { supplier_id: filters.fornecedor } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...(filters.situacao ? { status: filters.situacao } : {}),
+    ...(filters.entrega ? { pending_delivery: true } : {}),
   };
   const purchases = useInputPurchases(params);
+  const waitsHere =
+    !purchases.isPlaceholderData && (purchases.data?.data ?? []).some((each) => each.awaits_delivery === true);
+  if (waitsHere && waitsIn !== companyId) setWaitsIn(companyId);
+  const showsDelivery =
+    receiptsActive || filters.entrega !== null || waitsHere || (waitsIn !== undefined && waitsIn === companyId);
+  const offersPending = showsDelivery && filters.entrega === null;
+  const pending = usePendingDeliveryCount({ enabled: offersPending });
+  const pendingCount = offersPending && !pending.isError ? (pending.data ?? 0) : 0;
   const actionsFor = useInputPurchaseActions();
   const [reversing, setReversing] = useState<InputPurchase | null>(null);
 
   if (isForbidden(purchases.error)) return <ForbiddenState />;
 
   const periodChanged = period.value.preset !== DEFAULT_INPUT_PURCHASE_PERIOD;
-  const isFiltered = activeKeys.length > 0 || periodChanged;
+  const activeCount = activeKeys.length + Number(periodChanged);
+  const isFiltered = activeCount > 0;
 
   const clearAll = () => {
     clearFilters();
@@ -187,16 +256,25 @@ function InputPurchasesList() {
       meta: { className: "whitespace-normal wrap-anywhere max-lg:hidden" },
       cell: (info) => itemsText(info.row.original),
     }),
-    helper.display({
-      id: "total",
-      header: "Total",
-      meta: { align: "right" },
-      cell: (info) => <Money value={info.row.original.total} />,
-    }),
+    ...(priced
+      ? [
+          helper.display({
+            id: "total",
+            header: "Total",
+            meta: { align: "right" },
+            cell: (info) => <Money value={info.row.original.total} />,
+          }),
+        ]
+      : []),
     helper.display({
       id: "status",
       header: "Situação",
-      cell: (info) => <InputPurchaseStatusBadge status={info.row.original.status} />,
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <InputPurchaseStatusBadge status={info.row.original.status} />
+          {showsDelivery ? <Delivery purchase={info.row.original} /> : null}
+        </span>
+      ),
     }),
     helper.display({
       id: "actions",
@@ -213,7 +291,7 @@ function InputPurchasesList() {
     <EmptyState
       icon={PackagePlus}
       title={INPUT_PURCHASES_TEXTS.emptyTitle}
-      description={INPUT_PURCHASES_TEXTS.emptyText}
+      description={receiptsActive ? INPUT_PURCHASES_TEXTS.waitingEmptyText : INPUT_PURCHASES_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
           <Button type="button" variant="outline" onClick={() => openPeriodControl(periodRef.current, areaRef.current)}>
@@ -230,6 +308,7 @@ function InputPurchasesList() {
     fornecedor: filters.fornecedor,
     produto: filters.produto,
     situacao: filters.situacao,
+    entrega: filters.entrega,
   };
 
   const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
@@ -257,6 +336,12 @@ function InputPurchasesList() {
       onRemove: () => setFilters({ situacao: null }),
     },
     {
+      key: "entrega",
+      label: "Entrega",
+      value: filters.entrega ? INPUT_DELIVERY_LABELS.awaiting : null,
+      onRemove: () => setFilters({ entrega: null }),
+    },
+    {
       key: "periodo",
       label: "Período",
       value: periodChanged ? periodLabel(period.value, "Período") : null,
@@ -276,24 +361,28 @@ function InputPurchasesList() {
                 <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_INPUT_PURCHASE_PERIOD} allowAll onChange={(next) => change({ period: next })} />
               </div>
             </FilterField>
-            <FilterField kind="combobox">
-              <PartnerCombobox
-                variant="filter"
-                label="Fornecedor"
-                allOptionLabel="Todos os fornecedores"
-                value={draft.fornecedor}
-                onChange={(fornecedor) => change({ fornecedor })}
-              />
-            </FilterField>
-            <FilterField kind="combobox">
-              <ProductCombobox
-                variant="filter"
-                label="Produto"
-                allOptionLabel="Todos os produtos"
-                value={draft.produto}
-                onChange={(produto) => change({ produto })}
-              />
-            </FilterField>
+            {filtersSupplier ? (
+              <FilterField kind="combobox">
+                <PartnerCombobox
+                  variant="filter"
+                  label="Fornecedor"
+                  allOptionLabel="Todos os fornecedores"
+                  value={draft.fornecedor}
+                  onChange={(fornecedor) => change({ fornecedor })}
+                />
+              </FilterField>
+            ) : null}
+            {filtersProduct ? (
+              <FilterField kind="combobox">
+                <ProductCombobox
+                  variant="filter"
+                  label="Produto"
+                  allOptionLabel="Todos os produtos"
+                  value={draft.produto}
+                  onChange={(produto) => change({ produto })}
+                />
+              </FilterField>
+            ) : null}
             <FilterField kind="select">
               <FilterSelect
                 label="Situação"
@@ -305,11 +394,22 @@ function InputPurchasesList() {
                 }
               />
             </FilterField>
+            {showsDelivery ? (
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Entrega"
+                  allLabel="Todas"
+                  options={DELIVERY_OPTIONS}
+                  value={draft.entrega}
+                  onChange={(next) => change({ entrega: next === PENDING_DELIVERY ? PENDING_DELIVERY : null })}
+                />
+              </FilterField>
+            ) : null}
           </>
         )}
         chips={filterChips}
-        filterCount={4}
-        activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
+        filterCount={2 + Number(filtersSupplier) + Number(filtersProduct) + Number(showsDelivery)}
+        activeCount={activeCount}
         isFiltered={isFiltered}
         onClear={clearAll}
       />
@@ -320,8 +420,23 @@ function InputPurchasesList() {
     <div className="flex flex-col">
       <PageHeader
         title={INPUT_PURCHASES_TEXTS.title}
-        count={<ListCount text={total === undefined ? null : inputPurchaseCountText(total)} />}
-        description={INPUT_PURCHASES_TEXTS.description}
+        count={
+          <>
+            <ListCount text={total === undefined ? null : inputPurchaseCountText(total)} />
+            {pendingCount > 0 ? (
+              <span className="block">
+                <TextLink
+                  href={PENDING_DELIVERY_PATH}
+                  className="max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                  onClick={focusPageHeading}
+                >
+                  {INPUT_PURCHASES_TEXTS.pending(pendingCount)}
+                </TextLink>
+              </span>
+            ) : null}
+          </>
+        }
+        description={receiptsActive ? INPUT_PURCHASES_TEXTS.waitingDescription : INPUT_PURCHASES_TEXTS.description}
         primaryAction={createLink}
       />
       <div className="mb-4">{filterArea}</div>
@@ -360,9 +475,12 @@ function InputPurchasesList() {
               {` · ${invoiceText(purchase.invoice_number)}`}
             </span>
             <span className="text-sm wrap-anywhere">{itemsText(purchase)}</span>
-            <span className="text-sm">
-              <Money value={purchase.total} />
-            </span>
+            {showsDelivery ? <Delivery purchase={purchase} /> : null}
+            {priced ? (
+              <span className="text-sm">
+                <Money value={purchase.total} />
+              </span>
+            ) : null}
           </div>
         )}
       />
@@ -376,6 +494,9 @@ function InputPurchasesList() {
 }
 
 export function InputPurchasesPage() {
-  const canRead = useCan("input_purchase:read");
-  return canRead ? <InputPurchasesList /> : <ForbiddenState />;
+  return (
+    <InputPurchaseGuard>
+      <InputPurchasesList />
+    </InputPurchaseGuard>
+  );
 }

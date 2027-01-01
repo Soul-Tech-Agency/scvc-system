@@ -10,7 +10,16 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { PLANTING_ID, aPlanting, aTitle, anAccount, anInstallment, aCategory } from "../test/factories";
+import { NOT_CHARGED_KIND_TEXTS } from "../lib/not-charged-texts";
+import {
+  PLANTING_ID,
+  REQUEST_EXPENSE,
+  aCategory,
+  aPlanting,
+  aTitle,
+  anAccount,
+  anInstallment,
+} from "../test/factories";
 import {
   farmCompany,
   lastQuery,
@@ -155,6 +164,25 @@ describe("TitlesPage", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma conta a pagar ainda" })).toBeInTheDocument();
   });
 
+  it("leads to the purchase request of the conta, and says in the removal that it waits for an expense again", async () => {
+    setup([aTitle(REQUEST_EXPENSE)]);
+    renderPage(<TitlesPage kind="payable" />);
+    const menu = await openMenu("Energia de setembro");
+    expect(within(menu).getByRole("menuitem", { name: "Ver pedido" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/pedidos/${REQUEST_EXPENSE.purchase_request_id}`,
+    );
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("O pedido 012/2026 volta para “Falta lançar”.");
+  });
+
+  it("doesn't offer the purchase request to who can't open it", async () => {
+    setup([aTitle(REQUEST_EXPENSE)]);
+    renderPage(<TitlesPage kind="payable" />, { membership: restrictedTo("title:read", "title:delete") });
+    const menu = await openMenu("Energia de setembro");
+    expect(within(menu).queryByRole("menuitem", { name: "Ver pedido" })).not.toBeInTheDocument();
+  });
+
   it("shows the API's refusal inside the removal dialog", async () => {
     setup([aTitle()]);
     server.use(
@@ -226,6 +254,36 @@ describe("TitlesPage", () => {
     expect(await screen.findByRole("link", { name: "Compra de Soja em 14/10/2026" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Filtros/ })).toBeInTheDocument();
     expect(plain(screen.getByText(/^Vence\s+· Parcela 2 de 2$/))).toBe("Vence 10/11/2026 · Parcela 2 de 2");
+  });
+
+  it.each([
+    ["in the table", 1280],
+    ["as a block on a phone", 360],
+  ])("shows a bill nobody owes any more with nothing open, and no payment, %s", async (_, width) => {
+    setViewportWidth(width);
+    setup([
+      {
+        ...soy,
+        origin_status: "reverted",
+        open_amount: 0,
+        next_due_on: null,
+        no_longer_owed_amount: 1_098_000,
+        installments: soy.installments.map((installment) => ({ ...installment, open: 0 })),
+      },
+    ]);
+    renderPage(<TitlesPage kind="payable" />);
+    expect(
+      await screen.findByText("R$ 10.980,00 não são mais devidos. Estorne as baixas para fechar a conta."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Desfeita")).toBeInTheDocument();
+    expect(screen.queryByText("Vencida")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Vence /)).not.toBeInTheDocument();
+    const menu = await openMenu(soy.description);
+    expect(within(menu).getByRole("menuitem", { name: "Ver conta" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: /^Dar baixa/ })).not.toBeInTheDocument();
+    expect(
+      within(menu).queryByRole("menuitem", { name: NOT_CHARGED_KIND_TEXTS.payable.menuName(soy.description) }),
+    ).not.toBeInTheDocument();
   });
 
   describe("a month's guide (#155, AC-35)", () => {

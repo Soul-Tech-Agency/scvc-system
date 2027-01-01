@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -8,12 +8,17 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::document_repository::is_payroll_payment;
-use super::figure_rules::{is_open, is_past_due, open_amount};
+use super::figure_rules::{
+    is_open, is_past_due, open_amount, owed_mark, reversed_shares, still_owed, undone_bills,
+};
 use super::payroll_records::is_intercompany_payroll_title;
+use super::queries::find_payroll_among;
 use crate::application::repositories::traits::title_repository::{
     Presence, TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::application::usecases::document::PAYROLL_LINE;
+use crate::application::usecases::reversal::UNDONE_LEFT_ZERO_ACTIVE;
+use crate::enterprise::entities::monthly_withholding::MonthGuide;
 use crate::enterprise::entities::title::{Installment, Reimbursement, Title, TitleRecord};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
@@ -48,12 +53,15 @@ macro_rules! filtered_titles {
             is_open!(),
             " AND ",
             is_past_due!("$9"),
+            owed_mark!(),
             "), 0) AS overdue_amount,
                   COALESCE(SUM(",
             open_amount!(),
             ")
-                    FILTER (WHERE $3::uuid IS NULL
-                      OR COALESCE(r.partner_id, t.partner_id) = $3), 0) AS owed_amount,
+                    FILTER (WHERE ($3::uuid IS NULL
+                      OR COALESCE(r.partner_id, t.partner_id) = $3)",
+            owed_mark!(),
+            "), 0) AS owed_amount,
                   COALESCE(SUM(",
             open_amount!(),
             ")
@@ -62,7 +70,9 @@ macro_rules! filtered_titles {
             " AND ",
             is_past_due!("$9"),
             " AND ($3::uuid IS NULL
-                      OR COALESCE(r.partner_id, t.partner_id) = $3)), 0) AS owed_overdue,
+                      OR COALESCE(r.partner_id, t.partner_id) = $3)",
+            owed_mark!(),
+            "), 0) AS owed_overdue,
                   BOOL_OR(($7::date IS NULL OR i.due_on >= $7)
                       AND ($8::date IS NULL OR i.due_on <= $8)) AS due_in_period
            FROM finance.titles t
@@ -296,6 +306,20 @@ pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
         ),
         None => {}
     }
+    if filter.hide_pay {
+        clauses.push_str(concat!(
+            " AND t.id NOT IN (SELECT title_id FROM finance.payroll_titles WHERE company_id = $1
+                          UNION ALL
+                          SELECT b.id FROM finance.titles b
+                          WHERE b.company_id = $1
+                            AND b.origin IN ('intercompany_receivable', 'intercompany_payable',
+                                             'intercompany_refund_receivable',
+                                             'intercompany_refund_payable')
+                            AND ",
+            is_intercompany_payroll_title!("b"),
+            ")"
+        ));
+    }
     if filter.not_charged {
         clauses.push_str(
             " AND t.id IN (SELECT s.title_id FROM finance.settlements s
@@ -318,7 +342,9 @@ pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
     clauses
 }
 
-const OFFSETTABLE: &str = "
+const OFFSETTABLE: &str = concat!(
+    owed_mark!(),
+    "
              AND t.origin NOT IN ('employee_payment', 'monthly_withholding',
                                   'intercompany_receivable', 'intercompany_payable',
                                   'intercompany_refund_receivable', 'intercompany_refund_payable')
@@ -333,7 +359,10 @@ const OFFSETTABLE: &str = "
                            AND COALESCE(m.partner_id, t.partner_id) = $3)
              AND NOT EXISTS (SELECT 1 FROM finance.shareholder_bill_marks k
                              WHERE k.title_id = t.id AND k.company_id = t.company_id
-                               AND k.unmarked_at IS NULL)";
+                               AND k.unmarked_at IS NULL)"
+);
+
+pub(super) const UNDONE_AMONG: &str = concat!(undone_bills!(), " AND b.id = ANY($2)");
 
 /// The list's CTE with the documents clauses spliced into its `WHERE`.
 pub(super) fn filtered_sql(filter: &TitleFilter, tail: &str, q_param: usize) -> String {
@@ -376,6 +405,45 @@ pub(super) fn status_text(status: TitleStatusFilter) -> &'static str {
         TitleStatusFilter::NotCharged => "not_charged",
         TitleStatusFilter::Reversed => "reversed",
     }
+}
+
+/// The month's payables to the government (guias), the reversed ones too, from the first to the
+/// newest.
+pub(super) async fn month_guides(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    month_id: Uuid,
+) -> Result<Vec<MonthGuide>, RepositoryError> {
+    let rows = sqlx::query_as::<_, TitleRow>(concat!(
+        select_titles!(),
+        " WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
+            AND t.deleted_at IS NULL
+          ORDER BY t.origin_seq"
+    ))
+    .bind(company_id)
+    .bind(month_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let titles = assemble(conn, rows).await?;
+    let ids: Vec<Uuid> = titles.iter().map(Title::id).collect();
+    let reversed: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(concat!(
+        "SELECT r.title_id, SUM(r.amount)::bigint FROM ",
+        reversed_shares!(),
+        " r WHERE r.title_id = ANY($2) GROUP BY r.title_id"
+    ))
+    .bind(company_id)
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    Ok(titles
+        .into_iter()
+        .map(|title| MonthGuide {
+            reversed: reversed.get(&title.id()).copied().unwrap_or(0),
+            title,
+        })
+        .collect())
 }
 
 pub(super) async fn titles_by_id(
@@ -544,7 +612,7 @@ impl TitleRepository for PgTitleRepository {
         let origin = filter.origin.map(|origin| origin.as_str());
         let status = filter.status.map(status_text);
         let mut conn = self.pool.acquire().await?;
-        let rows = sqlx::query_as::<_, TitleRow>(sqlx::AssertSqlSafe(filtered_sql(
+        let rows = sqlx::query_as::<_, TitleRow>(sqlx::AssertSqlSafe(still_owed(&filtered_sql(
             filter,
             " SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
                      t.origin, t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
@@ -554,7 +622,7 @@ impl TitleRepository for PgTitleRepository {
               ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC
               LIMIT $13 OFFSET $14",
             15,
-        )))
+        ))))
         .bind(company_id)
         .bind(kind)
         .bind(filter.partner_id)
@@ -575,25 +643,26 @@ impl TitleRepository for PgTitleRepository {
         }
         .fetch_all(&mut *conn)
         .await?;
-        let totals = sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(filtered_sql(
-            filter,
-            " SELECT count(*), COALESCE(SUM(owed_amount), 0)::bigint,
+        let totals =
+            sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(still_owed(&filtered_sql(
+                filter,
+                " SELECT count(*), COALESCE(SUM(owed_amount), 0)::bigint,
                      COALESCE(SUM(owed_overdue), 0)::bigint
               FROM filtered",
-            13,
-        )))
-        .bind(company_id)
-        .bind(kind)
-        .bind(filter.partner_id)
-        .bind(filter.category_id)
-        .bind(origin)
-        .bind(filter.origin_id)
-        .bind(filter.due.from())
-        .bind(filter.due.to())
-        .bind(today)
-        .bind(status)
-        .bind(filter.planting_id)
-        .bind(filter.machine_id);
+                13,
+            ))))
+            .bind(company_id)
+            .bind(kind)
+            .bind(filter.partner_id)
+            .bind(filter.category_id)
+            .bind(origin)
+            .bind(filter.origin_id)
+            .bind(filter.due.from())
+            .bind(filter.due.to())
+            .bind(today)
+            .bind(status)
+            .bind(filter.planting_id)
+            .bind(filter.machine_id);
         let (total, open_amount, overdue_amount): (i64, i64, i64) =
             match like_pattern(filter.q.as_deref()) {
                 Some(pattern) => totals.bind(pattern),
@@ -608,6 +677,30 @@ impl TitleRepository for PgTitleRepository {
             open_amount,
             overdue_amount,
         })
+    }
+
+    async fn payroll_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        find_payroll_among(&self.pool, company_id, ids).await
+    }
+
+    async fn undone_bills(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        if !UNDONE_LEFT_ZERO_ACTIVE || ids.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let undone: Vec<Uuid> = sqlx::query_scalar(UNDONE_AMONG)
+            .bind(company_id)
+            .bind(ids)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(undone.into_iter().collect())
     }
 
     async fn origin_statuses(

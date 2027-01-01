@@ -6,20 +6,19 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{CONTRACT_ADVANCE_ACTIVE, left_to_advance, require_person, unavailable};
+use super::{
+    CONTRACT_ADVANCE_ACTIVE, ask_above_contract, cash_account, entry_description, require_person,
+    unavailable,
+};
 use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::contract::kind_name;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{
-    Repositories, attempt_of, brl, invalid, period_lock, record_removed, rule, system_category,
+    Repositories, attempt_of, period_lock, record_removed, system_category,
 };
-use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::{ContractAdvance, advance_direction};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
-use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
-use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
@@ -44,18 +43,6 @@ pub struct RegisterAdvanceResponse {
 pub struct RegisterAdvanceUseCase {
     repositories: Repositories,
     active: bool,
-}
-
-fn description(contract: &Contract) -> String {
-    let number = contract
-        .number()
-        .map(ContractNumber::as_str)
-        .map(|number| format!(" {number}"))
-        .unwrap_or_default();
-    format!(
-        "Adiantamento do contrato de {}{number}",
-        kind_name(contract.kind())
-    )
 }
 
 impl RegisterAdvanceUseCase {
@@ -115,19 +102,14 @@ impl RegisterAdvanceUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("contract"))?;
         contract.check_open()?;
-        let account = self
-            .repositories
-            .accounts
-            .find(company_id, request.account_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("account"))?;
-        if account.kind() == AccountKind::Card {
-            return Err(invalid(
-                "account_id",
-                "Escolha uma conta de banco ou caixa. Adiantamento não é pago com cartão.",
-            ));
-        }
-        account.check_date(request.paid_on, "paid_on")?;
+        let account = cash_account(
+            &self.repositories,
+            company_id,
+            request.account_id,
+            ("paid_on", request.paid_on),
+            "Escolha uma conta de banco ou caixa. Adiantamento não é pago com cartão.",
+        )
+        .await?;
         let category = match contract.kind() {
             ContractKind::Purchase => SystemCategory::GrainPurchase,
             ContractKind::Sale => SystemCategory::GrainSale,
@@ -139,23 +121,18 @@ impl RegisterAdvanceUseCase {
             direction: advance_direction(contract.kind()),
             amount: request.amount,
             occurred_on: request.paid_on,
-            description: &description(&contract),
+            description: &entry_description("Adiantamento", &contract),
             origin: TransactionOrigin::Manual(category.id()),
         })?;
         let advance =
             ContractAdvance::register(&contract, &transaction, request.notes.as_deref(), user_id)?;
-        if !request.above_contract_confirmed
-            && let Some(left) = left_to_advance(&self.repositories, &contract).await?
-            && request.amount > left
-        {
-            return Err(rule(
-                "advance_above_contract",
-                &format!(
-                    "Este adiantamento passa em {} o que falta do contrato. Confirme para registrar assim.",
-                    brl(request.amount - left)
-                ),
-            ));
-        }
+        ask_above_contract(
+            &self.repositories,
+            &contract,
+            request.amount,
+            request.above_contract_confirmed,
+        )
+        .await?;
 
         let people = self
             .repositories
@@ -175,6 +152,7 @@ impl RegisterAdvanceUseCase {
             "transaction": transaction_json(&transaction),
         }))
         .personal_fields(["/notes", "/transaction/description"])
+        .read_permission("title:read")
         .subject_ids(people);
         let mut changes = Changes::audited(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), advance.id));

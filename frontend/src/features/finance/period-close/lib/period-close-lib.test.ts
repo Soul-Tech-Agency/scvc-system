@@ -40,6 +40,10 @@ describe("systemRowPath", () => {
   it("has no link for intercompany rows", () => {
     expect(systemRowPath(aSystemRow({ origin: "intercompany" }))).toBeNull();
   });
+
+  it("has no link for a payroll row the member may not see (#158)", () => {
+    expect(systemRowPath(aSystemRow({ payroll_hidden: true }))).toBeNull();
+  });
 });
 
 describe("memoOf", () => {

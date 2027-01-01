@@ -23,6 +23,7 @@ struct Waiting<'a> {
     guide: &'a Title,
     purchase: &'a Purchase,
     withholding: &'a PurchaseWithholding,
+    amount: i64,
 }
 
 fn noted(state: &State, purchase_id: Uuid) -> bool {
@@ -45,22 +46,21 @@ fn guides_of<'a>(state: &'a State, month: &MonthlyWithholding) -> Vec<&'a Title>
     guides
 }
 
-/// The guide a withheld amount is on: the one it names, or its month's first.
+/// The guide what a withheld amount has on one is on: the `named` one, or its month's first.
 fn own_guide<'a>(
     state: &'a State,
     purchase: &Purchase,
-    withholding: &PurchaseWithholding,
+    tax_id: Uuid,
+    named: Option<Uuid>,
 ) -> Option<&'a Title> {
     let month = state.monthly_withholdings.iter().find(|month| {
         month.company_id() == purchase.company_id()
-            && month.tax_id() == withholding.tax_id()
+            && month.tax_id() == tax_id
             && month.month() == purchase.competence().month()
     })?;
-    guides_of(state, month).into_iter().find(|title| {
-        withholding
-            .guide_title_id()
-            .is_none_or(|id| title.id() == id)
-    })
+    guides_of(state, month)
+        .into_iter()
+        .find(|title| named.is_none_or(|id| title.id() == id))
 }
 
 fn due_on(guide: &Title) -> NaiveDate {
@@ -98,11 +98,17 @@ fn difference(state: &State, guide: &Title) -> i64 {
                 .iter()
                 .map(move |own| (purchase, own))
         })
-        .filter(|(purchase, own)| {
-            own.status() == WithholdingStatus::Reverted
-                && own_guide(state, purchase, own).is_some_and(|title| title.id() == guide.id())
+        .filter(|(_, own)| own.status() == WithholdingStatus::Reverted)
+        .flat_map(|(purchase, own)| {
+            own.by_guide()
+                .into_iter()
+                .map(move |(named, amount)| (purchase, own.tax_id(), named, amount))
         })
-        .filter_map(|(_, own)| own.amount())
+        .filter(|(purchase, tax_id, named, _)| {
+            own_guide(state, purchase, *tax_id, *named)
+                .is_some_and(|title| title.id() == guide.id())
+        })
+        .map(|(.., amount)| amount)
         .sum()
 }
 
@@ -171,16 +177,21 @@ fn waiting(state: &State, company_id: Uuid) -> Vec<Waiting<'_>> {
             purchase
                 .withholdings()
                 .iter()
-                .filter(|withholding| {
-                    withholding.status() == WithholdingStatus::Withheld
-                        && withholding.amount().is_some_and(|amount| amount > 0)
+                .filter(|withholding| withholding.status() == WithholdingStatus::Withheld)
+                .flat_map(|withholding| {
+                    withholding
+                        .by_guide()
+                        .into_iter()
+                        .map(move |(named, amount)| (withholding, named, amount))
                 })
-                .filter_map(move |withholding| {
+                .filter(|(.., amount)| *amount > 0)
+                .filter_map(move |(withholding, named, amount)| {
                     Some(Waiting {
-                        guide: own_guide(state, purchase, withholding)
+                        guide: own_guide(state, purchase, withholding.tax_id(), named)
                             .filter(|title| !title.is_reversed())?,
                         purchase,
                         withholding,
+                        amount,
                     })
                 })
         })
@@ -238,9 +249,6 @@ impl PurchaseWithholdingRepository for FakeFinance {
                 continue;
             };
             for withholding in purchase.withholdings() {
-                let Some(amount) = withholding.amount() else {
-                    continue;
-                };
                 if withholding.status() == WithholdingStatus::Canceled
                     || filter.tax_id.is_some_and(|id| withholding.tax_id() != id)
                     || filter
@@ -249,33 +257,36 @@ impl PurchaseWithholdingRepository for FakeFinance {
                 {
                     continue;
                 }
-                let title_id = own_guide(&state, purchase, withholding).map(|title| title.id());
-                entries.push(WithheldEntry {
-                    purchase_id: purchase.id(),
-                    purchased_on: purchase.purchased_on(),
-                    producer_id: purchase.producer_id(),
-                    product_id: purchase.product_id(),
-                    gross_value,
-                    tax_id: withholding.tax_id(),
-                    tax_name: withholding.name().to_string(),
-                    rate: withholding.rate(),
-                    amount,
-                    status: withholding.status(),
-                    guide: guides
-                        .iter()
-                        .find(|guide| Some(guide.title_id) == title_id)
-                        .cloned(),
-                    competence: purchase.competence().month(),
-                    competence_source: purchase.competence().source(),
-                    competence_pending: purchase
-                        .competence()
-                        .pending()
-                        .map(|pending| pending.month()),
-                    competence_pending_reason: purchase
-                        .competence()
-                        .pending()
-                        .map(|pending| pending.reason()),
-                });
+                for (named, amount) in withholding.by_guide() {
+                    let title_id = own_guide(&state, purchase, withholding.tax_id(), named)
+                        .map(|title| title.id());
+                    entries.push(WithheldEntry {
+                        purchase_id: purchase.id(),
+                        purchased_on: purchase.purchased_on(),
+                        producer_id: purchase.producer_id(),
+                        product_id: purchase.product_id(),
+                        gross_value,
+                        tax_id: withholding.tax_id(),
+                        tax_name: withholding.name().to_string(),
+                        rate: withholding.rate(),
+                        amount,
+                        status: withholding.status(),
+                        guide: guides
+                            .iter()
+                            .find(|guide| Some(guide.title_id) == title_id)
+                            .cloned(),
+                        competence: purchase.competence().month(),
+                        competence_source: purchase.competence().source(),
+                        competence_pending: purchase
+                            .competence()
+                            .pending()
+                            .map(|pending| pending.month()),
+                        competence_pending_reason: purchase
+                            .competence()
+                            .pending()
+                            .map(|pending| pending.reason()),
+                    });
+                }
             }
         }
         let mut sums: BTreeMap<Uuid, (i64, i64)> = BTreeMap::new();
@@ -343,7 +354,7 @@ impl PurchaseWithholdingRepository for FakeFinance {
                     });
                     guides.len() - 1
                 });
-            guides[position].amount += row.withholding.amount().unwrap();
+            guides[position].amount += row.amount;
             guides[position].purchase_ids.push(row.purchase.id());
         }
         guides.sort_by(|a, b| {
@@ -383,7 +394,7 @@ impl PurchaseWithholdingRepository for FakeFinance {
                 gross_value: row.purchase.value().unwrap(),
                 tax_name: row.withholding.name().to_string(),
                 rate: row.withholding.rate(),
-                amount: row.withholding.amount().unwrap(),
+                amount: row.amount,
                 producer_note: row.purchase.producer_note(),
             })
             .collect();

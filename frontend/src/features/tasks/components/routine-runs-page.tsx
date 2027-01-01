@@ -325,6 +325,9 @@ function RoutineRunsList() {
               <span className="text-sm text-muted-foreground">
                 <FirstResponsibles people={run.responsibles} />
               </span>
+              {run.concluded_by ? (
+                <span className="text-sm text-muted-foreground">{`Feita por ${personName(run.concluded_by)}`}</span>
+              ) : null}
               {unmarked ? (
                 <span className="line-clamp-2 text-sm text-muted-foreground">{`Itens sem marcar: ${unmarked}`}</span>
               ) : null}
