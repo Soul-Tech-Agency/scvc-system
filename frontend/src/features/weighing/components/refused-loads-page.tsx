@@ -45,6 +45,7 @@ import {
   type LoadView,
 } from "../lib/refused-loads";
 import { NOTE_HAS_PURCHASE, OWN_GRAIN_LEAVES, takesOwnGrain } from "../lib/ticket-view";
+import { useCanUntieNote } from "../lib/use-can-untie-note";
 import { RepostManyBar } from "./repost-many";
 import { kilos, movementWord } from "./stock-dialogs";
 import { DirectionBadge, ManualBadge } from "./ticket-badges";
@@ -167,6 +168,7 @@ function RefusedLoads() {
   const canRepost = useCan("ticket:update");
   const canSeeBalances = useCan("stock_balance:read");
   const canRegister = useCanAny(REGISTER_MOVEMENT);
+  const canUntieNote = useCanUntieNote();
   const owner = useIsOwner();
   const { page, setPage } = usePaginationParams();
   const loads = useRefusedTickets(page);
@@ -176,7 +178,7 @@ function RefusedLoads() {
   const [open, setOpen] = useState(false);
   const sent = useRef(false);
   const rows = loads.data?.data ?? [];
-  const viewOf = (load: RefusedLoad) => loadView(load, waiting, canRegister);
+  const viewOf = (load: RefusedLoad) => loadView(load, waiting, canRegister, canUntieNote);
   const selection = useTicketSelection(
     rows.filter((load) => viewOf(load).canRepost).map((load) => load.ticket),
     REPOST_MANY_ACTIVE,

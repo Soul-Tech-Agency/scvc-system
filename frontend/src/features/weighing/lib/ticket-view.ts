@@ -71,6 +71,9 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   },
 };
 
+const ASK_TO_UNTIE =
+  "O ticket não entrou porque a nota dele já tinha uma compra de insumos, que dá entrada no estoque. Para ele entrar, peça a quem pode editar notas para desligar a nota do ticket e depois relance.";
+
 const OWN_GRAIN_REFUSAL: Omit<RejectionCause, "code"> = {
   text: "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Se o grão saiu mesmo, relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.",
   short: "o estoque da companhia não podia ficar negativo (regra antiga).",
@@ -130,7 +133,9 @@ export const REFUSED_BEFORE = "O estoque recusou este ticket antes";
 export function rejectionCause(
   code: string,
   ticket?: Pick<Ticket, "product" | "participants" | "origin" | "manual">,
+  canUntieNote = true,
 ): RejectionCause {
+  if (code === NOTE_HAS_PURCHASE && !canUntieNote) return { ...REJECTIONS[code], text: ASK_TO_UNTIE, code: null };
   if (code === "insufficient_stock" && ticket) {
     if (participantOf(ticket, "producer")?.own_stock) {
       return { ...(isGrainTicket(ticket) ? OWN_GRAIN_REFUSAL : OWN_STOCK_REFUSAL), code: null };
