@@ -280,7 +280,7 @@ class Estado(Comum):
                 self.planeja(self.item(f"{passo}: {conferencia}"))
         for nome in (
                 "dados criados na antiga", "ida: linhas antigas iguais (quantidade e soma)",
-                "ida: índices novos valem e o antigo saiu", "ida: restrições novas conferidas pelo banco",
+                "ida: índices novos valem e titles_origin_key saiu", "ida: restrições novas conferidas pelo banco",
                 "volta: toda rota de leitura que abria continua abrindo",
                 "volta: o mesmo pedido repetido não cria duas contas da venda",
                 "ida de novo: toda rota de leitura que abria continua abrindo",
@@ -498,8 +498,8 @@ class Estado(Comum):
                      "WHERE t.origin = 'sale' AND t.deleted_at IS NULL LIMIT 1; ROLLBACK;")
             copia = "o banco ACEITOU uma segunda conta da mesma venda"
         except Parada as erro:
-            copia = "" if INDICES[0] in str(erro) else f"a cópia falhou por outro motivo: {str(erro)[-300:]}"
-        self.marca(self.item("ida: índices novos valem e o antigo saiu"),
+            copia = "" if "titles_origin_active_key" in str(erro) else f"a cópia falhou por outro motivo: {str(erro)[-300:]}"
+        self.marca(self.item("ida: índices novos valem e titles_origin_key saiu"),
                    achados == {indice: "t" for indice in INDICES} and not invalidos and not copia,
                    f"índices {achados}; inválidos no banco: {len(invalidos)}; "
                    + (copia or "segunda conta da mesma venda recusada pelo banco"))
