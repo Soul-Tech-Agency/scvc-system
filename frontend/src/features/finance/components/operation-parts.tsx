@@ -10,6 +10,7 @@ import { formatCount } from "@/lib/formatters";
 import type { Purchase } from "../api/purchases";
 import { WITHOUT_HARVEST_TEXT, partOrigin, partsText, purchaseParts, purchasePrice } from "../lib/commercial";
 import { harvestPath, partnerPath, productPath, titleHref } from "../lib/paths";
+import { shortText } from "../lib/text-limits";
 import { TitleBadges } from "./finance-badges";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -99,7 +100,8 @@ export function TitleSummary({
 }) {
   const canRead = useCan("title:read");
   if (record.title_id === null) return null;
-  const description = record.title_description ?? "";
+  const text = record.title_description ?? "";
+  const description = canRead ? shortText(text) : text;
   const count = record.title_installments_count ?? 1;
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

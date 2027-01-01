@@ -97,7 +97,7 @@ Itens do padrão
 | "Tipo de limite" | `Select`: Máximo (`maximum`), Sim ou não (`yes_no`), Texto (`text`); a new row is **Máximo** in **%**. Changing the kind keeps the name and clears the limit, with a polite status "Limite limpo: o tipo mudou." |
 | Máximo | "Limite": a decimal field (decimal comma, up to 2 places, no minus sign, `inputMode="decimal"`) with a unit `Select` ("%", "°C", "unidades", `percent`, `celsius`, `units`); the value is sent as a decimal string with a dot |
 | Sim ou não | "Permitido": `Select` "Sim" or "Não", no default |
-| Texto | "Texto": `Input`, max 200 characters |
+| Texto | "Texto": `Input`, no limit shown (10.000 at most) |
 | Order buttons | `Subir` and `Descer` (`ghost` icons `ChevronUp` and `ChevronDown`, named "Subir o item 2" and "Descer o item 2"; the first cannot go up and the last cannot go down, and then they are disabled); the order is the order saved and shown. A polite status says "Item 2 movido para a posição 1 de 3." There is no drag-only way |
 | Remove | `Trash2` `ghost` button named "Remover o item 2", no confirmation (a row is quick to type again); focus goes to the next row, or to "Adicionar item" when it was the last |
 | "Adicionar item" | adds a blank row at the end and moves focus to its "Item" (free text: any name is allowed); at 50 rows it is disabled and the text beside it says "No máximo 50 itens." |
@@ -116,7 +116,7 @@ Itens do padrão
 
 A suggestion fills only the name, and the kind, the unit, or the text where the table says so; **never a limit**: the value is always typed (the screens never suggest a number). The names are written as in the table, in sentence case.
 
-Messages (the API's rules, nothing stricter): "Informe o nome do item." · "Use no máximo 200 caracteres." · "Este item já está no padrão." (the same name twice, ignoring case and spaces: shown on the second row) · "Informe o limite." · "Use até 2 casas decimais." · "O percentual não pode passar de 100." · "Escolha se é permitido ou não." · "Informe o texto." · "No máximo 50 itens." The screen of a standard adds "Adicione pelo menos um item."
+Messages (the API's rules, nothing stricter): "Informe o nome do item." · "Use no máximo 200 caracteres." (the name) · "Use no máximo 10.000 caracteres." (the text) · "Este item já está no padrão." (the same name twice, ignoring case and spaces: shown on the second row) · "Informe o limite." · "Use até 2 casas decimais." · "O percentual não pode passar de 100." · "Escolha se é permitido ou não." · "Informe o texto." · "No máximo 50 itens." The screen of a standard adds "Adicione pelo menos um item."
 
 **Phones (< 768 px):** each row is a block headed "Item {n}", its fields stacked at 44 px, and its three buttons in a row below at 44 px; "Adicionar item" is full width. **Accessibility:** a `fieldset` with the legend; every input of a row has a hidden label that names the row ("Nome do item 2", "Tipo de limite do item 2", "Limite do item 2", "Unidade do item 2", "Permitido no item 2", "Texto do item 2"); the order statuses are polite; the errors are tied to their fields.
 
@@ -147,3 +147,7 @@ Two blocks for a state the person must not miss, drawn from a live figure. The p
 - **Contrast:** `destructive-foreground` on `destructive` is about 6:1 (light) and 7:1 (dark), 2.1.
 - **A live figure** shows the time of its last read ("Atualizado às 14:32"), reads again by itself every 60 seconds while the tab is visible and on window focus, and when a read fails keeps the old figures with their time under an `Alert` `warning` "Não foi possível atualizar", never half-hidden. A change of state is announced once, politely ("Atenção: agora a capacidade está abaixo de zero. SEM CAIXA — NÃO RECEBA." / "A capacidade voltou a ser positiva."); the time itself is not a live region.
 - **A page of blocks:** a page that will grow in figures is a stack of independent `section`s, each with an `h2`, its own empty and `null` text, and no dependence on its neighbors; a new figure is a new block (`receiving-capacity.md`, "The blocks").
+
+## Long descriptions in a line
+
+A description goes up to 10,000 characters (`docs/product/features/texts-without-limit.md`). In lists, dialogs, page titles, breadcrumbs, options, and accessible names it goes through `shortText` (`features/finance/lib/text-limits.ts`): 200 characters, then "…". The record's page and the form show it whole. A record without a page (an entry, a card charge) shows it whole in its line to who can't open its edit form; accessible names stay cut.

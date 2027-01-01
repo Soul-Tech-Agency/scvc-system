@@ -17,7 +17,7 @@ use super::*;
 
 const QA_BATCH: &str = "/movements/batch";
 const QA_PREVIEW: &str = "/movements/batch/preview";
-const LONG_REASON: usize = 201;
+const LONG_REASON: usize = 10_001;
 
 /// Movements, lines, balance rows, balance sum, audit records of a batch,
 /// and outbox rows other than `RequestHandled`.
@@ -177,7 +177,7 @@ async fn qa_s2_problem2_an_assistant_batch_whose_second_item_fails_writes_nothin
 }
 
 /// Problem 3 (AC-21, AC-23, AC-22) on the preview route as the assistant
-/// calls it: a 201-character reason and a company-stock shortfall answer the
+/// calls it: a 10,001-character reason and a company-stock shortfall answer the
 /// write's 422 with the item's index; a partner's shortfall without the flag
 /// is a 200 with `confirmation_required`. The write agrees on each.
 #[sqlx::test]

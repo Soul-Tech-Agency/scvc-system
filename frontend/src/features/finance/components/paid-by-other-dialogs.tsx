@@ -42,6 +42,7 @@ import { PAID_BY_OTHER_TEXTS, undoPaymentEffect, undoPaymentTitle } from "../lib
 import { titleHref } from "../lib/paths";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { paidByOtherSchema, type PaidByOtherInput, type PaidByOtherValues } from "../schemas/paid-by-other-schema";
+import { shortText } from "../lib/text-limits";
 import { Footer, FormDialog, SHARED_CODES, type DialogProps } from "./card-entry-dialogs";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
 import { PickerSelect } from "./picker-select";
@@ -351,7 +352,7 @@ export function PaidByOtherDialog({
   return (
     <FormDialog
       title={PAID_BY_OTHER_TEXTS.action}
-      description={`${payeeLabel(title)} · ${title.description}`}
+      description={`${payeeLabel(title)} · ${shortText(title.description)}`}
       pending={register.isPending || registerLabel.isPending}
       open={open}
       onOpenChange={onOpenChange}

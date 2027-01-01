@@ -24,6 +24,9 @@ import { CompanyWithdrawalAnswerForm } from "./company-withdrawal-answer";
 export const GRAIN_STAYS_OUT_TEXT =
   "O grão não volta sozinho para o estoque. Para voltar, é preciso desfazer a saída ou registrar um ajuste.";
 
+export const PAID_COMMISSION_STAYS_TEXT =
+  "Se a comissão do corretor já foi paga, o pagamento continua registrado e o sistema não cobra a devolução. Acerte com o corretor.";
+
 export const NOT_CHARGE_GRAIN_TEXT =
   "Se o grão não saiu de fato, é preciso desfazer a saída ou registrar um ajuste.";
 
@@ -79,7 +82,7 @@ export function CancelSaleDialog({
   onDone,
   onCloseAutoFocus,
 }: {
-  sale: (Pick<Sale, "id" | "quantity" | "product_name" | "movement_kind"> & StockExit) | null;
+  sale: (Pick<Sale, "id" | "allocations" | "quantity" | "product_name" | "movement_kind"> & StockExit) | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
@@ -100,6 +103,7 @@ export function CancelSaleDialog({
   const description = (
     <span className="flex flex-col gap-2">
       <span className="wrap-anywhere">{sale ? cancelSaleDescription(sale) : ""}</span>
+      {sale && sale.allocations.length > 0 ? <span>{PAID_COMMISSION_STAYS_TEXT}</span> : null}
       <WarningNote>{GRAIN_STAYS_OUT_TEXT}</WarningNote>
       <StockExitLink exit={sale} />
     </span>

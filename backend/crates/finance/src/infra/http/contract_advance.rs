@@ -268,7 +268,7 @@ pub struct RegisterContractAdvanceBody {
     /// Today (Brasília) or earlier, not before the account's opening
     #[schema(example = "2027-02-05")]
     paid_on: NaiveDate,
-    #[schema(max_length = 200)]
+    #[schema(max_length = 10000)]
     notes: Option<String>,
     /// It passes what the contract is still worth and the person saw it
     #[serde(default)]

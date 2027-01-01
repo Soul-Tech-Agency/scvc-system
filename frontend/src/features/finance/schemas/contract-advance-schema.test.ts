@@ -21,13 +21,13 @@ describe("contractAdvanceSchema", () => {
     expect(messages({})).toEqual({});
   });
 
-  it("refuses zero, a date after today and a note above 200 characters", () => {
-    expect(messages({ amount: 0, date: addDays(todayInBrasilia(), 1), notes: "a".repeat(201) })).toEqual({
+  it("refuses zero, a date after today and a note above 10,000 characters", () => {
+    expect(messages({ amount: 0, date: addDays(todayInBrasilia(), 1), notes: "a".repeat(10_001) })).toEqual({
       amount: "Informe um valor maior que zero.",
       date: "A data não pode ser depois de hoje.",
-      notes: "Use no máximo 200 caracteres.",
+      notes: "Use no máximo 10.000 caracteres.",
     });
-    expect(messages({ date: todayInBrasilia(), notes: "a".repeat(200) })).toEqual({});
+    expect(messages({ date: todayInBrasilia(), notes: "a".repeat(10_000) })).toEqual({});
   });
 
   it("sends the note in one line, because the API refuses a line break", () => {

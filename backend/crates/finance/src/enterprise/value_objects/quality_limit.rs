@@ -1,7 +1,7 @@
 use rust_decimal::Decimal;
 use shared_kernel::DomainError;
 
-use crate::enterprise::value_objects::text::TextRules;
+use crate::enterprise::value_objects::text::{LONG_LENGTH, TextRules};
 
 const MAX_PLACES: u32 = 2;
 
@@ -59,7 +59,8 @@ fn text_rules(field: &'static str) -> TextRules {
         field,
         missing: "Informe o texto do item.",
         invalid: "O texto do item tem caracteres inválidos.",
-        too_long: "O texto do item deve ter no máximo 200 caracteres.",
+        too_long: "O texto do item deve ter no máximo 10.000 caracteres.",
+        max: LONG_LENGTH,
     }
 }
 
@@ -384,10 +385,10 @@ mod tests {
             message_of(text("Declarado\nIntacta")),
             "O texto do item tem caracteres inválidos."
         );
-        assert!(text(&"a".repeat(200)).is_ok());
+        assert!(text(&"a".repeat(10_000)).is_ok());
         assert_eq!(
-            message_of(text(&"a".repeat(201))),
-            "O texto do item deve ter no máximo 200 caracteres."
+            message_of(text(&"a".repeat(10_001))),
+            "O texto do item deve ter no máximo 10.000 caracteres."
         );
     }
 

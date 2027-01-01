@@ -92,7 +92,7 @@ From `docs/product/features/sale-contract-quality-standard.md`:
 |---|---|
 | AC-1 (the soybean standard with Umidade máximo 14,00 %, Matérias estranhas e impurezas máximo 0,00 %, Ardidos e avariados (total) máximo 8,00 %, Insetos vivos não, and Tipo de produto Declarado Intacta, kept in that order) | the list editor: the three kinds of limit and the order buttons |
 | AC-4 (a change in the standard leaves existing contracts as they are) | the `Alert` above the form |
-| AC-8 (an item without a name, past 200 characters, a repeated name, a maximum below 0, a percentage above 100, more than 2 decimals, a text item without text, or more than 50 items is `invalid`; a product outside grain is `product_not_grain`) | the messages of 6.21 and the limit of 50 |
+| AC-8 (an item without a name, a name past 200 characters, a text past 10.000, a repeated name, a maximum below 0, a percentage above 100, more than 2 decimals, a text item without text, or more than 50 items is `invalid`; a product outside grain is `product_not_grain`) | the messages of 6.21 and the limit of 50 |
 | AC-10 (read and update need their permissions) | the read-only mode and `ForbiddenState` |
 
 ## Open points

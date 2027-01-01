@@ -57,7 +57,7 @@ import {
   useScaleRemovalReasonForm,
   type ReasonPreset,
 } from "./scale-removal-reason-fields";
-import { kilos, movementWord } from "./stock-dialogs";
+import { PAID_COMMISSION_STAYS, kilos, movementWord } from "./stock-dialogs";
 import { NoteStays, RefusedInReview, isUndoRefused } from "./undo-links";
 
 export type DecisionMode = "revert" | "keep" | "keep-correct";
@@ -74,7 +74,7 @@ const REFRESH_CODES = new Set([
 ]);
 
 export const OUTBOUND_REVIEW_FINANCE =
-  "O financeiro cancela a venda ou a retirada que este ticket gerou. Se uma baixa da conta impedir, o sistema avisa e não desfaz o lançamento: estorne a baixa antes.";
+  `O financeiro cancela a venda ou a retirada que este ticket gerou. Se uma baixa da conta impedir, o sistema avisa e não desfaz o lançamento: estorne a baixa antes. ${PAID_COMMISSION_STAYS}`;
 export const INBOUND_REVIEW_FINANCE =
   "O estoque estorna a entrada; o financeiro não cria nem cancela cobrança por ela.";
 export const ALREADY_REVERSED_STOCK =

@@ -95,6 +95,28 @@ describe("MovementFormPage request bodies", () => {
     expect(harness.sent).toHaveLength(0);
   });
 
+  it("keeps a pasted Motivo whole and refuses it only past 10,000 characters", async () => {
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=loss" });
+
+    await chooseProduct(/^Diesel S10/);
+    await userEvent.type(quantityBox(), "1");
+    const reason = screen.getByRole("textbox", { name: "Motivo" });
+    await userEvent.click(reason);
+    await userEvent.paste("a".repeat(10_001));
+    expect(reason).toHaveValue("a".repeat(10_001));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar perda" }));
+
+    expect(await screen.findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
+    expect(harness.sent).toHaveLength(0);
+
+    await userEvent.clear(reason);
+    await userEvent.paste("a".repeat(10_000));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar perda" }));
+
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toMatchObject({ reason: "a".repeat(10_000) });
+  });
+
   it("registers a loss of a supply with its reason and the harvest it was used in, and no cost", async () => {
     renderPage(<MovementFormPage />, { searchParams: "?tipo=loss&usada_na_safra=h1" });
 

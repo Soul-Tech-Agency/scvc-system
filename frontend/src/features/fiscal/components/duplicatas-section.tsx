@@ -7,6 +7,7 @@ import { Money } from "@/components/shared/formatted-values";
 import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import type { Invoice } from "@/lib/records/invoices";
+import { shortText } from "@/lib/short-text";
 
 import { noteImportFields, type NoteDuplicatas } from "../lib/note-import-fields";
 import { livePurchaseOf } from "../lib/note-purchase";
@@ -73,7 +74,7 @@ export function DuplicatasSection({
         <p>
           {"Esta nota gerou a conta "}
           <Link id={TITLE_LINK_ID} href={titleHref(title.kind, title.id)} className="underline">
-            {title.description ?? "ver a conta"}
+            {shortText(title.description ?? "ver a conta")}
           </Link>
         </p>
       );

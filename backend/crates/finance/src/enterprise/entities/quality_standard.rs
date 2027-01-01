@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::quality_limit::{QualityLimit, QualityLimitParts};
-use crate::enterprise::value_objects::text::TextRules;
+use crate::enterprise::value_objects::text::{MAX_LENGTH, TextRules};
 
 pub const MAX_ITEMS: usize = 50;
 pub const CONTRACT_FIELD: &str = "quality_items";
@@ -22,6 +22,7 @@ fn name_rules(field: &'static str) -> TextRules {
         missing: "Informe o nome do item.",
         invalid: "O nome do item tem caracteres inválidos.",
         too_long: "O nome do item deve ter no máximo 200 caracteres.",
+        max: MAX_LENGTH,
     }
 }
 

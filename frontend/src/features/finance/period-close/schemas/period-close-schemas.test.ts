@@ -2,19 +2,21 @@ import { describe, expect, it } from "vitest";
 
 import { closeSettingsSchema, reasonSchema, statementBalanceSchema, statementUploadSchema } from "./period-close-schemas";
 
-const REASON_MESSAGE = "O motivo precisa ter de 10 a 200 caracteres.";
-
 describe("reasonSchema", () => {
-  it("trims and accepts 10 to 200 characters", () => {
+  it("trims and accepts 10 to 5,000 characters", () => {
     expect(reasonSchema.parse({ reason: "  Nota atrasada de julho.  " })).toEqual({ reason: "Nota atrasada de julho." });
+    expect(reasonSchema.safeParse({ reason: "😀".repeat(5_000) }).success).toBe(true);
   });
 
-  it("refuses short, long and control characters with one message", () => {
-    for (const reason of ["curto", "x".repeat(201), "Nota atrasada\nde julho", "Nota atrasada\u202Ede julho", "Nota atrasada\u2028de julho", "Nota atrasada\u2029de julho"]) {
-      const result = reasonSchema.safeParse({ reason });
-      expect(result.success).toBe(false);
-      expect(result.error?.issues[0]?.message).toBe(REASON_MESSAGE);
-    }
+  it.each([
+    ["curto", "O motivo precisa ter pelo menos 10 caracteres."],
+    ["x".repeat(5_001), "O motivo é grande demais para guardar."],
+    ["Nota atrasada\nde julho", "O motivo tem caracteres inválidos."],
+    ["Nota atrasada\u202Ede julho", "O motivo tem caracteres inválidos."],
+    ["Nota atrasada\u2028de julho", "O motivo tem caracteres inválidos."],
+    ["Nota atrasada\u2029de julho", "O motivo tem caracteres inválidos."],
+  ])("refuses each kind of wrong reason with the API's message (%#)", (reason, message) => {
+    expect(reasonSchema.safeParse({ reason }).error?.issues[0]?.message).toBe(message);
   });
 });
 

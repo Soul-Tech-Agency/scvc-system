@@ -5432,7 +5432,7 @@ mod quality_standards {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn texts_longer_than_what_can_be_typed_are_read(pool: PgPool) {
+    async fn long_texts_are_read_and_longer_ones_refused(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let soybean = pg.kit.soybean.id;
         set_standard(&pg, soybean, soybean_standard()).await;
@@ -5478,9 +5478,10 @@ mod quality_standards {
         ] {
             assert_eq!(items.items()[4].limit().text(), Some(long.as_str()));
         }
-        let typed = [text("Tipo de produto", &long)];
+        let too_long = "é".repeat(10_001);
+        let typed = [text("Tipo de produto", &too_long)];
         assert!(quality_items("quality_items", &typed).is_err());
-        assert!(contract.clone().set_notes(Some(&long)).is_err());
+        assert!(contract.clone().set_notes(Some(&too_long)).is_err());
     }
 
     #[sqlx::test(migrations = false)]

@@ -34,6 +34,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { REGISTER_APPLICATION } from "@/lib/permissions";
 import { cropLabel } from "@/lib/product-categories";
 import { plantingName, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
+import { shortText } from "@/lib/short-text";
 import { formatArea, formatAreaAll, formatHundredths } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -486,9 +487,9 @@ function ExpenseDescription({ expense }: { expense: PlantingExpense }) {
   return (
     <span className="flex flex-col">
       {isTitle && canSeeTitles ? (
-        <TextLink href={payablePath(expense.id)}>{expense.description}</TextLink>
+        <TextLink href={payablePath(expense.id)}>{shortText(expense.description)}</TextLink>
       ) : (
-        <span>{expense.description}</span>
+        <span>{shortText(expense.description)}</span>
       )}
       <span className="text-sm text-muted-foreground">
         {isTitle

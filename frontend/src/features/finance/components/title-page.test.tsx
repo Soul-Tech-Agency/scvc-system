@@ -47,6 +47,15 @@ function plain(element: HTMLElement): string {
 }
 
 describe("TitlePage", () => {
+  it("cuts a long description in the heading and shows it whole in A conta", async () => {
+    resetNavigation();
+    const long = "a".repeat(300);
+    serveTitle(() => aTitle({ description: long }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByRole("heading", { level: 1, name: `${"a".repeat(200)}…` })).toBeInTheDocument();
+    expect(screen.getByText(long)).toBeInTheDocument();
+  });
+
   it("shows the conta, its parcelas and its baixas", async () => {
     resetNavigation();
     serveTitle(() => purchase);

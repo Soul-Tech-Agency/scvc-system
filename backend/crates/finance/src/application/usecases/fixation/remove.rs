@@ -33,7 +33,7 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RemoveFixationRequest {
     pub id: Uuid,
-    /// Why, 10 to 200 characters; the screen always sends it.
+    /// Why, 10 to 5,000 characters; the screen always sends it.
     pub reason: Option<String>,
 }
 

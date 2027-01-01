@@ -99,6 +99,29 @@ async function openMenu(description: string) {
 }
 
 describe("TransactionsPage", () => {
+  it("cuts a long description only for who can open the edit form, and the menu's name for everyone", async () => {
+    const long = "a".repeat(300);
+    const cut = `${"a".repeat(200)}…`;
+    setup([aTransaction({ description: long, title_id: null, origin: "manual" })]);
+    const editor = renderPage(<TransactionsPage />);
+    expect(await screen.findByText(cut)).toBeInTheDocument();
+    expect(screen.queryByText(long)).not.toBeInTheDocument();
+    editor.unmount();
+
+    renderPage(<TransactionsPage />, {
+      membership: restrictedTo("transaction:read", "account:read", "change_record:read"),
+    });
+    expect(await screen.findByText(long)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Ações do lançamento ${cut}` })).toBeInTheDocument();
+  });
+
+  it("shows a reversed entry's long description whole, since it has no edit form", async () => {
+    const long = "a".repeat(300);
+    setup([aTransaction({ description: long, title_id: null, deleted_at: "2026-10-15T12:00:00Z" })]);
+    renderPage(<TransactionsPage />);
+    expect(await screen.findByText(long)).toBeInTheDocument();
+  });
+
   it("shows this month's extrato of every account, newest first", async () => {
     const served = setup();
     renderPage(<TransactionsPage />);

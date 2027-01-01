@@ -101,10 +101,10 @@ describe("paymentAccountSchema, the texts", () => {
   });
 
   it("counts the notes in characters and not in bytes", () => {
-    expect(messages({ method: "boleto", notes: "é".repeat(200) })).toEqual({});
-    expect(messages({ method: "boleto", notes: "😀".repeat(200) })).toEqual({});
-    expect(messages({ method: "boleto", notes: "😀".repeat(201) })).toEqual({
-      notes: "Use no máximo 200 caracteres.",
+    expect(messages({ method: "boleto", notes: "é".repeat(10_000) })).toEqual({});
+    expect(messages({ method: "boleto", notes: "😀".repeat(10_000) })).toEqual({});
+    expect(messages({ method: "boleto", notes: "😀".repeat(10_001) })).toEqual({
+      notes: "Use no máximo 10.000 caracteres.",
     });
   });
 

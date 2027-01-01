@@ -28,7 +28,7 @@ One way to pay one partner.
 | `Check` | Cheque | nothing more: the holder, when set, is who the cheque is made out to |
 | `Cash` | Dinheiro | nothing more: the holder, when set, is who receives it |
 
-- Texts (the holder's name, `branch`, `number`, `bank_code`, the notes) follow the Text fields in the module's `CLAUDE.md`: trimmed, `invalid` with a control character or past 200 characters.
+- Texts (the holder's name, `branch`, `number`, `bank_code`, the notes) follow the Text fields in the module's `CLAUDE.md`: trimmed, `invalid` with a control character or past 200 characters; the notes take up to 10,000 ("O texto das observações deve ter no máximo 10.000 caracteres.").
 - No two accounts of a partner, not removed, have the same PIX key, the same `bank_code`, `branch`, and `number`, or, for `Boleto`, `Check`, and `Cash`, the same method (`payment_account_exists`).
 - **The primary:** a partner's first account is his primary. `register` or `update` with `primary: true` makes an account the primary and unmarks the previous one in the same transaction; without `primary`, a `register` adds an account that isn't primary (unless it is the first). `primary: false` is `invalid` on `primary` ("Escolha outra conta como principal."), on `register` too. The primary isn't removed while the partner has other accounts (`primary_payment_account`); his only account can be, and then he has none.
 - Removing a partner keeps his accounts; purging him deletes them (see Partner usecases in `docs/partners.md`).

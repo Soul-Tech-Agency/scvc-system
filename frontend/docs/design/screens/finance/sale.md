@@ -259,6 +259,7 @@ A sale made by an exit (`movement_kind` `exit`): a `Dialog` that asks what the g
 
 - The fields and their messages are in `company-withdrawals.md`, "The answer". The focus starts on the first purpose, not on the link to the exit.
 - A sale to a producer (`transfer`) keeps the `ConfirmDialog` (`simple`) with no question: "A saída de 100,00 sc de Soja não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda."
+- A sale in a contract adds "Se a comissão do corretor já foi paga, o pagamento continua registrado e o sistema não cobra a devolução. Acerte com o corretor." (always there: the page doesn't know whether it was paid). While `BROKER_DEBIT_ACTIVE` is off no screen shows the return proposed to the broker; the sentence changes when it is turned on.
 - Because the action is named "Cancelar venda", the dismiss button is "Voltar" (6.5).
 - The confirm is `destructive`; pending "Cancelando…", both buttons disabled. **Success:** toast "Venda cancelada."; the badge becomes Cancelada. The answer of a cancel carries every name as `null` (the API returns the sale without them), so the page reads the sale again instead of using it. **Error:** `sale_not_pending` and `title_has_settlements` as an `Alert` inside the dialog with "Atualizar"; the rest as in section 9.
 - Call: `POST /sales/{id}/cancel` (`finance_sale_cancel`; needs `sale:update`), with `purpose`, `reason`, and `recipient_id` for an exit, and no body for a transfer.

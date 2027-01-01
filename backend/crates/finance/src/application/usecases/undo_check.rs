@@ -30,6 +30,7 @@ use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
+use crate::enterprise::value_objects::text::{MAX_LENGTH, shortened};
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// What the stock is about to undo: the purchases by their own ids, the sales and the withdrawals
@@ -444,7 +445,10 @@ async fn refusal(repositories: &Repositories, actor: &Actor, title: &Title) -> U
             if !actor.has("title:read") && require_system(actor).is_err() {
                 return Detailed::new(status, code, message).into();
             }
-            let message = format!("Conta \"{}\": {message}", title.description());
+            let message = format!(
+                "Conta \"{}\": {message}",
+                shortened(title.description(), MAX_LENGTH)
+            );
             Detailed::new(status, code, message)
                 .with_details(vec![
                     PathMessage::new("title_id", title.id().to_string()),

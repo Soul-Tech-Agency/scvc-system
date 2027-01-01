@@ -151,7 +151,7 @@ impl From<ReversalScopeData> for ReversalScope {
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReverseMovementBody {
-    /// Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control
+    /// Optional. Trimmed; empty or blank is `null`. At most 10,000 characters, no control
     /// characters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the
     /// reversal and in the audit (personal field). Accepted on every reversal; required to undo a grain purchase.
     #[serde(default)]

@@ -75,6 +75,7 @@ import { SettlementDialog } from "./settlement-dialog";
 import { TextLink } from "@/components/shared/text-link";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
+import { shortText } from "../lib/text-limits";
 import { TitleOrigin, useOriginHref } from "./title-origin";
 
 export const DEFAULT_TITLE_PERIOD = "todos";
@@ -297,7 +298,7 @@ function useTitleActions(kind: TitleKind) {
             {
               kind: "select" as const,
               label: "Dar baixa",
-              ariaLabel: `Dar baixa em ${title.description}`,
+              ariaLabel: `Dar baixa em ${shortText(title.description)}`,
               onSelect: handlers.settle,
             },
           ]
@@ -323,7 +324,7 @@ function useTitleActions(kind: TitleKind) {
             {
               kind: "select" as const,
               label: NOT_CHARGED_KIND_TEXTS[kind].action,
-              ariaLabel: NOT_CHARGED_KIND_TEXTS[kind].menuName(title.description),
+              ariaLabel: NOT_CHARGED_KIND_TEXTS[kind].menuName(shortText(title.description)),
               onSelect: handlers.notCharge,
             },
           ]
@@ -451,7 +452,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
         ]
       : [];
 
-  const menuLabel = (title: Title) => `Ações da conta ${title.description}`;
+  const menuLabel = (title: Title) => `Ações da conta ${shortText(title.description)}`;
   const actions = (title: Title) =>
     actionsFor(title, {
       settle: () => onSettle(title),
@@ -475,7 +476,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
           (title) => (
             <span className="flex flex-col">
               <TextLink href={titleHref(title.id, kind)} className="wrap-anywhere">
-                {title.description}
+                {shortText(title.description)}
               </TextLink>
               <SecondLine title={title} />
               <NoLongerOwedLine bill={title} />
@@ -909,7 +910,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                   href={titleHref(title.id, kind)}
                   className="min-h-11 min-w-0 pt-2.5 wrap-anywhere"
                 >
-                  {title.description}
+                  {shortText(title.description)}
                 </TextLink>
                 <RowActions label={menuLabel(title)} actions={actions(title)} />
               </div>

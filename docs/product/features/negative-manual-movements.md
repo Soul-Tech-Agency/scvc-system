@@ -186,7 +186,7 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
 - **AC-21. Same validations.** *[confirmed]*
   - Given a stock-movement preview, then before any token is issued, each item goes through the same checks as the write:
     - the schema and required fields;
-    - field limits: the `reason`'s 200 characters and control characters, a quantity ≠ 0, dates;
+    - field limits: the `reason`'s 10,000 characters and control characters, a quantity ≠ 0, dates;
     - that the product, partner, harvest and company exist and are of this company;
     - the member's permission;
     - the purpose matching the lines;

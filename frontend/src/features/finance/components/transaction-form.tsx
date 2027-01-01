@@ -564,7 +564,7 @@ function TransactionForm() {
               name="description"
               label="Descrição"
               render={({ field, controlProps }) => (
-                <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
+                <Input {...controlProps} {...field} autoComplete="off" />
               )}
             />
             {isInOut(kind) ? (

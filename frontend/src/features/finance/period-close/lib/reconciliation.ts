@@ -2,10 +2,11 @@ import { CARD_BILL_TEXTS } from "../../lib/card-bill-texts";
 import { CREDIT_RETURN, CUSTOMER_CREDIT_TEXTS } from "../../lib/customer-credit-texts";
 import type { CanClose, Reconciliation, StatementLine, SystemRow } from "../api/types";
 import { RECONCILIATION_TEXTS } from "./texts";
+import { shortText } from "../../lib/text-limits";
 
 export const MAX_SUGGESTIONS = 10;
 export const MAX_MATCH_ITEMS = 50;
-export const ENTRY_DESCRIPTION_MAX = 200;
+const SUGGESTED_DESCRIPTION_MAX = 200;
 const CPF_OR_CNPJ =
   /(^|\D)(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}\/[0-9A-Z]{4}-\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?!\d)/gi;
 
@@ -18,7 +19,7 @@ export function memoOf(line: StatementLine): string {
 }
 
 export function entryDescription(line: StatementLine): string {
-  return memoOf(line).replace(CPF_OR_CNPJ, "$1 ").replace(/\s+/g, " ").trim().slice(0, ENTRY_DESCRIPTION_MAX).trim();
+  return memoOf(line).replace(CPF_OR_CNPJ, "$1 ").replace(/\s+/g, " ").trim().slice(0, SUGGESTED_DESCRIPTION_MAX).trim();
 }
 
 export function byDateThenAmount<T>(dateOf: (row: T) => string, amountOf: (row: T) => number) {
@@ -153,7 +154,7 @@ export function originLine(row: SystemRow): string {
 }
 
 export function rowTitle(row: SystemRow): string {
-  return row.partner_name ?? row.counterpart_account_name ?? row.description;
+  return row.partner_name ?? row.counterpart_account_name ?? shortText(row.description);
 }
 
 export function matchIds(data: Reconciliation | undefined): string[] {

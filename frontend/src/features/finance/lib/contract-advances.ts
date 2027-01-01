@@ -17,6 +17,7 @@ import { kindOfContract, type ContractKind } from "./contracts";
 import { ADVANCE_USE } from "./customer-credit-texts";
 import type { TitleKind } from "./labels";
 import { memberName } from "./not-charged-texts";
+import { shortText } from "./text-limits";
 
 export const CONTRACT_ADVANCES_OFFERED: boolean = false;
 
@@ -206,7 +207,7 @@ export function loadedEntriesText(loaded: number, total: number): string {
 export function linkableOption({ id, occurred_on, amount, description, account_name, category_name }: LinkableTransaction) {
   return {
     value: id,
-    label: [formatDate(occurred_on), formatMoney(amount), description].join(" · "),
+    label: [formatDate(occurred_on), formatMoney(amount), shortText(description)].join(" · "),
     description: [account_name, category_name].filter(Boolean).join(" · ") || undefined,
   };
 }

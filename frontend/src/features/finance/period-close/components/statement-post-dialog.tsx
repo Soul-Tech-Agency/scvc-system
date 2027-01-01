@@ -28,7 +28,7 @@ import { FINANCE_PATHS } from "@/features/finance/lib/paths";
 import { POST_LINE_PATH, usePostStatementLine } from "../api/period-close";
 import type { StatementLine } from "../api/types";
 import { lineCannotBePosted } from "../lib/errors";
-import { ENTRY_DESCRIPTION_MAX, entryDescription } from "../lib/reconciliation";
+import { entryDescription } from "../lib/reconciliation";
 import { POST_TEXTS } from "../lib/texts";
 import { postLineSchema, type PostLineInput, type PostLineValues } from "../schemas/period-close-schemas";
 
@@ -126,7 +126,7 @@ function PostForm({
         label={POST_TEXTS.description}
         description={POST_TEXTS.descriptionHelp}
         render={({ field, controlProps }) => (
-          <Input {...controlProps} {...field} autoComplete="off" maxLength={ENTRY_DESCRIPTION_MAX} />
+          <Input {...controlProps} {...field} autoComplete="off" />
         )}
       />
       {takesOut && showsPlanting ? <PlantingDetails /> : null}

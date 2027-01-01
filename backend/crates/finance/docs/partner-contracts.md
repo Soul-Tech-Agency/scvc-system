@@ -20,7 +20,7 @@ A partner contract is **not** a company contract: it lives in its own table, so 
 | quantity | `i64` | grams, `> 0` |
 | price_per_sack | `i64` | cents, `≥ 0`, fixed; capped at R$ 100 bilhões |
 | delivery_from, delivery_until | `NaiveDate` | `delivery_until ≥ delivery_from` |
-| notes | `Option<String>` | the contract notes' rule (trimmed, up to 200 characters, no control character) |
+| notes | `Option<String>` | the contract notes' rule (trimmed, up to 10,000 characters, no control character) |
 | closed | `Option<Stamp>` | `at` and `by`; open while `None` |
 | removed | `Option<Stamp>` | soft removal |
 | version | `i64` | optimistic concurrency; every write route takes it |

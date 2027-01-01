@@ -72,7 +72,6 @@ Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_c
 |                                                  |
 | Motivo                                           |
 | [ Chegou uma nota de novembro depois do ...  ]   |
-| 44/200                                           |
 |                                                  |
 | (i) Isto também reabre:                          |
 |  · Sicredi Principal em 12/2026                  |
@@ -93,7 +92,7 @@ Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_c
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
-| Motivo | `ReasonField` (single-line `Input`, "{n}/200") | none | yes, 10 to 200 characters | empty; autofocus | "O motivo precisa ter de 10 a 200 caracteres." (AC-18) | `reason` |
+| Motivo | `ReasonField` (single-line `Input`, no counter) | none | yes, at least 10 characters; the ceiling of 5.000 is never shown | empty; autofocus | "O motivo precisa ter pelo menos 10 caracteres." · "O motivo é grande demais para guardar." · "O motivo tem caracteres inválidos." (AC-18) | `reason` |
 
 "Fechada em {dd/mm/aaaa} por {nome}" reads `close` (`closed_at`, `closed_by_name`) of the account row or of `Reconciliation`. "Isto também reabre" reads `reopen_preview` (`account_months`, `company_months`: the account's later closed months, and each closed month of the company that required it; Q-7, AC-18, ADR 0045 R5.1); the client computes nothing; only `locks.stock` comes from the month. It is shown only when `reopen_preview` is not null and the list is not empty; each item is plain text. Texts: the heading "Isto também reabre:" and the items "{conta} em {mm/aaaa}" and "O mês {mm/aaaa} (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários)" (with `locks.stock` true: "…pagamentos entre companhias, folha, pagamentos a funcionários e estoque)"). The list of items is the API's (`account_months`, `company_months`); the parenthesis is fixed text drawn for each company month, not read from the API. Closing line "Os outros donos serão avisados aqui no sistema, com o seu nome e o motivo." (AC-36; the bell, category "Fechamento": "Conta {nome} reaberta" or "Mês reaberto", "{mm/aaaa}, por {nome} em {dd/mm/aaaa}. Motivo: {motivo}", leaving 7 days after it closes again). If `owner_count` (of `MonthDetail` or `Reconciliation`) is 1, the line is "Fica registrado quem reabriu e o motivo.". Buttons: "Cancelar" and "Reabrir conta"; pending "Reabrindo…"; toast "Conta reaberta.".
 
@@ -126,12 +125,12 @@ Per dialog the states are: default, pending, business error (`Alert`), network e
 
 ## Responsive
 
-As stated above; the reason input is a single line at 44 px with the counter on its own line.
+As stated above; the reason input is a single line at 44 px.
 
 ## Accessibility
 
 - `Dialog` is named by its title; `AlertDialog` for the close confirmations (6.5: closes only by its buttons and Esc); initial focus: `Cancelar` in the confirmations, the first field elsewhere; focus returns to the opening button.
-- The consequence lines are tied with `aria-describedby`; the counter updates politely at most once per second.
+- The consequence lines are tied with `aria-describedby`.
 - The month in titles is spelled out ("novembro de 2026").
 - The "Isto também reabre" list is a real `ul` under its heading.
 - The file chosen is announced politely (6.17).

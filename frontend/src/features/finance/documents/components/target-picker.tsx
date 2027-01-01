@@ -13,6 +13,7 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { DocumentTarget, DocumentType, TargetKind } from "../api/types";
 import { MAX_DOCUMENTS } from "../lib/labels";
 import { documentInfoOf, settlementInfoOf } from "../lib/info";
+import { shortText } from "../../lib/text-limits";
 
 export type TargetChoice = DocumentTarget & { label: string };
 
@@ -82,10 +83,10 @@ function SettlementList({
               variant="outline"
               size="sm"
               disabled={reason !== null}
-              aria-label={`${PICKER_TEXTS.add} ${label} de ${title.data?.description ?? "conta"}`}
+              aria-label={`${PICKER_TEXTS.add} ${label} de ${shortText(title.data?.description ?? "conta")}`}
               className="max-md:h-11 max-md:w-full"
               onClick={() =>
-                onAdd({ target: "settlement", id: settlement.id, label: `${label} · ${title.data?.description ?? ""}`.trim() })
+                onAdd({ target: "settlement", id: settlement.id, label: `${label} · ${shortText(title.data?.description ?? "")}`.trim() })
               }
             >
               {PICKER_TEXTS.add}
@@ -129,7 +130,7 @@ export function DocumentTargetPicker({
     const full = mode === "title" && (documentInfoOf(title).documents_count ?? 0) >= MAX_DOCUMENTS;
     return {
       value: title.id,
-      label: titleText(title),
+      label: titleText({ ...title, description: shortText(title.description) }),
       description: isTaken ? PICKER_TEXTS.alreadyLinked : full ? PICKER_TEXTS.full : undefined,
       disabled: isTaken || full,
     };

@@ -12694,7 +12694,7 @@ export interface components {
             contract_id: string;
         };
         ContractReopenBody: {
-            /** @description Why it is opened again, 10 to 200 characters. */
+            /** @description Why it is opened again, 10 to 5,000 characters. */
             reason: string;
         };
         ContractShortfallData: {
@@ -23352,7 +23352,7 @@ export interface components {
         };
         ReopenAccountPeriodBody: {
             /**
-             * @description Trimmed, 10 to 200 characters, no line breaks or control characters
+             * @description Trimmed, 10 to 5,000 characters, no line breaks or control characters
              * @example Nota de compra de outubro chegou atrasada.
              */
             reason: string;
@@ -23376,7 +23376,7 @@ export interface components {
         };
         ReopenMonthBody: {
             /**
-             * @description Trimmed, 10 to 200 characters, no line breaks or control characters
+             * @description Trimmed, 10 to 5,000 characters, no line breaks or control characters
              * @example Nota de compra de outubro chegou atrasada.
              */
             reason: string;
@@ -23955,7 +23955,7 @@ export interface components {
              */
             confirm_negative_balance?: boolean;
             /**
-             * @description Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control
+             * @description Optional. Trimmed; empty or blank is `null`. At most 10,000 characters, no control
              *     characters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the
              *     reversal and in the audit (personal field). Accepted on every reversal; required to undo a grain purchase.
              * @example Saída lançada por engano; o uso vai pelas aplicações no talhão.
@@ -25117,7 +25117,7 @@ export interface components {
             number: string;
         };
         ServiceContractReopenBody: {
-            /** @description Why it is opened again, 10 to 200 characters. Required (422 `invalid` without it) */
+            /** @description Why it is opened again, 10 to 5,000 characters. Required (422 `invalid` without it) */
             reason?: string | null;
             /** Format: int64 */
             version: number;
@@ -31143,7 +31143,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` (`reason`: 10 to 200 characters, no control characters) */
+            /** @description `invalid` (`reason`: 10 to 5,000 characters, no control characters) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -41569,7 +41569,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A reason out of 10 to 200 characters (`invalid`, `reason`), or the account of the difference has a payment or a write-off (`contract_shortfall_paid`); the account of the difference is due in a closed month (`period_closed`) */
+            /** @description A reason out of 10 to 5,000 characters (`invalid`, `reason`), or the account of the difference has a payment or a write-off (`contract_shortfall_paid`); the account of the difference is due in a closed month (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -51217,7 +51217,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Optional: why it is removed, 10 to 200 characters, kept in the history */
+        /** @description Optional: why it is removed, 10 to 5,000 characters, kept in the history */
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["RemoveFixationBody"] | null;
@@ -71603,7 +71603,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` (`reason`: 10 to 200 characters, no control characters; `month` outside 2000 to 2100) */
+            /** @description `invalid` (`reason`: 10 to 5,000 characters, no control characters; `month` outside 2000 to 2100) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -78398,7 +78398,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description `mode` `dry_run` (writes nothing) or `apply` (with the dry run's `plan_digest`); optional `from` and `to` (both or neither) on `purchased_on`; optional `purchase_ids` (up to 500); `force` (default false) with a `note` (required when forced: trimmed, 1 to 200 characters, no control characters) */
+        /** @description `mode` `dry_run` (writes nothing) or `apply` (with the dry run's `plan_digest`); optional `from` and `to` (both or neither) on `purchased_on`; optional `purchase_ids` (up to 500); `force` (default false) with a `note` (required when forced: trimmed, 1 to 10,000 characters, no control characters) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RecomputeCompetenceBody"];
@@ -79167,7 +79167,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Each item is `{ name, limit }`, the whole list in order (at most 50; names unique without case): `limit` is `{ "kind": "maximum", "value", "unit" }` (the most allowed: `value` a decimal, as a number or a string, from 0 with up to 2 places, at most 100 for `percent`; `unit` `percent`, `celsius`, or `units`), `{ "kind": "yes_no", "allowed" }` (e.g., `Insetos vivos`: `false`), or `{ "kind": "text", "text" }` (e.g., `Tipo de produto`: `Declarado Intacta`), without the fields of the other kinds; names and texts are trimmed, up to 200 characters, without control characters */
+        /** @description Each item is `{ name, limit }`, the whole list in order (at most 50; names unique without case): `limit` is `{ "kind": "maximum", "value", "unit" }` (the most allowed: `value` a decimal, as a number or a string, from 0 with up to 2 places, at most 100 for `percent`; `unit` `percent`, `celsius`, or `units`), `{ "kind": "yes_no", "allowed" }` (e.g., `Insetos vivos`: `false`), or `{ "kind": "text", "text" }` (e.g., `Tipo de produto`: `Declarado Intacta`), without the fields of the other kinds; names (up to 200 characters) and texts (up to 10,000) are trimmed, without control characters */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateQualityStandardBody"];
@@ -79228,7 +79228,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A product outside `Grain` (`product_not_grain`), or invalid items (`invalid`, with `field` `items`): a name empty, repeated without case ("Este item já está no padrão."), past 200 characters, or with a control character; a maximum below 0, above 100 for `percent`, or with more than 2 places; a text item without text; more than 50 items */
+            /** @description A product outside `Grain` (`product_not_grain`), or invalid items (`invalid`, with `field` `items`): a name empty, repeated without case ("Este item já está no padrão."), past 200 characters, or with a control character; a text past 10,000 characters; a maximum below 0, above 100 for `percent`, or with more than 2 places; a text item without text; more than 50 items */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -83519,7 +83519,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A reason out of 10 to 200 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
+            /** @description A reason out of 10 to 5,000 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -67,7 +67,7 @@ export const CONTRACT_DIALOG_TEXTS = {
   fixationReasonRequired: "Informe o motivo, com pelo menos 10 caracteres.",
   fixationText: "Ela sai do contrato, e a conta a receber dela também. Esta ação não pode ser desfeita.",
   fixationUsedText:
-    "As cargas que ela precificou voltam a aguardar preço, e o que a conta a receber dela tem em aberto é estornado. Com algum valor já recebido, estorne a baixa antes. Se a comissão percentual do corretor já foi paga, o valor pago fica como devolução sugerida. Esta ação não pode ser desfeita.",
+    "As cargas que ela precificou voltam a aguardar preço, e o que a conta a receber dela tem em aberto é estornado. Com algum valor já recebido, estorne a baixa antes. Se a comissão percentual do corretor já foi paga, o pagamento continua registrado e o sistema não desconta sozinho: se a carga ganhar preço de novo, a comissão pode ser lançada inteira. Acerte a diferença com o corretor. Esta ação não pode ser desfeita.",
   fixationRemoved: "Fixação removida.",
   linkText:
     "Os dois contratos deixam de contar essa quantidade como coberta. Estoque, compras, vendas e contas não mudam. Esta ação não pode ser desfeita.",

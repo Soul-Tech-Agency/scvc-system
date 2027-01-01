@@ -106,7 +106,7 @@ With "Já foi pago", "Vencimento" is replaced by "Pago com a conta" (`AccountSel
 | Pago com a conta (with cards: Pago com) | `AccountSelect` (6.12) with the cards, as in `input-purchase-form.md` | none | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
 | Data do pagamento | `DateInput` | `dd/mm/aaaa` | when "Já foi pago" | today | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." · from the API: a date before the account's opening | `paid_from.settled_on` |
 | Categoria | `CategorySelect` of despesas (6.12) | none | yes | the company's category named "Salários", when it has one; otherwise empty | "Escolha a categoria." · from the API: `category_kind_mismatch` + "Escolha uma categoria de despesa." | `category_id` |
-| Observações (opcional) | `Textarea`, 2 rows, counter "0/200" | none | no | empty | "Use no máximo 200 caracteres." | `notes` |
+| Observações (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) | none | no | empty | "Use no máximo 10.000 caracteres." | `notes` |
 
 The screen sends **either** `due_on` **or** `paid_from`, never both and never neither (the API answers 422 `invalid` on `due_on` otherwise; the radio makes it impossible). A payment to a **former employee** is allowed. An `Income` category is refused by the API (`category_kind_mismatch`).
 
@@ -154,7 +154,7 @@ The server refuses a payment of a closed month (#174). Everything typed stays, a
 
 The owner also gets the link "Ir para o fechamento" to the closed month, under the message.
 
-"Lançar em 12/2026" sets "Mês de referência" to the current month and writes "Referente a 11/2026, lançado depois do fechamento." in "Observações", on a new line after what is there and only once. The text is never cut: past 200 characters the field shows its own error. The `Alert` goes away, focus goes to "Observações", the consequence line follows the new month, and an `info` `Alert` over "Observações", also said by a polite status, says "Mês de referência mudou para 12/2026 e a observação foi preenchida. Nada foi salvo ainda."
+"Lançar em 12/2026" sets "Mês de referência" to the current month and writes "Referente a 11/2026, lançado depois do fechamento." in "Observações", on a new line after what is there and only once. The text is never cut: past 10.000 characters the field shows its own error. The `Alert` goes away, focus goes to "Observações", the consequence line follows the new month, and an `info` `Alert` over "Observações", also said by a polite status, says "Mês de referência mudou para 12/2026 e a observação foi preenchida. Nada foi salvo ainda."
 
 A vale also gets "O vale conta no salário de 12/2026, não no de 11/2026. Se você digitar esse salário à mão, desconte o vale nele.", because who pays may be taking it off by hand from the closed month, and the system only takes it off the automatic salary. Step 2 repeats for every vale the notice that step 1 gives about the salary of the month; when that salary already has a payment, it is the only one, because the vale comes off no salary.
 

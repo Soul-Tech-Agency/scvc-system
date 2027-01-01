@@ -235,7 +235,7 @@ function MovementFacts({ movement, companyId }: { movement: Movement; companyId:
           }
         />
       ) : null}
-      {movement.reason ? <LabeledValue label="Motivo" value={movement.reason} /> : null}
+      {movement.reason ? <LabeledValue label="Motivo" value={movement.reason} className="sm:items-baseline" /> : null}
     </LabeledValueList>
   );
 }

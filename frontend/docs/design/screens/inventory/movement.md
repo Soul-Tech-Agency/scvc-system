@@ -59,7 +59,7 @@ Phone (360 px): the pairs stack; each line is a block: the product as a heading,
 | Objetivo | "Compra", "Venda", or "Correção" | a transfer inside one company | `transfer_purpose` |
 | Comprador | the partner's name | an exit with a buyer | `counterparty_name` (`counterparty_id` is the buyer's id) |
 | Usado na safra | the harvest's name, as a link to `/estoque/safras/{id}/custos` (with `harvest:read`) | an exit or loss of a product that is not grain, when it says so | `used_in_harvest_name`, `used_in_harvest_id` |
-| Motivo | the text | when there is one (adjustments and losses always have one; a reversal has the one typed in "Motivo do estorno", when typed) | `reason` |
+| Motivo | the whole text, wrapped, the label on its first line | when there is one (adjustments and losses always have one; a reversal has the one typed in "Motivo do estorno", when typed) | `reason` |
 | Estorno do movimento | link to the original | origin Estorno | `origin_id` (a reversal's `origin_id` is the movement it undid) |
 | Estornado por | link to the reversal | the movement was reversed | `reversed_by_id` (Q21, decided) |
 
@@ -162,7 +162,6 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 |                                                              |
 | Motivo do estorno (opcional)                                 |
 | [__________________________________________________]        |
-|                                                      0/200   |
 | Fica registrado no estorno e no histórico do movimento.      |
 |                                                              |
 |                          [ Cancelar ] [ Estornar ]           |
@@ -193,9 +192,9 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Motivo do estorno (opcional) | `Input`, one line, counter "0/200" | no | empty; initial focus | "Use no máximo 200 caracteres." (counted after trimming the ends, in characters); the API's `invalid` on `reason` ("O motivo tem caracteres inválidos.") under the field | `reason`; trimmed; omitted when empty |
+| Motivo do estorno (opcional) | `Input`, one line, no limit shown (10.000 at most) | no | empty; initial focus | "Use no máximo 10.000 caracteres." (counted after trimming the ends, in characters); the API's `invalid` on `reason` ("O motivo tem caracteres inválidos.") under the field | `reason`; trimmed; omitted when empty |
 
-  The limit is the movement reason's (`backend/crates/inventory/docs/products-and-harvests.md`, Routes: trimmed, no control characters, at most 200), which the reversal body uses (ADR 0032 D2, C-1). **Line breaks are refused by the API**, so the field is a single-line `Input`: a pasted line break or tab becomes a space. **Enter in the field does not submit** (the estorno is destructive; only the button sends it). Hint under the counter: "Fica registrado no estorno e no histórico do movimento." The counter turns `text-destructive` over the limit. The reason is shown only on the reversal's page ("Motivo"), never in a toast or a live message.
+  The limit is the movement reason's (`backend/crates/inventory/docs/products-and-harvests.md`, Routes: trimmed, no control characters, at most 10,000), which the reversal body uses (ADR 0032 D2, C-1). **Line breaks are refused by the API**, so the field is a single-line `Input`: a pasted line break or tab becomes a space. **Enter in the field does not submit** (the estorno is destructive; only the button sends it). Hint: "Fica registrado no estorno e no histórico do movimento." No counter, and typing never stops (BAL-32): the message appears only past the limit. The reason is shown only on the reversal's page ("Motivo"), never in a toast or a live message.
 - **Buttons:** "Cancelar" (`outline`) and "Estornar" (`destructive`). Cancel, Esc, [x], and a click outside write nothing. Pending: "Estornando…"; both buttons, the field, and [x] disabled; Esc and outside clicks ignored; the dialog stays until the answer. One click sends one request.
 - **Request:** `POST /movements/{id}/reverse` with `{ "reason": "…" }` when typed, else no body (`{}`-equivalent).
 
@@ -267,7 +266,7 @@ Codes and fields follow ADR 0032 (`docs/arch-manual-reversal`); if it lands with
 - The signs of the quantities are written ("−1.200 L"); the badges carry words and icons.
 - The dialog is an `alertdialog` with title and description; focus starts on "Cancelar" (Radix's default for an `AlertDialog`), so "Estornar" is not the initial focus; focus returns to the "Estornar" button, or to the page heading when the button is gone.
 - The links to the reversal and to the original have text that says where they go ("Ver o estorno", "Ver o movimento original").
-- **The manual variant** is a `dialog` with `aria-labelledby` (title) and `aria-describedby` (the body sentences, not the summary or the field). Focus starts in "Motivo do estorno" (Enter there does not submit, so nothing is sent by accident, and the destructive button is never the first focus); tab order: field, "Cancelar", "Estornar", [x]. The field has a visible `Label`; the hint and the counter are tied by `aria-describedby`; the counter speaks only on reaching the limit ("Limite de 200 caracteres atingido.", polite), not on each key; a field error sets `aria-invalid`. The error `Alert` is `role="alert"` and does not move focus, except the reason error, which moves it to the field. The quantity says its direction in words ("voltam ao estoque", "saem do estoque"), and a negative balance carries the minus sign (U+2212), never colour alone. In the #82 step, focus starts on "Voltar" and returns to "Estornar" when going back. Focus after success: the page heading.
+- **The manual variant** is a `dialog` with `aria-labelledby` (title) and `aria-describedby` (the body sentences, not the summary or the field). Focus starts in "Motivo do estorno" (Enter there does not submit, so nothing is sent by accident, and the destructive button is never the first focus); tab order: field, "Cancelar", "Estornar", [x]. The field has a visible `Label`; the hint is tied by `aria-describedby`; a field error sets `aria-invalid`. The error `Alert` is `role="alert"` and does not move focus, except the reason error, which moves it to the field. The quantity says its direction in words ("voltam ao estoque", "saem do estoque"), and a negative balance carries the minus sign (U+2212), never colour alone. In the #82 step, focus starts on "Voltar" and returns to "Estornar" when going back. Focus after success: the page heading.
 
 ## Acceptance criteria covered
 
