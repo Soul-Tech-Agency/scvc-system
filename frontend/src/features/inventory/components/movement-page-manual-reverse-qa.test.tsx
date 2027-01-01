@@ -113,7 +113,7 @@ async function toNegativeStep(movementName: string) {
 describe("QA: manual reversal, Motivo limits", () => {
   beforeEach(() => resetNavigation());
 
-  it("accepts exactly 200 characters and sends them; 201 is refused", async () => {
+  it("accepts exactly 10,000 characters and sends them, with no counter", async () => {
     serveMovement();
     const bodies = serveReverse(() => ok());
     vi.spyOn(notify, "success").mockImplementation(() => 1);
@@ -121,14 +121,14 @@ describe("QA: manual reversal, Motivo limits", () => {
 
     const dialog = await openDialog("Estornar a saída de Score Flexi?");
     const reason = within(dialog).getByRole("textbox", { name: /Motivo do estorno/ });
-    fireEvent.change(reason, { target: { value: "a".repeat(200) } });
-    expect(within(dialog).getByText("200/200")).not.toHaveClass("text-destructive");
+    fireEvent.change(reason, { target: { value: "a".repeat(10_000) } });
+    expect(within(dialog).queryByText(/^\d+\/\d/)).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(JSON.parse(bodies[0] ?? "")).toEqual({ reason: "a".repeat(200) });
+    expect(JSON.parse(bodies[0] ?? "")).toEqual({ reason: "a".repeat(10_000) });
   });
 
-  it("counts characters, not UTF-16 units: 200 emoji pass, and spaces around the text are not counted", async () => {
+  it("counts characters, not UTF-16 units: 10,000 emoji pass, and spaces around the text are not counted", async () => {
     serveMovement();
     const bodies = serveReverse(() => ok());
     vi.spyOn(notify, "success").mockImplementation(() => 1);
@@ -136,9 +136,8 @@ describe("QA: manual reversal, Motivo limits", () => {
 
     const dialog = await openDialog("Estornar a saída de Score Flexi?");
     const reason = within(dialog).getByRole("textbox", { name: /Motivo do estorno/ });
-    const emoji = "😀".repeat(200);
+    const emoji = "😀".repeat(10_000);
     fireEvent.change(reason, { target: { value: `   ${emoji}   ` } });
-    expect(within(dialog).getByText("200/200")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(JSON.parse(bodies[0] ?? "")).toEqual({ reason: emoji });
@@ -314,7 +313,6 @@ describe("QA: manual reversal, lifecycle and permissions", () => {
     dialog = await openDialog("Estornar a saída de Score Flexi?");
     expect(within(dialog).getByRole("textbox", { name: /Motivo do estorno/ })).toHaveValue("");
     expect(within(dialog).queryByRole("alert")).toBeNull();
-    expect(within(dialog).getByText("0/200")).toBeInTheDocument();
   });
 
   it("a movement already reversed shows no Estornar, links to the estorno and has no fix text", async () => {
