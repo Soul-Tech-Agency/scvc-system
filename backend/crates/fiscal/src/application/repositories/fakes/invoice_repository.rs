@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
+use shared_kernel::nfe::Duplicata;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -58,6 +59,7 @@ pub struct FakeInvoiceRepository {
     corrections: Mutex<Vec<(InvoiceCorrection, Option<String>)>>,
     voidings: Mutex<Vec<(NumberVoiding, Option<String>)>>,
     tickets: Mutex<HashMap<Uuid, NoteTicket>>,
+    duplicatas: Mutex<HashMap<Uuid, Vec<Duplicata>>>,
 }
 
 fn in_range(note: &Invoice, company_id: Uuid, range: &NumberRange) -> bool {
@@ -92,6 +94,14 @@ impl FakeInvoiceRepository {
 
     pub fn with_details(self, invoice_id: Uuid, details: ReceivedDetails) -> Self {
         self.details.lock().unwrap().insert(invoice_id, details);
+        self
+    }
+
+    pub fn with_duplicatas(self, invoice_id: Uuid, duplicatas: Vec<Duplicata>) -> Self {
+        self.duplicatas
+            .lock()
+            .unwrap()
+            .insert(invoice_id, duplicatas);
         self
     }
 
@@ -1103,6 +1113,20 @@ impl InvoiceRepository for FakeInvoiceRepository {
         check_expected_link(Some(previous), linked)?;
         self.save(invoice, None, &[], action).await?;
         Ok(true)
+    }
+
+    async fn duplicatas(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Vec<Duplicata>, RepositoryError> {
+        let kept = self.duplicatas.lock().unwrap().get(&invoice_id).cloned();
+        Ok(kept
+            .filter(|_| {
+                self.stored(invoice_id)
+                    .is_some_and(|invoice| invoice.company_id() == company_id)
+            })
+            .unwrap_or_default())
     }
 
     async fn ticket(

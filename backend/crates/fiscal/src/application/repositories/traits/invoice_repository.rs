@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
+use shared_kernel::nfe::Duplicata;
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 
 use super::import_repository::{KeyedNote, NoteOutcome, NoteWrite, TitleGuard};
@@ -272,6 +273,13 @@ pub trait InvoiceRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, ReceivedDetails>, RepositoryError>;
+
+    /// The duplicatas kept with a received note, in the order it printed them.
+    async fn duplicatas(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Vec<Duplicata>, RepositoryError>;
 
     async fn linked_operations(
         &self,

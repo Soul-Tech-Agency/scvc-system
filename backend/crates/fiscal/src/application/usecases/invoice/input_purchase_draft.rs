@@ -92,7 +92,10 @@ impl InputPurchaseDraftUseCase {
                     };
                     (xml, installments, notes.invoice_note)
                 }
-                Err(items) => (XmlFacts::missing(items), Vec::new(), None),
+                Err(items) => {
+                    let kept = invoices.duplicatas(company_id, invoice.id()).await?;
+                    (XmlFacts::missing(items), kept, None)
+                }
             };
         refuse_entry(&xml)?;
         if xml.future_delivery == Some(FutureDelivery::Trip)
@@ -549,6 +552,31 @@ mod tests {
             assert_eq!(draft.xml.items, state);
             assert!(draft.lines.is_empty());
             assert_eq!(draft.installments.len(), installments);
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_readable_xml_the_installments_are_the_ones_kept_with_the_note() {
+        let kept = vec![Duplicata {
+            position: 1,
+            number: Some("001".to_string()),
+            due_on: date("2026-12-12"),
+            amount: 3_150_000,
+        }];
+        for (unreadable, state) in [(false, NoteItems::None), (true, NoteItems::Unreadable)] {
+            let mut world = World::new(note(None), b"");
+            let id = world.note.id();
+            let mut invoices = FakeInvoiceRepository::with(vec![world.note.clone()])
+                .with_duplicatas(id, kept.clone());
+            if unreadable {
+                invoices = invoices.with_file(id, FileKind::ReceivedXml, b"<NFe/>");
+            }
+            world.deps.invoices = Arc::new(invoices);
+
+            let draft = world.open().await.unwrap();
+
+            assert_eq!(draft.xml.items, state);
+            assert_eq!(draft.installments, kept);
         }
     }
 
