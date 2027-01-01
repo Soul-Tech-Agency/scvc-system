@@ -1,6 +1,6 @@
 # A bought order becomes a bill by itself (backlog #181, number proposed)
 
-**Status:** slice 1 built (2026-12-31), for the big release; slice 2 waits for #107; no question for the owner · **Track:** Full (it creates bills) · **Modules:** frontend (`procurement`, with fields of `finance`); no change in the server · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FAZ-36, FAZ-37), and item 60 of the list of 2026-12-30 · **Completes:** [purchase-requests-and-quotes](purchase-requests-and-quotes.md) (#40) · **Rules:** [The expense of a purchase request](../../../backend/crates/finance/docs/purchase-request-expenses.md), [Choosing and buying](../../../backend/crates/procurement/docs/choosing-and-buying.md)
+**Status:** slices 1 (2026-12-31) and 2 (2027-01-01) built, for the big release; slice 2 stays hidden until the server's `input_receipts_active` (#107); no question for the owner · **Track:** Full (it creates bills) · **Modules:** frontend (`procurement`, with fields of `finance`); no change in the server · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FAZ-36, FAZ-37), and item 60 of the list of 2026-12-30 · **Completes:** [purchase-requests-and-quotes](purchase-requests-and-quotes.md) (#40) · **Rules:** [The expense of a purchase request](../../../backend/crates/finance/docs/purchase-request-expenses.md), [Choosing and buying](../../../backend/crates/procurement/docs/choosing-and-buying.md)
 
 All names and figures here are invented. "Order" is the pedido de compra and "bill" the conta a pagar.
 
@@ -59,6 +59,7 @@ Nothing changes in what exists: the orders already in "Falta lançar" stay there
 - Two calls, one after the other: `POST /purchase-requests/{id}/buy`, which answers the order with its new `version`, and `POST /titles` with `purchase_request_id`, `purchase_request_version` and an `Idempotency-Key`. The server already allows one live expense for each order, refuses the payroll, and warns of an equal bill (409 `possible_duplicate_title`).
 - `choose-buy-dialog.tsx:209` (the save) and `235` (the sentence), opened at `purchase-request-page.tsx:680`, `row-dialogs.tsx:32` and `task-quotes.tsx:364`. The bill's description and the kind suggested are in `lib/expense.ts`; the rights, in `useExpenseRights` (`request-expense.tsx`).
 - The category field belongs to `finance`, and a feature doesn't import from another: the routes hand it over, as `invoice-route.tsx` does with `renderCategory`. Three routes: the list, the order and the task.
+- Slice 2 sends `POST /input-purchases` in place of `POST /titles`, with the product, the quantity, the value bought as its cost, and `awaits_delivery`. The routes also hand over whether receiving is on, read from `GET /finance/settings` as the purchase form does.
 - A fallen connection on the second call: AC-6 rereads the order before saying that the bill is missing, since the server may have saved it.
 
 ## Slices (each at most a day; none has a migration)
@@ -66,6 +67,6 @@ Nothing changes in what exists: the orders already in "Falta lançar" stay there
 | # | What goes live | Module | Depends on |
 |---|---|---|---|
 | 1 | The bill born with the purchase, for what isn't stock (AC-1 to AC-9) | frontend `procurement` and its routes | nothing: it goes in the big release, beside the notice to finance (item 60) |
-| 2 | The purchase of inputs born with it (AC-10, AC-11) | the same | 1, and #107 in use |
+| 2 | The purchase of inputs born with it (AC-10, AC-11) | the same | 1, and #107 in use: built, hidden until `input_receipts_active` |
 
 **Out of scope:** a supplier, a category or a due date kept for each store; several installments, card and "já paguei" in the window; notices by WhatsApp or e-mail (user, 2026-12-29).

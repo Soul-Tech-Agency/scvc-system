@@ -514,6 +514,7 @@ function RequestView({
   launched,
   timedOut,
   renderCategory,
+  receiptsActive,
   onLaunched,
   onArrived,
   onRefresh,
@@ -522,6 +523,7 @@ function RequestView({
   launched: boolean;
   timedOut: boolean;
   renderCategory: RenderCategory | undefined;
+  receiptsActive: boolean;
   onLaunched: () => void;
   onArrived: () => void;
   onRefresh: () => void;
@@ -690,6 +692,7 @@ function RequestView({
         approvalFrom={opened?.kind === "buy" ? opened.approvalFrom : null}
         open={dialogOpen && opened?.kind === "buy"}
         renderCategory={renderCategory}
+        receiptsActive={receiptsActive}
         onOpenChange={changeOpen}
         onDone={(saved, bill) => {
           if ((bill === "created" || bill === "launched") && saved.pending_expense) onLaunched();
@@ -741,7 +744,15 @@ function RequestSkeleton() {
   );
 }
 
-export function PurchaseRequestPage({ id, renderCategory }: { id: string; renderCategory?: RenderCategory }) {
+export function PurchaseRequestPage({
+  id,
+  renderCategory,
+  receiptsActive = false,
+}: {
+  id: string;
+  renderCategory?: RenderCategory;
+  receiptsActive?: boolean;
+}) {
   const canRead = useCan("purchase_request:read");
   const queryClient = useQueryClient();
   const [expense, setExpense] = useQueryState("despesa", parseAsString);
@@ -777,6 +788,7 @@ export function PurchaseRequestPage({ id, renderCategory }: { id: string; render
       launched={launched}
       timedOut={timedOut}
       renderCategory={renderCategory}
+      receiptsActive={receiptsActive}
       onLaunched={() => void setExpense("lancada")}
       onArrived={onArrived}
       onRefresh={() => {
