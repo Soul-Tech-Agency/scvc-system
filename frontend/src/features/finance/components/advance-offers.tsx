@@ -15,6 +15,7 @@ import {
   type LoadBill,
 } from "../lib/advance-offers";
 import { ADVANCE_TEXTS } from "../lib/contract-advances";
+import { shortText } from "../lib/text-limits";
 import { useCanDeductAdvance } from "../lib/use-can-deduct-advance";
 import { DeductAdvanceDialog } from "./deduct-advance-dialog";
 
@@ -51,7 +52,7 @@ export function DeductAdvanceButton({
       variant="outline"
       size="sm"
       className="self-start max-sm:h-11 max-sm:w-full"
-      aria-label={description ? `${ADVANCE_TEXTS.deduct}: ${description}` : undefined}
+      aria-label={description ? `${ADVANCE_TEXTS.deduct}: ${shortText(description)}` : undefined}
       onClick={() => onDeduct(titleId)}
     >
       {ADVANCE_TEXTS.deduct}

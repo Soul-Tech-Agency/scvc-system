@@ -181,7 +181,7 @@ function LineDescription({ line }: { line: CardBillLine }) {
       {line.title_id ? (
         <TextLink href={titlePath(line.title_id, line.kind === "credit" ? "in" : "out")}>{shortText(line.description)}</TextLink>
       ) : (
-        shortText(line.description)
+        line.description
       )}
       {line.installments > 1 ? (
         <span className="text-sm text-muted-foreground tabular-nums">

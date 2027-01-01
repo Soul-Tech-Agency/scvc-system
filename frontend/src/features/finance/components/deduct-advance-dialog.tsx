@@ -46,6 +46,7 @@ import {
 import { isTitleKind } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titleHref } from "../lib/paths";
+import { shortText } from "../lib/text-limits";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import {
   deductAdvanceSchema,
@@ -76,7 +77,7 @@ type Deduct = ReturnType<typeof useDeductContractAdvance>;
 
 function BillDescription({ titleId, companyId }: { titleId: string; companyId: string | undefined }) {
   const { data } = useQuery(titleQueryOptions(titleId, companyId));
-  return <>{data ? billOfAdvanceText(data.description, data.contract_advance) : ADVANCE_TEXTS.deductOf}</>;
+  return <>{data ? billOfAdvanceText(shortText(data.description), data.contract_advance) : ADVANCE_TEXTS.deductOf}</>;
 }
 
 function DeductForm({

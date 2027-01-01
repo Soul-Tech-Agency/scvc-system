@@ -35,7 +35,7 @@ On a phone: "Vence em {data}", the badge, the total, and "Em aberto {valor}" whe
 h1 "Fatura {cartão}, vence {dd/mm/aaaa}", with the badge. It works with `title:read` alone.
 
 - **A fatura:** Fechamento, Vencimento, Total, Pago ("Pago {valor} de {valor}" when part is paid), Em aberto. With a credit from the bill before, "Compras e encargos" and "Crédito da fatura anterior" come before the total.
-- **O que está na fatura:** Data ("—" for what was already owed), Descrição (link to the conta when there is one; "2 de 3" when there is more than one installment), Valor. A reversed line stays, struck through and marked "Estornada", with "O que foi estornado continua na lista e não entra no total." under the table. Empty: "Nada foi lançado nesta fatura.". With `lines: null`: "Os lançamentos desta fatura não podem ser mostrados aqui.".
+- **O que está na fatura:** Data ("—" for what was already owed), Descrição (link to the conta when there is one, cut after 200 characters with "…"; whole without a conta, as no other page shows it; "2 de 3" when there is more than one installment), Valor. A reversed line stays, struck through and marked "Estornada", with "O que foi estornado continua na lista e não entra no total." under the table. Empty: "Nada foi lançado nesta fatura.". With `lines: null`: "Os lançamentos desta fatura não podem ser mostrados aqui.".
 - **Pagamentos:** Data, Conta, Valor, Juros e multa. An undone payment is struck through and marked "Estornado"; one without a document is marked "Sem comprovante". Empty: "Nenhum pagamento nesta fatura.".
 - "Ver faturas" goes to the card's bills.
 - A credit is a negative value, with "−". A moved entry says "Movido uma fatura para a frente" or "Movido uma fatura para trás" (`shift`).

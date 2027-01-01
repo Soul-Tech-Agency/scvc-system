@@ -150,4 +150,4 @@ Two blocks for a state the person must not miss, drawn from a live figure. The p
 
 ## Long descriptions in a line
 
-A description goes up to 10,000 characters (`docs/product/features/texts-without-limit.md`). In lists, dialogs, page titles, breadcrumbs, options, and accessible names it goes through `shortText` (`features/finance/lib/text-limits.ts`): 200 characters, then "…". The record's page and the form show it whole.
+A description goes up to 10,000 characters (`docs/product/features/texts-without-limit.md`). In lists, dialogs, page titles, breadcrumbs, options, and accessible names it goes through `shortText` (`features/finance/lib/text-limits.ts`): 200 characters, then "…". The record's page and the form show it whole. A record without a page (an entry, a card charge) shows it whole in its line to who can't open its edit form; accessible names stay cut.
