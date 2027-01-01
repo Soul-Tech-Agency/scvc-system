@@ -113,6 +113,29 @@ async fn a_note_fills_the_purchase_of_supplies_and_nothing_is_written(pool: PgPo
 }
 
 #[sqlx::test]
+async fn a_note_whose_xml_is_gone_keeps_its_installments(pool: PgPool) {
+    let world = World::start(pool).await;
+    let note = import(&world, 1).await;
+    sqlx::query("DELETE FROM fiscal.invoice_files WHERE invoice_id = $1")
+        .bind(note.parse::<Uuid>().unwrap())
+        .execute(&world.api.pool)
+        .await
+        .unwrap();
+
+    let (status, draft) = world.call("GET", &draft_of(&note), None).await;
+
+    assert_eq!(status, StatusCode::OK, "{draft}");
+    assert_eq!(draft["data"]["items_state"], "none");
+    assert_eq!(
+        draft["data"]["installments"],
+        json!([
+            { "due_on": "2026-12-12", "amount": 1_250_000 },
+            { "due_on": "2027-01-12", "amount": 1_250_000 }
+        ])
+    );
+}
+
+#[sqlx::test]
 async fn a_note_of_a_month_closed_later_is_refused_and_a_late_one_opens(pool: PgPool) {
     let world = World::start(pool).await;
     let note = import(&world, 1).await;

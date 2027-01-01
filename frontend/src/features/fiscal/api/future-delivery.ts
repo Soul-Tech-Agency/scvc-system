@@ -26,11 +26,12 @@ async function fetchFutureDelivery(id: string, signal?: AbortSignal): Promise<Fu
   return dataOf(await api.GET("/invoices/{id}/future-delivery", { params: { path: { id } }, signal })).data;
 }
 
-export function useFutureDelivery(id: string) {
+export function useFutureDelivery(id: string, { enabled = true }: { enabled?: boolean } = {}) {
   const queryKey = [...invoiceKeys.detail(id), "future-delivery"] as const;
   const sale = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetchFutureDelivery(id, signal),
+    enabled,
     retry: false,
     gcTime: 0,
   });

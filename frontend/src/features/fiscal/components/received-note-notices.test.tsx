@@ -129,7 +129,10 @@ describe("the sale for future delivery on the note's page (#109, AC-9)", () => {
     const { queryClient } = renderPage(<InvoicePage id={ID} />);
 
     await screen.findByRole("heading", { level: 1, name: "Nota 12" });
-    expect(queryClient.getQueryState([...invoiceKeys.detail(ID), "future-delivery"])).toBeUndefined();
+    expect(queryClient.getQueryState([...invoiceKeys.detail(ID), "future-delivery"])).toMatchObject({
+      fetchStatus: "idle",
+      dataUpdateCount: 0,
+    });
   });
 });
 

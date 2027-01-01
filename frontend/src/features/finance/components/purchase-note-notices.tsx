@@ -40,7 +40,12 @@ const TEXTS = {
   items: "Itens da nota:",
   noXml: "Sem XML",
   unverified: "Assinatura não verificada",
+  onlyContract: "Salvar cria só o contrato. A compra de cada carga é registrada depois, quando ela chegar.",
 };
+
+function takeFocus(element: HTMLElement | null) {
+  element?.focus();
+}
 
 export function purchaseOfRefusedNote(error: unknown): string | null {
   if (!isApiError(error) || error.code !== NOTE_HAS_PURCHASE) return null;
@@ -52,11 +57,15 @@ export function NoteNotOpened({
   noteId,
   error,
   reading,
+  otherWay,
+  focused = false,
   onRetry,
 }: {
   noteId: string;
   error: unknown;
   reading: boolean;
+  otherWay?: { href: string; label: string } | null;
+  focused?: boolean;
   onRetry: () => void;
 }) {
   const canReadPurchases = useCan("purchase:read");
@@ -67,7 +76,7 @@ export function NoteNotOpened({
   const purchaseId = canReadPurchases ? purchaseOfRefusedNote(error) : null;
   const button = "text-foreground max-md:h-11 max-md:w-full";
   return (
-    <Alert variant="warning" role="status">
+    <Alert variant="warning" role="status" {...(focused ? { ref: takeFocus, tabIndex: -1 } : {})}>
       <TriangleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
         <span>{missing ? TEXTS.notFound : errorMessage(error)}</span>
@@ -80,6 +89,11 @@ export function NoteNotOpened({
               <Link href={purchasePath(purchaseId)}>{TEXTS.seePurchase}</Link>
             </Button>
           ) : null}
+          {otherWay ? (
+            <Button asChild variant="outline" className={button}>
+              <Link href={otherWay.href}>{otherWay.label}</Link>
+            </Button>
+          ) : null}
         </span>
       </AlertDescription>
     </Alert>
@@ -90,13 +104,15 @@ export function NoteNotice({
   draft,
   ticket,
   nothingSaved,
+  forContract = false,
 }: {
   draft: PurchaseDraft;
   ticket: PurchaseTicket | null;
   nothingSaved: boolean;
+  forContract?: boolean;
 }) {
   const { note, items } = draft;
-  const future = futureDeliveryText(draft);
+  const future = forContract ? null : futureDeliveryText(draft);
   const noXml = note.source === "pdf_typed";
   const unverified = note.source === "xml" && UNVERIFIED_SIGNATURES.includes(note.signature ?? "");
   const hidden = items.length - SHOWN_ITEMS;
@@ -105,7 +121,7 @@ export function NoteNotice({
       <Alert variant="info" role="status">
         <Info aria-hidden="true" />
         <AlertDescription className="flex min-w-0 flex-col items-start gap-1 tabular-nums wrap-anywhere">
-          <span>{filledByNoteText(note, ticket, nothingSaved)}</span>
+          <span>{filledByNoteText(note, ticket, nothingSaved, forContract ? "salvar" : "registrar")}</span>
           {draft.items_state !== "read" ? (
             <span>{unreadableItemsText(draft)}</span>
           ) : items.length === 1 ? (
@@ -128,6 +144,7 @@ export function NoteNotice({
               {unverified ? <StatusBadge variant="warning" icon={TriangleAlert} label={TEXTS.unverified} /> : null}
             </span>
           ) : null}
+          {forContract ? <span>{TEXTS.onlyContract}</span> : null}
         </AlertDescription>
       </Alert>
       {future ? (
@@ -140,9 +157,19 @@ export function NoteNotice({
   );
 }
 
-export function NoteIssuerLine({ noteId, text, unknown }: { noteId: string; text: string; unknown: boolean }) {
+export function NoteIssuerLine({
+  noteId,
+  text,
+  unknown,
+  returnTo = purchaseFromNotePath(noteId),
+}: {
+  noteId: string;
+  text: string;
+  unknown: boolean;
+  returnTo?: string;
+}) {
   const canCreatePartners = useCan("partner:create");
-  const query = new URLSearchParams({ nota: noteId, retorno: purchaseFromNotePath(noteId) });
+  const query = new URLSearchParams({ nota: noteId, retorno: returnTo });
   return (
     <span className="flex flex-col items-start gap-1">
       <span className="wrap-anywhere">{text}</span>{" "}

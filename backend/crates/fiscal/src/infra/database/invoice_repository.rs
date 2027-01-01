@@ -6,6 +6,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{self, Attempt, Stored};
+use shared_kernel::nfe::Duplicata;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
@@ -996,6 +997,30 @@ impl InvoiceRepository for PgInvoiceRepository {
                         duplicatas_total: row.duplicatas_total,
                     },
                 )
+            })
+            .collect())
+    }
+
+    async fn duplicatas(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Vec<Duplicata>, RepositoryError> {
+        let rows = sqlx::query_as::<_, (i16, Option<String>, NaiveDate, i64)>(
+            "SELECT position, number, due_on, amount FROM fiscal.invoice_duplicatas
+             WHERE invoice_id = $1 AND company_id = $2 ORDER BY position",
+        )
+        .bind(invoice_id)
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(position, number, due_on, amount)| Duplicata {
+                position: position.unsigned_abs(),
+                number,
+                due_on,
+                amount,
             })
             .collect())
     }
