@@ -371,7 +371,10 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 | avisa e não desfaz o lançamento: estorne a baixa antes. Ao   |
 | relançar o ticket, o financeiro cria a venda ou a retirada   |
 | de novo. Uma venda nova começa sem o preço que você tinha    |
-| digitado.                                                    |
+| digitado. Se a comissão do corretor já foi paga, o pagamento |
+| continua registrado e o sistema não desconta sozinho: se a   |
+| carga voltar ao contrato, a comissão pode ser lançada        |
+| inteira. Acerte a diferença com o corretor.                  |
 |                                                              |
 | Se o grão já saiu do estoque, o estoque pode recusar.        |
 |                                                              |

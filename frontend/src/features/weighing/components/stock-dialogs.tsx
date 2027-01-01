@@ -23,8 +23,10 @@ import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-vie
 import { UNDO_REASON_REQUIRED } from "../schemas/reason-schema";
 import { UndoLinks, isUndoRefused, undoLabel } from "./undo-links";
 
+export const PAID_COMMISSION_STAYS =
+  "Se a comissão do corretor já foi paga, o pagamento continua registrado e o sistema não desconta sozinho: se a carga voltar ao contrato, a comissão pode ser lançada inteira. Acerte a diferença com o corretor.";
 export const OUTBOUND_FINANCE =
-  "O financeiro cancela a venda ou a retirada que essa saída gerou. O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada também continua, como Estornada. Se uma baixa da conta impedir, o sistema avisa e não desfaz o lançamento: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
+  `O financeiro cancela a venda ou a retirada que essa saída gerou. O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada também continua, como Estornada. Se uma baixa da conta impedir, o sistema avisa e não desfaz o lançamento: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado. ${PAID_COMMISSION_STAYS}`;
 export const INBOUND_FINANCE = "A entrada não gera cobrança, então o financeiro não muda.";
 
 const REMOVE_TEXT =
