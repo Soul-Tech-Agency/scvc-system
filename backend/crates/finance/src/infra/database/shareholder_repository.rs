@@ -10,8 +10,9 @@ use uuid::Uuid;
 use super::figure_rules::{encontro_shares, owed_mark, reversed_shares, still_owed, undone_bills};
 use super::{conflict, corrupt, write_error};
 use crate::application::repositories::traits::shareholder_repository::{
-    AdvanceLine, Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown,
-    ReturnLine, ShareholderChanges, ShareholderRepository, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
+    AdvanceLine, FarmChoice, Lines, PaidBillLine, PartnerLines, PositionSnapshot,
+    PurchaseBreakdown, ReturnLine, ShareholderChanges, ShareholderRepository,
+    TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::application::usecases::reversal::UNDONE_LEFT_ZERO_ACTIVE;
@@ -586,6 +587,28 @@ impl ShareholderRepository for PgShareholderRepository {
             .collect()
     }
 
+    async fn farm_choices(&self, company_id: Uuid) -> Result<Vec<FarmChoice>, RepositoryError> {
+        Ok(sqlx::query_as::<_, (Uuid, Uuid, Uuid, DateTime<Utc>)>(
+            "SELECT farm_company_id, partner_id, linked_by, linked_at
+             FROM finance.shareholder_farms
+             WHERE company_id = $1
+             ORDER BY farm_company_id",
+        )
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(
+            |(farm_company_id, partner_id, linked_by, linked_at)| FarmChoice {
+                farm_company_id,
+                partner_id,
+                linked_by,
+                linked_at,
+            },
+        )
+        .collect())
+    }
+
     async fn price(
         &self,
         company_id: Uuid,
@@ -732,6 +755,55 @@ pub(super) async fn write_shareholder(
                     return Err(conflict("shareholder_bill_marks"));
                 }
             }
+        }
+    }
+    for change in &changes.farm_choices {
+        let written = match (change.seen, change.partner_id) {
+            (None, None) => continue,
+            (None, Some(partner_id)) => {
+                sqlx::query(
+                    "INSERT INTO finance.shareholder_farms
+                       (company_id, farm_company_id, partner_id, linked_by, linked_at)
+                     VALUES ($1, $2, $3, $4, $5)
+                     ON CONFLICT DO NOTHING",
+                )
+                .bind(change.company_id)
+                .bind(change.farm_company_id)
+                .bind(partner_id)
+                .bind(change.linked_by)
+                .bind(change.linked_at)
+                .execute(&mut *conn)
+                .await?
+            }
+            (Some(seen), Some(partner_id)) => {
+                sqlx::query(
+                    "UPDATE finance.shareholder_farms
+                     SET partner_id = $3, linked_by = $4, linked_at = $5
+                     WHERE company_id = $1 AND farm_company_id = $2 AND partner_id = $6",
+                )
+                .bind(change.company_id)
+                .bind(change.farm_company_id)
+                .bind(partner_id)
+                .bind(change.linked_by)
+                .bind(change.linked_at)
+                .bind(seen)
+                .execute(&mut *conn)
+                .await?
+            }
+            (Some(seen), None) => {
+                sqlx::query(
+                    "DELETE FROM finance.shareholder_farms
+                     WHERE company_id = $1 AND farm_company_id = $2 AND partner_id = $3",
+                )
+                .bind(change.company_id)
+                .bind(change.farm_company_id)
+                .bind(seen)
+                .execute(&mut *conn)
+                .await?
+            }
+        };
+        if written.rows_affected() != 1 {
+            return Err(conflict("shareholder_farms"));
         }
     }
     Ok(())

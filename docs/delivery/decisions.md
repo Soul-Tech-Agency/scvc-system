@@ -1822,7 +1822,8 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - The user's answer was "pelo CPF" (SOC-P7). A farm with a sócio's CPF is linked to him when its own Settings name no sócio, or only one with that same CPF; more than one, or one with another CPF, is not linked and says why.
 - Why: no farm can fill in that list on a screen, so asking for it linked no farm at all.
 - Risk: a farm of several sócios with an empty list shows whole to the one whose CPF it has. It is outside every total and only for who reads bills in both companies.
-- Open with the user: "o dono liga o sócio à fazenda em Configurações" (another answer of the same day) may replace the link by CPF.
+- Closed on 2026-12-30: "o dono liga o sócio à fazenda em Configurações" (another answer of the same day) holds together with the CPF. The owner's choice comes first, and the CPF decides for the farms without one (`PUT /shareholder-farms`; `backend/crates/finance/docs/shareholder-position.md`).
+- Open with the user: a farm of two sócios shows only under the chosen one (recommended), or whole under both. Built: only the chosen one.
 
 ## 2026-12-30: a closed harvest refuses the purchase typed by hand (EST-P6, user, 2026-12-29)
 

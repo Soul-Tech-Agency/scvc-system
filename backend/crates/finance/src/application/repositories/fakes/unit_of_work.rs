@@ -22,7 +22,7 @@ use crate::application::repositories::traits::service_contract_repository::{
     WAIVER_LEVELING_CHANGED,
 };
 use crate::application::repositories::traits::shareholder_repository::{
-    LIVE_MARK_KEY, ShareholderChanges, TITLE_HAS_SHAREHOLDER_MARK,
+    FarmChoice, LIVE_MARK_KEY, ShareholderChanges, TITLE_HAS_SHAREHOLDER_MARK,
 };
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
@@ -635,6 +635,20 @@ fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), Repository
 }
 
 fn check_shareholder(state: &State, changes: &ShareholderChanges) -> Result<(), RepositoryError> {
+    for change in &changes.farm_choices {
+        let stored = state
+            .shareholder_farms
+            .iter()
+            .find(|(company_id, choice)| {
+                (*company_id, choice.farm_company_id) == (change.company_id, change.farm_company_id)
+            })
+            .map(|(_, choice)| choice.partner_id);
+        if stored != change.seen {
+            return Err(RepositoryError::Conflict(
+                "finance.shareholder_farms".to_string(),
+            ));
+        }
+    }
     for change in &changes.bill_marks {
         match change {
             Stored::New(mark) => {
@@ -1583,6 +1597,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.service.is_empty()
             || !changes.shareholder.reference_prices.is_empty()
             || !changes.shareholder.bill_marks.is_empty()
+            || !changes.shareholder.farm_choices.is_empty()
             || !changes.events.is_empty();
         assert!(
             !writes || !changes.actions.is_empty(),
@@ -1694,6 +1709,22 @@ impl UnitOfWork for FakeFinance {
         state
             .shareholder_prices
             .extend(shareholder.reference_prices);
+        for change in shareholder.farm_choices {
+            state.shareholder_farms.retain(|(company_id, choice)| {
+                (*company_id, choice.farm_company_id) != (change.company_id, change.farm_company_id)
+            });
+            if let Some(partner_id) = change.partner_id {
+                state.shareholder_farms.push((
+                    change.company_id,
+                    FarmChoice {
+                        farm_company_id: change.farm_company_id,
+                        partner_id,
+                        linked_by: change.linked_by,
+                        linked_at: change.linked_at,
+                    },
+                ));
+            }
+        }
         for change in shareholder.bill_marks {
             match change {
                 Stored::New(mark) => state.shareholder_marks.push(mark),

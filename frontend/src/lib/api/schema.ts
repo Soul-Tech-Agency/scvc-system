@@ -7655,6 +7655,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shareholder-farms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_shareholder_farm_list"];
+        put: operations["finance_shareholder_farm_set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shareholder-positions": {
         parameters: {
             query?: never;
@@ -25712,6 +25728,51 @@ export interface components {
             partner_id: string;
             /** @example Magno Antonio Moreira Lemos */
             partner_name: string | null;
+        };
+        ShareholderFarm: {
+            by_cpf: components["schemas"]["ShareholderData"] | null;
+            /**
+             * @description Why the CPF links it to nobody, as in `farms_not_linked`; `null` when it links
+             * @example other_cpf
+             */
+            by_cpf_reason: string | null;
+            choice: components["schemas"]["ShareholderFarmChoice"] | null;
+            /** Format: uuid */
+            farm_company_id: string;
+            /** @example Fazenda Exemplo */
+            farm_name: string;
+        };
+        ShareholderFarmBody: {
+            data: components["schemas"]["ShareholderFarm"];
+        };
+        ShareholderFarmChoice: {
+            /** @description `false` while he is off the Settings' list or his record is removed: the CPF decides again */
+            in_force: boolean;
+            /** Format: date-time */
+            linked_at: string;
+            /** @example Ana */
+            linked_by_name: string | null;
+            /** Format: uuid */
+            partner_id: string;
+            /** @example Maria */
+            partner_name: string | null;
+        };
+        ShareholderFarmInput: {
+            /**
+             * Format: uuid
+             * @description The choice the client saw, `null` when there was none. A different stored choice answers 409
+             */
+            current_partner_id: string | null;
+            /** Format: uuid */
+            farm_company_id: string;
+            /**
+             * Format: uuid
+             * @description `null` goes back to the CPF
+             */
+            partner_id: string | null;
+        };
+        ShareholderFarmListBody: {
+            data: components["schemas"]["ShareholderFarm"][];
         };
         ShareholderOwesData: {
             advances?: components["schemas"]["ShareholderAdvances"];
@@ -85050,6 +85111,167 @@ export interface operations {
                 };
             };
             /** @description A missing or invalid reason (`invalid`, field `reason`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_farm_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every farm in which the caller may read bills now, ordered by name: the sócio its CPF points to and the owner's choice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareholderFarmListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_shareholder_farm_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The sócio the owner chooses for the farm, or `null` to go back to the CPF. Changes only the line of the farm in the position */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareholderFarmInput"];
+            };
+        };
+        responses: {
+            /** @description The farm as it is now. Asking for the choice already in place changes nothing and audits nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareholderFarmBody"];
+                };
+            };
+            /** @description Malformed request, a missing or unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner; a farm in which he can't read bills, one of others or removed; an integration key; the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The id is of a company that isn't a farm, or the active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The stored choice is not `current_partner_id` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The partner is not a current sócio (`not_a_shareholder`) */
             422: {
                 headers: {
                     [name: string]: unknown;

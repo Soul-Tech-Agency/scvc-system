@@ -38,6 +38,8 @@ use crate::infra::database::queries::{find_operation_ids, find_sales};
 use crate::infra::database::testing::{migrate, outbox_types};
 use crate::infra::events::subscribers;
 
+mod shareholder_farms;
+
 const SACK: i64 = 60_000;
 /// A seed of the company in packages of 20 kg.
 const SEED: Uuid = Uuid::from_u128(0x0192_f1c2_7a3b_7c4d_8e5f_6071_8293_a4b5);

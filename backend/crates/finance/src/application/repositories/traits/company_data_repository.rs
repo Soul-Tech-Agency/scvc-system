@@ -65,6 +65,8 @@ pub struct CompanyFinanceCounts {
     pub waiver_shortfall_charge_reductions: i64,
     pub shareholder_reference_prices: i64,
     pub shareholder_bill_marks: i64,
+    /// The sócios chosen for farms where the company is a side.
+    pub shareholder_farms: i64,
     pub cards: i64,
     pub transaction_cards: i64,
     pub credit_cards: i64,

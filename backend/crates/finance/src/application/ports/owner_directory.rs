@@ -30,6 +30,13 @@ pub trait OwnerDirectory: Send + Sync {
         permission: &str,
     ) -> Result<bool, UseCaseError>;
 
+    /// The companies not removed where the user may do this now, as `allows` answers.
+    async fn companies_open_to(
+        &self,
+        user_id: Uuid,
+        permission: &str,
+    ) -> Result<Vec<Uuid>, UseCaseError>;
+
     /// At least one user is an owner of both companies now, and neither company is removed.
     async fn share_an_owner(&self, one: Uuid, other: Uuid) -> Result<bool, UseCaseError>;
 

@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::shareholder_repository::{
-    AdvanceLine, Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown,
-    ReturnLine, ShareholderRepository, TitleLine,
+    AdvanceLine, FarmChoice, Lines, PaidBillLine, PartnerLines, PositionSnapshot,
+    PurchaseBreakdown, ReturnLine, ShareholderRepository, TitleLine,
 };
 use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::enterprise::entities::settlement::SettlementKind;
@@ -389,6 +389,16 @@ impl ShareholderRepository for FakeFinance {
             lines,
             prices,
         })
+    }
+
+    async fn farm_choices(&self, company_id: Uuid) -> Result<Vec<FarmChoice>, RepositoryError> {
+        Ok(self
+            .state()
+            .shareholder_farms
+            .iter()
+            .filter(|(company, _)| *company == company_id)
+            .map(|(_, choice)| choice.clone())
+            .collect())
     }
 
     async fn owed_by_companies(
