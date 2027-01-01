@@ -163,6 +163,34 @@ describe("ScaleReviewPage, Alterações", () => {
     ).toHaveLength(sentences);
   });
 
+  it.each<[string, Partial<Parameters<typeof aB3Ticket>[0]>, number]>([
+    ["warns about an entry in the stock", { direction: "inbound", stock_status: "posted" }, 1],
+    ["says nothing about an exit", { direction: "outbound", stock_status: "posted" }, 0],
+    ["says nothing about a ticket out of the stock", { direction: "inbound", stock_status: "rejected" }, 0],
+  ])("%s when what is linked can't be read", async (_what, overrides, sentences) => {
+    serveSummary();
+    serveScales([aScale()]);
+    serveTickets(() => [aB3Ticket({ ...overrides, scale_change: aScaleChange() })]);
+    let reads = 0;
+    server.use(
+      http.get("/tickets/{id}/links", ({ response }) => {
+        reads += 1;
+        return response(500).json(errorBody("internal", "Erro interno."));
+      }),
+    );
+    const { queryClient } = renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(
+      within(dialog).queryAllByText(
+        "Se este ticket tiver uma nota com compra de insumos, ele sai do estoque e não volta: a compra é que dá entrada na mercadoria.",
+      ),
+    ).toHaveLength(sentences);
+  });
+
   it("keeps the API's message in the dialog when the note already has a purchase", async () => {
     serveSummary();
     serveScales([aScale()]);

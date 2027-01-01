@@ -22,6 +22,8 @@ configure({ asyncUtilTimeout: 8_000 });
 
 const CAUSE =
   "O ticket não entrou porque a nota dele já tinha uma compra de insumos, que dá entrada no estoque. Para ele entrar, desligue a nota (na página da nota, “Mais ações” e “Desligar do ticket”) e depois relance.";
+const ASK =
+  "O ticket não entrou porque a nota dele já tinha uma compra de insumos, que dá entrada no estoque. Para ele entrar, peça a quem pode editar notas para desligar a nota do ticket e depois relance.";
 const REFUSAL =
   "A nota 4821, ligada a este ticket, já tem uma compra de insumos, que dá entrada no estoque. Para o ticket entrar no estoque, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”).";
 const REPOST = "Relançar no estoque";
@@ -79,11 +81,15 @@ describe("a ticket kept out of the stock by the purchase of its note", () => {
     expect(block.getByRole("button", { name: REPOST })).toHaveAttribute("data-variant", "default");
   });
 
-  it("keeps the repost, without prominence, for who can't see notes", async () => {
+  it.each([
+    ["see notes", []],
+    ["edit notes", ["invoice:read"]],
+  ])("sends who can't %s to who can, and keeps the repost without prominence", async (_what, permissions) => {
     serve(1);
-    const block = await openBlock({ membership: restrictedTo("ticket:read", "ticket:update") });
+    const block = await openBlock({ membership: restrictedTo("ticket:read", "ticket:update", ...permissions) });
 
-    expect(block.getByText(CAUSE)).toBeInTheDocument();
+    expect(block.getByText(ASK)).toBeInTheDocument();
+    expect(block.queryByText(/Desligar do ticket/)).not.toBeInTheDocument();
     expect(block.queryByRole("link", { name: /^Abrir a nota/ })).not.toBeInTheDocument();
     expect(block.getByRole("button", { name: REPOST })).toHaveAttribute("data-variant", "outline");
   });
@@ -112,5 +118,21 @@ describe("a ticket kept out of the stock by the purchase of its note", () => {
 
     expect(await screen.findByText(CAUSE)).toBeInTheDocument();
     expect(screen.queryByText(/Corrija o que estiver errado/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the API's refusal of a correction written on the page", async () => {
+    serve(1);
+    server.use(
+      http.patch("/tickets/{id}", ({ response }) => response(422).json(errorBody(NOTE_HAS_PURCHASE, REFUSAL))),
+    );
+    renderPage(<TicketCorrectionPage id={TICKET_ID} />);
+    const code = await screen.findByRole("textbox", { name: "Código do ticket" });
+    await userEvent.clear(code);
+    await userEvent.type(code, "99999");
+    await userEvent.type(screen.getByRole("textbox", { name: "Motivo da correção" }), "Código errado");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSAL);
+    expect(screen.getByRole("textbox", { name: "Código do ticket" })).toHaveValue("99999");
   });
 });

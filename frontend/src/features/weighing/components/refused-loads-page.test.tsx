@@ -168,7 +168,7 @@ describe("RefusedLoadsPage", () => {
     const row = (await screen.findByRole("link", { name: "48213" })).closest("tr") as HTMLElement;
     expect(row).toHaveTextContent("Quando foi recusada: a nota do ticket já tinha uma compra de insumos, que dá entrada no estoque.");
     expect(row).toHaveTextContent(
-      "Desligue a nota do ticket (na página da nota, “Mais ações” e “Desligar do ticket”). Depois, abra o ticket e relance.",
+      "Desligue a nota do ticket (na página da nota, “Mais ações” e “Desligar do ticket”). Com a nota desligada, relance o ticket na página dele.",
     );
     expect(row).not.toHaveTextContent("código");
     expect(within(row).getByRole("link", { name: "Abrir ticket 48213" })).toHaveAttribute(
@@ -181,6 +181,19 @@ describe("RefusedLoadsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Marcar todas" }));
     expect(screen.getByRole("checkbox", { name: "Marcar o ticket 48214" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Relançar 1 marcada" })).toBeEnabled();
+  });
+
+  it("sends who can't edit notes to who can, when the note has a purchase", async () => {
+    const held = anEntry();
+    serveStock([{ ...held, ticket: { ...held.ticket, stock_rejection: "ticket_note_has_purchase" } }]);
+    renderPage(<RefusedLoadsPage />, { membership: restrictedTo("ticket:read", "ticket:update", "invoice:read") });
+
+    expect(
+      await screen.findByText(
+        "Peça a quem pode editar notas para desligar a nota do ticket. Com a nota desligada, relance o ticket na página dele.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Desligar do ticket/)).not.toBeInTheDocument();
   });
 
   it("asks nothing without ticket:read and shows the forbidden state when the API refuses", async () => {
