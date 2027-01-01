@@ -10,11 +10,11 @@ on:
       nova:
         description: New version (SHA or pushed branch)
         required: true
-        default: 50bae4e9ff35550a0d76818e5ae50a7a6b9d6ad5
+        default: 8906b5926c25c418cf760ac17863d6406f5351c2
       volta:
         description: Prepared way back (SHA or pushed branch)
         required: true
-        default: 5e4a31e420736de71321e0efeed6ac0179fd108a
+        default: 67e7424ee3fa897b39c2aee5156168c406d39889
 
 permissions:
   contents: read
@@ -45,8 +45,8 @@ jobs:
           VOLTA: ${{ inputs.volta }}
         run: |
           mkdir "$RUNNER_TEMP/scripts" && cp rehearsal/*.py "$RUNNER_TEMP/scripts/"
-          python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r9.py" --autoteste
-          python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r9.py" --antiga "$ANTIGA" --nova "$NOVA" --volta "$VOLTA" --pasta "$RUNNER_TEMP/trabalho"
+          python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r12.py" --autoteste
+          python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r12.py" --antiga "$ANTIGA" --nova "$NOVA" --volta "$VOLTA" --pasta "$RUNNER_TEMP/trabalho"
       - name: Report
         if: always()
         run: cat "$RUNNER_TEMP/trabalho/relatorio.md"
