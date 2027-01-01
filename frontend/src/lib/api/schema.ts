@@ -3972,6 +3972,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{id}/input-purchase-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_input_purchase_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}/partner-draft": {
         parameters: {
             query?: never;
@@ -16465,6 +16481,96 @@ export interface components {
             undone?: components["schemas"]["InputUndoData"] | null;
             /** Format: int64 */
             version?: number;
+        };
+        InputPurchaseDraftBody: {
+            data: components["schemas"]["InputPurchaseDraftData"];
+        };
+        InputPurchaseDraftData: {
+            /** @description `invoice` (sold now, delivered later) or `trip` (one of its deliveries) */
+            future_delivery: string | null;
+            /** @description The note's duplicatas; empty when it has none or they can't be read */
+            installments: components["schemas"]["InputPurchaseDraftInstallmentData"][];
+            /** @example Fornecedor Exemplo */
+            issuer_name: string;
+            items: components["schemas"]["InputPurchaseDraftItemData"][];
+            /**
+             * @description `read`, `unreadable`, or `none` (no XML)
+             * @example read
+             */
+            items_state: string;
+            note: components["schemas"]["PurchaseDraftNoteData"];
+            supplier: components["schemas"]["PurchaseDraftChoiceData"] | null;
+        };
+        InputPurchaseDraftInstallmentData: {
+            /**
+             * Format: int64
+             * @description Cents
+             * @example 1550000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @example 2026-12-12
+             */
+            due_on: string;
+        };
+        InputPurchaseDraftItemData: {
+            /**
+             * Format: int64
+             * @description Cents: the quantity times the price, rounded half up; `null` when it is zero
+             * @example 2500000
+             */
+            cost: number | null;
+            /** @example FERTILIZANTE 04-14-08 */
+            description: string;
+            /** @description Its NCM is only of grain products, which a purchase of supplies doesn't take */
+            is_grain: boolean;
+            /** @example 31052000 */
+            ncm: string | null;
+            product: components["schemas"]["InputPurchaseDraftProductData"] | null;
+            quantities: components["schemas"]["InputPurchaseDraftQuantitiesData"];
+            /**
+             * @description In `unit`, up to 4 decimals
+             * @example 10
+             */
+            quantity: string;
+            /** @example TON */
+            unit: string;
+            /**
+             * @description In reais, up to 10 decimals
+             * @example 2500
+             */
+            unit_price: string;
+        };
+        InputPurchaseDraftProductData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Fertilizante 04-14-08 */
+            name: string;
+            /**
+             * @description `kilogram`, `liter`, or `unit`
+             * @example kilogram
+             */
+            unit: string;
+        };
+        /** @description What the item brings to the stock, by the unit of the product chosen */
+        InputPurchaseDraftQuantitiesData: {
+            /**
+             * Format: int64
+             * @description Grams; `null` when the note doesn't say the kilograms
+             * @example 10000000
+             */
+            kilogram: number | null;
+            /**
+             * Format: int64
+             * @description Milliliters; `null` for an item that isn't in L
+             */
+            liter: number | null;
+            /**
+             * Format: int64
+             * @description `null` for an item that isn't in UN
+             */
+            unit: number | null;
         };
         InputPurchaseFreightBody: {
             /**
@@ -58122,6 +58228,96 @@ export interface operations {
                 };
             };
             /** @description finance or the file storage could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_input_purchase_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a supplier's note fills in the purchase of supplies; it writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputPurchaseDraftBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `input_purchase:create` or `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or one that the caller can't see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The note has a purchase in force (`invoice_has_purchase`, with `purchase_id` when it is of grain, for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), is tied to a scale ticket (`invoice_has_ticket`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), it is a trip of a sale whose note is in a purchase in force (`invoice_sale_has_purchase`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description party, finance, inventory, or the file storage could not be read (`gateway_error`) */
             502: {
                 headers: {
                     [name: string]: unknown;

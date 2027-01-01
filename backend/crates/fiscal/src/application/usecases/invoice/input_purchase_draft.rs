@@ -1,0 +1,835 @@
+use std::collections::HashMap;
+
+use shared_kernel::nfe::{Duplicata, FutureDelivery, NoteItem, NoteItems};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::InvoiceLabels;
+use super::detail::purchase_of;
+use super::future_delivery::{InvoiceNote, sale_notes};
+use super::purchase_draft::{
+    GRAIN, PurchaseDraftDeps, XmlFacts, issuer_partner, kept_xml, labels_of,
+    note_of_another_issuer, refuse_billed, refuse_entry,
+};
+use super::update::{HAS_PURCHASE, has_purchase};
+use crate::application::ports::finance_directory::PurchaseRef;
+use crate::application::ports::partner_directory::PartnerRef;
+use crate::application::ports::product_catalog::ProductInfo;
+use crate::application::usecases::import::confirm::duplicatas_of;
+use crate::application::usecases::rule;
+use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
+use crate::enterprise::value_objects::ncm::Ncm;
+use crate::enterprise::value_objects::unit_price::{StockQuantities, item_cost};
+
+pub struct InputPurchaseDraftRequest {
+    pub id: Uuid,
+}
+
+/// An item of the note and what it fills in a line of the purchase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftLine {
+    pub item: NoteItem,
+    /// Its NCM is only of grain products of the company.
+    pub is_grain: bool,
+    /// The only product outside grain with its NCM.
+    pub product: Option<ProductInfo>,
+    pub quantities: StockQuantities,
+    pub cost: Option<i64>,
+}
+
+/// What a supplier's note fills in the purchase of supplies (#184, AC-3 to AC-5 and AC-8). A field
+/// the note leaves in doubt is empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputPurchaseDraft {
+    pub invoice: Invoice,
+    pub labels: InvoiceLabels,
+    pub xml: XmlFacts,
+    pub supplier: Option<PartnerRef>,
+    pub lines: Vec<DraftLine>,
+    pub installments: Vec<Duplicata>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputPurchaseDraftResponse {
+    pub data: InputPurchaseDraft,
+}
+
+pub struct InputPurchaseDraftUseCase {
+    deps: PurchaseDraftDeps,
+}
+
+impl InputPurchaseDraftUseCase {
+    pub fn new(deps: PurchaseDraftDeps) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: InputPurchaseDraftRequest,
+    ) -> Result<InputPurchaseDraftResponse, UseCaseError> {
+        actor.require("input_purchase:create")?;
+        actor.require("invoice:read")?;
+        let company_id = actor.company_id();
+        let invoices = self.deps.invoices.as_ref();
+        let invoice = note_of_another_issuer(&self.deps, actor, request.id).await?;
+        self.refuse_used(actor, &invoice).await?;
+        if let Some(ticket) = invoices.ticket(company_id, invoice.id()).await? {
+            return Err(has_ticket(actor, &ticket.code));
+        }
+        invoices.check_month(company_id, invoice.id()).await?;
+
+        let (xml, installments, invoice_note) =
+            match kept_xml(&self.deps, company_id, invoice.id()).await? {
+                Ok((data, bytes)) => {
+                    let storage = self.deps.storage.as_ref();
+                    let notes = sale_notes(invoices, storage, company_id, &data, bytes).await?;
+                    let installments = duplicatas_of(&data);
+                    let xml = XmlFacts {
+                        future_delivery: notes.kind,
+                        ..XmlFacts::from(data)
+                    };
+                    (xml, installments, notes.invoice_note)
+                }
+                Err(items) => (XmlFacts::missing(items), Vec::new(), None),
+            };
+        refuse_entry(&xml)?;
+        if xml.future_delivery == Some(FutureDelivery::Trip)
+            && let Some(sale) = invoice_note
+        {
+            self.refuse_bought(company_id, &sale).await?;
+        }
+
+        let labels = labels_of(invoices, &invoice).await?;
+        let supplier = issuer_partner(self.deps.partners.as_ref(), &invoice).await?;
+        let lines = self.lines(company_id, &xml.items).await?;
+        Ok(InputPurchaseDraftResponse {
+            data: InputPurchaseDraft {
+                invoice,
+                labels,
+                xml,
+                supplier,
+                lines,
+                installments,
+            },
+        })
+    }
+
+    /// The purchase in force of the note: one of grain, or the one of supplies it is linked to.
+    async fn purchase_in_force(
+        &self,
+        invoice: &Invoice,
+    ) -> Result<Option<InvoiceOperation>, UseCaseError> {
+        let finance = self.deps.finance.as_ref();
+        let purchase = purchase_of(finance, invoice).await?;
+        if let Some(purchase) = purchase.filter(PurchaseRef::holds_its_note) {
+            return Ok(Some(InvoiceOperation::Purchase(purchase.id)));
+        }
+        let Some(linked @ InvoiceOperation::InputPurchase(id)) = invoice.operation() else {
+            return Ok(None);
+        };
+        let in_force = finance
+            .operation_ids(invoice.company_id(), OperationKind::InputPurchase, &[id])
+            .await?;
+        Ok((!in_force.is_empty()).then_some(linked))
+    }
+
+    /// A note opens one purchase at a time, and none while it has a bill (AC-10).
+    async fn refuse_used(&self, actor: &Actor, invoice: &Invoice) -> Result<(), UseCaseError> {
+        match self.purchase_in_force(invoice).await? {
+            Some(InvoiceOperation::Purchase(id)) => return Err(has_purchase(actor, id)),
+            Some(_) => return Err(rule("invoice_has_purchase", HAS_PURCHASE)),
+            None => {}
+        }
+        refuse_billed(self.deps.finance.as_ref(), invoice, |operation| {
+            matches!(
+                operation,
+                InvoiceOperation::Purchase(_) | InvoiceOperation::InputPurchase(_)
+            )
+        })
+        .await
+    }
+
+    /// The value of a trip note is in the purchase of its sale's note (AC-14).
+    async fn refuse_bought(
+        &self,
+        company_id: Uuid,
+        sale: &InvoiceNote,
+    ) -> Result<(), UseCaseError> {
+        let Some(id) = sale.id else {
+            return Ok(());
+        };
+        let Some(note) = self.deps.invoices.find_by_id(company_id, id).await? else {
+            return Ok(());
+        };
+        if self.purchase_in_force(&note).await?.is_none() {
+            return Ok(());
+        }
+        Err(rule(
+            "invoice_sale_has_purchase",
+            &format!(
+                "O valor desta nota já está na compra da nota {}. Ligue esta nota à mesma compra.",
+                sale.number
+            ),
+        ))
+    }
+
+    async fn lines(
+        &self,
+        company_id: Uuid,
+        items: &NoteItems,
+    ) -> Result<Vec<DraftLine>, UseCaseError> {
+        let NoteItems::Read(items) = items else {
+            return Ok(Vec::new());
+        };
+        let ncm_of = |item: &NoteItem| item.ncm.as_deref().and_then(|ncm| Ncm::new(ncm).ok());
+        let mut ncms: Vec<Ncm> = items.iter().filter_map(ncm_of).collect();
+        ncms.sort_by(|one, other| one.as_str().cmp(other.as_str()));
+        ncms.dedup();
+        let products = self.products_by_ncm(company_id, &ncms).await?;
+        Ok(items
+            .iter()
+            .map(|item| {
+                let found = ncm_of(item)
+                    .and_then(|ncm| products.get(&ncm))
+                    .map_or(&[][..], Vec::as_slice);
+                let mut supplies = found.iter().filter(|product| product.category != GRAIN);
+                let first = supplies.next();
+                DraftLine {
+                    item: item.clone(),
+                    is_grain: first.is_none() && !found.is_empty(),
+                    product: first.filter(|_| supplies.next().is_none()).cloned(),
+                    quantities: StockQuantities::from(item),
+                    cost: item_cost(item),
+                }
+            })
+            .collect())
+    }
+
+    async fn products_by_ncm(
+        &self,
+        company_id: Uuid,
+        ncms: &[Ncm],
+    ) -> Result<HashMap<Ncm, Vec<ProductInfo>>, UseCaseError> {
+        let mut by_ncm: HashMap<Ncm, Vec<ProductInfo>> = HashMap::new();
+        if ncms.is_empty() {
+            return Ok(by_ncm);
+        }
+        let taxes = self
+            .deps
+            .product_taxes
+            .products_with_ncms(company_id, ncms)
+            .await?;
+        let ids: Vec<Uuid> = taxes.iter().map(|(id, _)| *id).collect();
+        let mut products: HashMap<Uuid, ProductInfo> = self
+            .deps
+            .catalog
+            .find(company_id, &ids)
+            .await?
+            .into_iter()
+            .map(|product| (product.id, product))
+            .collect();
+        for (id, ncm) in taxes {
+            if let Some(product) = products.remove(&id) {
+                by_ncm.entry(ncm).or_default().push(product);
+            }
+        }
+        Ok(by_ncm)
+    }
+}
+
+/// The ticket already puts the load in the stock (AC-12). Its number is for who reads tickets.
+fn has_ticket(actor: &Actor, code: &str) -> UseCaseError {
+    let ticket = if actor.has("ticket:read") {
+        format!("ao ticket {code}")
+    } else {
+        "a um ticket da balança".to_string()
+    };
+    rule(
+        "invoice_has_ticket",
+        &format!(
+            "Esta nota está ligada {ticket}, que já dá entrada da carga no estoque. Para registrar a compra, tire o ticket do estoque (na página dele, “Desfazer lançamento”) e desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
+        ),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use shared_kernel::DomainError;
+    use shared_kernel::storage::InMemoryFileStorage;
+    use shared_kernel::value_objects::PAYROLL_READ;
+
+    use super::*;
+    use crate::application::gateways::fakes::note_reader::FakeNoteReader;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
+    use crate::application::ports::finance_directory::{TitleKind, TitleRef};
+    use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
+    use crate::application::repositories::fakes::product_tax_repository::FakeProductTaxRepository;
+    use crate::application::repositories::traits::invoice_repository::NoteTicket;
+    use crate::application::usecases::fixtures::{
+        COMPANY_CNPJ, date, document, member, product_tax, purchase, received_data,
+    };
+    use crate::application::usecases::import::tests::{SUPPLIER_CNPJ, nfe_key, xml};
+    use crate::enterprise::entities::invoice::ReceivedData;
+    use crate::enterprise::value_objects::invoice::{FileKind, InvoiceKind};
+
+    const BOTH: [&str; 2] = ["input_purchase:create", "invoice:read"];
+    const FERTILIZER: &str = "31052000";
+    const DIESEL: &str = "27101921";
+    const NOTE: u32 = 5120;
+    const SALE: u32 = 1234;
+    const DUPLICATAS: &str = "<cobr><dup><nDup>001</nDup><dVenc>2026-12-12</dVenc><vDup>15750.00</vDup></dup><dup><nDup>002</nDup><dVenc>2027-01-12</dVenc><vDup>15750.00</vDup></dup></cobr>";
+
+    fn item(name: &str, ncm: &str, unit: &str, quantity: &str, price: &str) -> String {
+        format!(
+            "<det><prod><xProd>{name}</xProd><NCM>{ncm}</NCM><CFOP>5101</CFOP><uCom>{unit}</uCom><qCom>{quantity}</qCom><vUnCom>{price}</vUnCom><uTrib>{unit}</uTrib><qTrib>{quantity}</qTrib></prod></det>"
+        )
+    }
+
+    /// 10 TON of fertilizer at R$ 2.500,00 and 1.000 L of diesel at R$ 6,00.
+    fn supplies() -> String {
+        item(
+            "FERTILIZANTE 04-14-08",
+            FERTILIZER,
+            "TON",
+            "10.0000",
+            "2500.00",
+        ) + &item("OLEO DIESEL S10", DIESEL, "L", "1000.0000", "6.00")
+    }
+
+    fn note_xml(number: u32, extra: &str) -> Vec<u8> {
+        xml(
+            &nfe_key(SUPPLIER_CNPJ, number),
+            SUPPLIER_CNPJ,
+            COMPANY_CNPJ,
+            "31500.00",
+            1,
+            extra,
+        )
+    }
+
+    fn data(number: u32) -> ReceivedData {
+        ReceivedData {
+            access_key: Some(nfe_key(SUPPLIER_CNPJ, number)),
+            number: number.to_string(),
+            issuer_document: document(SUPPLIER_CNPJ),
+            issuer_name: "FORNECEDOR EXEMPLO LTDA".to_string(),
+            total: 3_150_000,
+            ..received_data(1)
+        }
+    }
+
+    fn note(operation: Option<InvoiceOperation>) -> Invoice {
+        Invoice::received(Uuid::now_v7(), data(NOTE), operation).unwrap()
+    }
+
+    fn product(id: Uuid, category: &str, unit: &str) -> ProductInfo {
+        ProductInfo {
+            id,
+            name: "Insumo".to_string(),
+            category: category.to_string(),
+            subcategory: None,
+            unit: unit.to_string(),
+        }
+    }
+
+    struct World {
+        note: Invoice,
+        deps: PurchaseDraftDeps,
+    }
+
+    impl World {
+        /// The note kept with this XML and its issuer registered; no product has an NCM.
+        fn new(note: Invoice, bytes: &[u8]) -> Self {
+            let company_id = note.company_id();
+            let supplier = PartnerRef {
+                id: Uuid::now_v7(),
+                name: "Fornecedor Exemplo".to_string(),
+                document: document(SUPPLIER_CNPJ),
+                removed: false,
+            };
+            let deps = PurchaseDraftDeps {
+                invoices: Arc::new(FakeInvoiceRepository::with(vec![note.clone()]).with_file(
+                    note.id(),
+                    FileKind::ReceivedXml,
+                    bytes,
+                )),
+                product_taxes: Arc::new(FakeProductTaxRepository::default()),
+                partners: Arc::new(FakePartnerDirectory::default().with_ref(company_id, supplier)),
+                finance: Arc::new(FakeFinanceDirectory::default()),
+                companies: Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+                catalog: Arc::new(FakeProductCatalog::default()),
+                tickets: Arc::new(FakeTicketDirectory::default()),
+                reader: Arc::new(FakeNoteReader::default()),
+                storage: Arc::new(InMemoryFileStorage::default()),
+            };
+            Self { note, deps }
+        }
+
+        fn with_products(mut self, products: &[(&str, &ProductInfo)]) -> Self {
+            let company_id = self.note.company_id();
+            let mut catalog = FakeProductCatalog::default();
+            let mut taxes = Vec::new();
+            for (ncm, product) in products {
+                let mut tax = product_tax(company_id, product.id);
+                tax.change(Some(Ncm::new(ncm).unwrap()), None);
+                taxes.push(tax);
+                catalog = catalog.with_product(company_id, (*product).clone());
+            }
+            self.deps.catalog = Arc::new(catalog);
+            self.deps.product_taxes = Arc::new(FakeProductTaxRepository::with(taxes));
+            self
+        }
+
+        fn with_finance(mut self, finance: FakeFinanceDirectory) -> Self {
+            self.deps.finance = Arc::new(finance);
+            self
+        }
+
+        async fn open_as(self, actor: &Actor) -> Result<InputPurchaseDraft, UseCaseError> {
+            InputPurchaseDraftUseCase::new(self.deps)
+                .handle(actor, InputPurchaseDraftRequest { id: self.note.id() })
+                .await
+                .map(|response| response.data)
+        }
+
+        async fn open(self) -> Result<InputPurchaseDraft, UseCaseError> {
+            let actor = member(self.note.company_id(), &BOTH);
+            self.open_as(&actor).await
+        }
+    }
+
+    /// The code of a refusal, or the field of an `invalid`, its text, and the purchase it names.
+    fn refusal(
+        result: Result<InputPurchaseDraft, UseCaseError>,
+    ) -> (&'static str, String, Option<Uuid>) {
+        match result {
+            Err(UseCaseError::Detailed(detailed)) => {
+                (detailed.code, String::new(), detailed.purchase_id)
+            }
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message, None),
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                (field, message, None)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn each_item_fills_a_line_and_the_duplicatas_the_installments() {
+        let fertilizer = product(Uuid::now_v7(), "fertilizer", "kilogram");
+        let diesel = product(Uuid::now_v7(), "fuel", "liter");
+        let bytes = note_xml(NOTE, &(supplies() + DUPLICATAS));
+
+        let draft = World::new(note(None), &bytes)
+            .with_products(&[(DIESEL, &diesel), (FERTILIZER, &fertilizer)])
+            .open()
+            .await
+            .unwrap();
+
+        assert_eq!(draft.supplier.unwrap().name, "Fornecedor Exemplo");
+        let [first, second] = &draft.lines[..] else {
+            panic!("{:?}", draft.lines);
+        };
+        assert_eq!(first.item.description, "FERTILIZANTE 04-14-08");
+        assert_eq!(first.product, Some(fertilizer));
+        assert_eq!(first.quantities.kilogram, Some(10_000_000));
+        assert_eq!(first.cost, Some(2_500_000));
+        assert_eq!(second.product, Some(diesel));
+        assert_eq!(second.quantities.liter, Some(1_000_000));
+        assert_eq!(second.cost, Some(600_000));
+        let due: Vec<_> = draft
+            .installments
+            .iter()
+            .map(|installment| (installment.due_on, installment.amount))
+            .collect();
+        assert_eq!(
+            due,
+            [
+                (date("2026-12-12"), 1_575_000),
+                (date("2027-01-12"), 1_575_000)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn only_one_product_outside_grain_with_the_ncm_is_chosen() {
+        let (one, other) = (
+            product(Uuid::now_v7(), "fertilizer", "kilogram"),
+            product(Uuid::now_v7(), "fertilizer", "kilogram"),
+        );
+        let grain = product(Uuid::now_v7(), "grain", "kilogram");
+        for (products, chosen, is_grain) in [
+            (vec![], None, false),
+            (vec![(FERTILIZER, &one)], Some(&one), false),
+            (vec![(FERTILIZER, &one), (FERTILIZER, &other)], None, false),
+            (
+                vec![(FERTILIZER, &one), (FERTILIZER, &grain)],
+                Some(&one),
+                false,
+            ),
+            (vec![(FERTILIZER, &grain)], None, true),
+            (vec![(DIESEL, &one)], None, false),
+        ] {
+            let bytes = note_xml(NOTE, &item("ADUBO", FERTILIZER, "KG", "10.0000", "2.00"));
+
+            let draft = World::new(note(None), &bytes)
+                .with_products(&products)
+                .open()
+                .await
+                .unwrap();
+
+            assert_eq!(draft.lines[0].product.as_ref(), chosen, "{products:?}");
+            assert_eq!(draft.lines[0].is_grain, is_grain, "{products:?}");
+            assert_eq!(draft.lines[0].quantities.kilogram, Some(10_000));
+        }
+
+        let without_ncm = note_xml(NOTE, &item("ADUBO", "0", "KG", "10.0000", "2.00"));
+        let draft = World::new(note(None), &without_ncm)
+            .with_products(&[(FERTILIZER, &one)])
+            .open()
+            .await
+            .unwrap();
+
+        assert_eq!(draft.lines[0].product, None);
+    }
+
+    #[tokio::test]
+    async fn a_bag_of_seed_without_its_kilograms_leaves_the_quantity_empty() {
+        let seed = product(Uuid::now_v7(), "seed", "kilogram");
+        let bytes = note_xml(
+            NOTE,
+            &item("SEMENTE DE MILHO", "10051000", "SC", "40.0000", "500.00"),
+        );
+
+        let draft = World::new(note(None), &bytes)
+            .with_products(&[("10051000", &seed)])
+            .open()
+            .await
+            .unwrap();
+
+        let line = &draft.lines[0];
+        assert_eq!(line.product, Some(seed));
+        assert_eq!(
+            line.quantities,
+            StockQuantities {
+                kilogram: None,
+                liter: None,
+                unit: None
+            }
+        );
+        assert_eq!(line.cost, Some(2_000_000));
+    }
+
+    #[tokio::test]
+    async fn a_note_without_its_xml_or_its_items_still_opens() {
+        let mut only_pdf = World::new(note(None), b"");
+        only_pdf.deps.invoices = Arc::new(FakeInvoiceRepository::with(vec![only_pdf.note.clone()]));
+        let odd_item = supplies().replace("<uCom>TON</uCom>", "") + DUPLICATAS;
+        for (world, state, installments) in [
+            (only_pdf, NoteItems::None, 0),
+            (World::new(note(None), b"<NFe/>"), NoteItems::Unreadable, 0),
+            (
+                World::new(note(None), &note_xml(NOTE, &odd_item)),
+                NoteItems::Unreadable,
+                2,
+            ),
+        ] {
+            let draft = world.open().await.unwrap();
+
+            assert!(draft.supplier.is_some());
+            assert_eq!(draft.invoice.total(), 3_150_000);
+            assert_eq!(draft.xml.items, state);
+            assert!(draft.lines.is_empty());
+            assert_eq!(draft.installments.len(), installments);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_note_already_used_is_refused_with_its_reason() {
+        let id = Uuid::now_v7();
+        for (operation, has_title, code) in [
+            (None, true, "invoice_has_title"),
+            (
+                Some(InvoiceOperation::Title(id)),
+                false,
+                "invoice_linked_to_title",
+            ),
+            (
+                Some(InvoiceOperation::Sale(id)),
+                false,
+                "invoice_operation_has_title",
+            ),
+            (
+                Some(InvoiceOperation::Freight(id)),
+                false,
+                "invoice_operation_has_title",
+            ),
+        ] {
+            let note = note(operation);
+            let mut finance = FakeFinanceDirectory::default();
+            if has_title {
+                let bill = TitleRef {
+                    id,
+                    kind: TitleKind::Payable,
+                    description: "NF-e 5120".to_string(),
+                    payroll: false,
+                };
+                finance = finance.with_title_from_note(note.company_id(), note.id(), bill);
+            }
+
+            let refused = World::new(note, &note_xml(NOTE, &supplies()))
+                .with_finance(finance)
+                .open()
+                .await;
+
+            assert_eq!(refusal(refused).0, code);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_purchase_in_force_of_grain_or_of_supplies_holds_the_note() {
+        let id = Uuid::now_v7();
+        let xml = note_xml(NOTE, &supplies());
+        for (status, refused) in [("pending", true), ("canceled", false)] {
+            for (granted, named) in [(None, None), (Some("purchase:read"), Some(id))] {
+                let note = note(Some(InvoiceOperation::Purchase(id)));
+                let company_id = note.company_id();
+                let finance = FakeFinanceDirectory::default().with_purchase(
+                    company_id,
+                    None,
+                    purchase(id, status, false),
+                );
+                let granted: Vec<&str> = BOTH.into_iter().chain(granted).collect();
+
+                let opened = World::new(note, &xml)
+                    .with_finance(finance)
+                    .open_as(&member(company_id, &granted))
+                    .await;
+
+                if refused {
+                    let (code, _, purchase) = refusal(opened);
+                    assert_eq!((code, purchase), ("invoice_has_purchase", named));
+                } else {
+                    assert_eq!(opened.unwrap().lines.len(), 2);
+                }
+            }
+        }
+
+        for in_force in [true, false] {
+            let note = note(Some(InvoiceOperation::InputPurchase(id)));
+            let mut finance = FakeFinanceDirectory::default();
+            if in_force {
+                finance =
+                    finance.with_operation(note.company_id(), OperationKind::InputPurchase, id);
+            }
+
+            let opened = World::new(note, &xml).with_finance(finance).open().await;
+
+            if in_force {
+                let (code, message, _) = refusal(opened);
+                assert_eq!(
+                    (code, message.as_str()),
+                    ("invoice_has_purchase", HAS_PURCHASE)
+                );
+            } else {
+                assert_eq!(opened.unwrap().lines.len(), 2);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_note_tied_to_a_ticket_is_refused_and_the_number_is_for_who_reads_tickets() {
+        for (granted, named) in [(None, false), (Some("ticket:read"), true)] {
+            let mut world = World::new(note(None), b"");
+            world.deps.invoices = Arc::new(
+                FakeInvoiceRepository::with(vec![world.note.clone()]).with_ticket(
+                    world.note.id(),
+                    NoteTicket {
+                        id: Uuid::now_v7(),
+                        code: "48250".to_string(),
+                    },
+                ),
+            );
+            let granted: Vec<&str> = BOTH.into_iter().chain(granted).collect();
+            let actor = member(world.note.company_id(), &granted);
+
+            let (code, message, _) = refusal(world.open_as(&actor).await);
+
+            assert_eq!(code, "invoice_has_ticket");
+            assert_eq!(message.contains("48250"), named, "{message}");
+            assert!(
+                message.contains("“Desfazer lançamento”")
+                    && message.contains("“Desligar do ticket”")
+            );
+        }
+    }
+
+    /// A trip note and the sale's note it names, when the company has it, with this link.
+    fn trip(sale: Option<Option<InvoiceOperation>>) -> World {
+        let trip = note(None);
+        let named = format!(
+            "<finNFe>1</finNFe><NFref><refNFe>{}</refNFe></NFref></ide>",
+            nfe_key(SUPPLIER_CNPJ, SALE).as_str()
+        );
+        let bytes = String::from_utf8(note_xml(NOTE, &supplies().replace("5101", "5117")))
+            .unwrap()
+            .replace("</ide>", &named);
+        let company_id = trip.company_id();
+        let sale = sale.map(|link| Invoice::received(company_id, data(SALE), link).unwrap());
+        let mut world = World::new(trip.clone(), b"");
+        let mut invoices =
+            FakeInvoiceRepository::with(sale.iter().cloned().chain([trip.clone()]).collect())
+                .with_file(trip.id(), FileKind::ReceivedXml, bytes.as_bytes());
+        if let Some(sale) = &sale {
+            let whole = note_xml(SALE, &supplies().replace("5101", "5922"));
+            invoices = invoices.with_file(sale.id(), FileKind::ReceivedXml, &whole);
+        }
+        world.deps.invoices = Arc::new(invoices);
+        world
+    }
+
+    #[tokio::test]
+    async fn a_trip_opens_no_purchase_while_its_sale_is_in_one() {
+        let id = Uuid::now_v7();
+        for (link, in_force) in [
+            (InvoiceOperation::InputPurchase(id), true),
+            (InvoiceOperation::InputPurchase(id), false),
+            (InvoiceOperation::Purchase(id), true),
+            (InvoiceOperation::Purchase(id), false),
+        ] {
+            let world = trip(Some(Some(link)));
+            let company_id = world.note.company_id();
+            let finance = FakeFinanceDirectory::default();
+            let finance = match (link, in_force) {
+                (InvoiceOperation::Purchase(_), _) => {
+                    let status = if in_force { "pending" } else { "canceled" };
+                    finance.with_purchase(company_id, None, purchase(id, status, false))
+                }
+                (_, true) => finance.with_operation(company_id, OperationKind::InputPurchase, id),
+                _ => finance,
+            };
+
+            let opened = world.with_finance(finance).open().await;
+
+            if in_force {
+                assert_eq!(
+                    refusal(opened),
+                    (
+                        "invoice_sale_has_purchase",
+                        "O valor desta nota já está na compra da nota 1234. Ligue esta nota à mesma compra."
+                            .to_string(),
+                        None
+                    )
+                );
+            } else {
+                let kind = opened.unwrap().xml.future_delivery;
+                assert_eq!(kind, Some(FutureDelivery::Trip));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_note_of_the_whole_value_and_a_trip_without_its_sale_open() {
+        let whole = note_xml(NOTE, &supplies().replace("5101", "5922"));
+        for (world, kind) in [
+            (World::new(note(None), &whole), FutureDelivery::Invoice),
+            (trip(None), FutureDelivery::Trip),
+            (trip(Some(None)), FutureDelivery::Trip),
+        ] {
+            let draft = world.open().await.unwrap();
+
+            assert_eq!(draft.xml.future_delivery, Some(kind));
+            assert_eq!(draft.lines.len(), 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_note_of_another_issuer_opens_a_purchase() {
+        let company_id = Uuid::now_v7();
+        let received = |data| Invoice::received(company_id, data, None).unwrap();
+        let cte = received(ReceivedData {
+            kind: InvoiceKind::Cte,
+            ..data(NOTE)
+        });
+        let own = received(ReceivedData {
+            issuer_document: document(COMPANY_CNPJ),
+            ..data(NOTE)
+        });
+        let xml = note_xml(NOTE, &supplies());
+        for note in [cte, own] {
+            let refused = World::new(note, &xml).open().await;
+
+            assert_eq!(refusal(refused).0, "fiscal_invoice_id");
+        }
+
+        let entry = String::from_utf8(xml)
+            .unwrap()
+            .replace("<tpNF>1</tpNF>", "<tpNF>0</tpNF>");
+        let refused = World::new(note(None), entry.as_bytes()).open().await;
+
+        assert_eq!(refusal(refused).0, "fiscal_note_is_entry");
+    }
+
+    #[tokio::test]
+    async fn opening_needs_both_permissions() {
+        for granted in [
+            vec!["input_purchase:create"],
+            vec!["invoice:read"],
+            vec!["purchase:create", "invoice:read"],
+        ] {
+            let world = World::new(note(None), &note_xml(NOTE, &supplies()));
+            let actor = member(world.note.company_id(), &granted);
+
+            let refused = world.open_as(&actor).await;
+
+            assert!(
+                matches!(refused, Err(UseCaseError::Forbidden(_))),
+                "{granted:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_removed_note_another_companys_and_a_hidden_one_are_not_found() {
+        let xml = note_xml(NOTE, &supplies());
+        let mut removed = note(None);
+        removed.remove().unwrap();
+        let bill = Uuid::now_v7();
+        let of_a_salary = || {
+            let note = note(Some(InvoiceOperation::Title(bill)));
+            let finance =
+                FakeFinanceDirectory::default().with_payroll_title(note.company_id(), bill);
+            World::new(note, &xml).with_finance(finance)
+        };
+        let other_company = member(Uuid::now_v7(), &BOTH);
+
+        for refused in [
+            World::new(removed, &xml).open().await,
+            World::new(note(None), &xml).open_as(&other_company).await,
+            of_a_salary().open().await,
+        ] {
+            assert!(
+                matches!(refused, Err(UseCaseError::NotFound("invoice"))),
+                "{refused:?}"
+            );
+        }
+
+        let shown = of_a_salary();
+        let who_sees = member(
+            shown.note.company_id(),
+            &["input_purchase:create", "invoice:read", PAYROLL_READ],
+        );
+        assert_eq!(
+            refusal(shown.open_as(&who_sees).await).0,
+            "invoice_linked_to_title"
+        );
+    }
+}

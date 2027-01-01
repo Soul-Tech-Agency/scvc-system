@@ -84,20 +84,24 @@ impl ProductTaxRepository for PgProductTaxRepository {
         Ok(Page { items, total })
     }
 
-    async fn products_with_ncm(
+    async fn products_with_ncms(
         &self,
         company_id: Uuid,
-        ncm: &Ncm,
-    ) -> Result<Vec<Uuid>, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT product_id FROM fiscal.product_taxes
-             WHERE company_id = $1 AND ncm = $2
+        ncms: &[Ncm],
+    ) -> Result<Vec<(Uuid, Ncm)>, RepositoryError> {
+        let ncms: Vec<&str> = ncms.iter().map(Ncm::as_str).collect();
+        sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT product_id, ncm FROM fiscal.product_taxes
+             WHERE company_id = $1 AND ncm = ANY($2)
              ORDER BY product_id",
         )
         .bind(company_id)
-        .bind(ncm.as_str())
+        .bind(ncms)
         .fetch_all(&self.pool)
-        .await?)
+        .await?
+        .into_iter()
+        .map(|(id, ncm)| Ok((id, Ncm::new(&ncm).map_err(corrupt)?)))
+        .collect()
     }
 
     async fn save(
@@ -166,7 +170,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn finds_the_products_of_the_company_with_an_ncm(pool: PgPool) {
+    async fn finds_the_products_of_the_company_with_any_of_the_ncms(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgProductTaxRepository::new(pool.clone());
         let company_id = Uuid::now_v7();
@@ -181,19 +185,25 @@ mod tests {
                 .unwrap();
         }
 
-        for (ncm, found) in [
-            ("10059010", vec![corn.product_id()]),
-            ("12019000", vec![soy.product_id()]),
-            ("10019900", vec![]),
+        for (ncms, found) in [
+            (vec!["10059010"], vec![&corn]),
+            (vec!["12019000", "10059010"], vec![&corn, &soy]),
+            (vec!["10019900"], vec![]),
+            (vec![], vec![]),
         ] {
-            assert_eq!(
-                repository
-                    .products_with_ncm(company_id, &Ncm::new(ncm).unwrap())
-                    .await
-                    .unwrap(),
-                found,
-                "{ncm}"
-            );
+            let asked: Vec<Ncm> = ncms.iter().map(|ncm| Ncm::new(ncm).unwrap()).collect();
+            let mut products = repository
+                .products_with_ncms(company_id, &asked)
+                .await
+                .unwrap();
+            let mut expected: Vec<(Uuid, Ncm)> = found
+                .into_iter()
+                .map(|tax| (tax.product_id(), tax.ncm().clone()))
+                .collect();
+            products.sort_by_key(|(id, _)| *id);
+            expected.sort_by_key(|(id, _)| *id);
+
+            assert_eq!(products, expected, "{ncms:?}");
         }
     }
 }

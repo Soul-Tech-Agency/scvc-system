@@ -29,7 +29,7 @@ use crate::enterprise::value_objects::invoice::{FileKind, InvoiceKind, InvoiceOp
 use crate::enterprise::value_objects::ncm::Ncm;
 use crate::enterprise::value_objects::unit_price::{grams, price_per_sack};
 
-const GRAIN: &str = "grain";
+pub(super) const GRAIN: &str = "grain";
 
 pub struct PurchaseDraftRequest {
     pub id: Uuid,
@@ -47,7 +47,7 @@ pub struct XmlFacts {
 
 impl XmlFacts {
     /// Of a note without its XML (`NoteItems::None`), or with one that can't be read.
-    fn missing(items: NoteItems) -> Self {
+    pub(super) fn missing(items: NoteItems) -> Self {
         Self {
             is_entry: false,
             issued_at: None,
@@ -126,45 +126,14 @@ impl PurchaseDraftUseCase {
         actor.require("invoice:read")?;
         let company_id = actor.company_id();
         let invoices = self.deps.invoices.as_ref();
-        let invoice = invoices
-            .find_by_id(company_id, request.id)
-            .await?
-            .ok_or(UseCaseError::NotFound("invoice"))?;
-        ensure_visible(self.deps.finance.as_ref(), actor, &invoice).await?;
-        if !invoice.is_received()
-            || invoice.kind() == InvoiceKind::Cte
-            || *invoice.issuer_document()
-                == company_document(self.deps.companies.as_ref(), company_id).await?
-        {
-            return Err(invalid(
-                "fiscal_invoice_id",
-                "Só uma NF-e recebida de outro emitente abre uma compra.",
-            ));
-        }
+        let invoice = note_of_another_issuer(&self.deps, actor, request.id).await?;
         self.refuse_used(actor, &invoice).await?;
         invoices.check_month(company_id, invoice.id()).await?;
         let xml = self.xml_facts(company_id, invoice.id()).await?;
-        if xml.is_entry {
-            return Err(rule(
-                "fiscal_note_is_entry",
-                "Esta é uma nota de entrada de outra empresa e não abre uma compra. Se ela comprou de você, registre a venda.",
-            ));
-        }
+        refuse_entry(&xml)?;
 
-        let ids = [invoice.id()];
-        let labels = InvoiceLabels {
-            details: invoices.details(company_id, &ids).await?,
-            late_remarks: invoices.late_remarks(company_id, &ids).await?,
-            ..InvoiceLabels::default()
-        };
-        let issuer = invoice.issuer_document();
-        let producer = self
-            .deps
-            .partners
-            .by_documents(company_id, std::slice::from_ref(issuer))
-            .await?
-            .into_iter()
-            .find(|partner| !partner.removed && partner.document == *issuer);
+        let labels = labels_of(invoices, &invoice).await?;
+        let producer = issuer_partner(self.deps.partners.as_ref(), &invoice).await?;
         let item = xml.only_item();
         let ticket = if actor.has("ticket:read") {
             ticket_of(
@@ -201,26 +170,12 @@ impl PurchaseDraftUseCase {
         if let Some(purchase) = purchase.filter(PurchaseRef::holds_its_note) {
             return Err(has_purchase(actor, purchase.id));
         }
-        let title = finance
-            .title_by_fiscal_invoice(actor.company_id(), invoice.id())
-            .await?;
-        if title.is_some() {
-            return Err(rule("invoice_has_title", HAS_TITLE));
-        }
-        match invoice.operation() {
-            None | Some(InvoiceOperation::Purchase(_)) => Ok(()),
-            Some(InvoiceOperation::Title(_)) => Err(rule(
-                "invoice_linked_to_title",
-                "Esta nota já está ligada a uma conta.",
-            )),
-            Some(_) => Err(rule(
-                "invoice_operation_has_title",
-                "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.",
-            )),
-        }
+        refuse_billed(finance, invoice, |operation| {
+            matches!(operation, InvoiceOperation::Purchase(_))
+        })
+        .await
     }
 
-    /// A file that is gone or altered is unreadable; a storage outage is an error.
     async fn xml_facts(
         &self,
         company_id: Uuid,
@@ -228,27 +183,13 @@ impl PurchaseDraftUseCase {
     ) -> Result<XmlFacts, UseCaseError> {
         let invoices = self.deps.invoices.as_ref();
         let storage = self.deps.storage.as_ref();
-        let Some(stored) = invoices
-            .file(company_id, invoice_id, FileKind::ReceivedXml)
-            .await?
-        else {
-            return Ok(XmlFacts::missing(NoteItems::None));
-        };
-        let bytes = match file_bytes(storage, invoice_id, stored).await {
-            Ok(file) => file.bytes,
-            Err(UseCaseError::Repository(_)) => {
-                return Ok(XmlFacts::missing(NoteItems::Unreadable));
-            }
-            Err(error) => return Err(error),
-        };
-        let read = read_note(self.deps.reader.clone(), bytes.clone()).await?;
-        Ok(match read {
-            Ok((data, _)) => XmlFacts {
+        Ok(match kept_xml(&self.deps, company_id, invoice_id).await? {
+            Ok((data, bytes)) => XmlFacts {
                 future_delivery: sale_note_kind(invoices, storage, company_id, &data, bytes)
                     .await?,
                 ..XmlFacts::from(data)
             },
-            Err(_) => XmlFacts::missing(NoteItems::Unreadable),
+            Err(items) => XmlFacts::missing(items),
         })
     }
 
@@ -264,11 +205,14 @@ impl PurchaseDraftUseCase {
         else {
             return Ok(None);
         };
-        let ids = self
+        let ids: Vec<Uuid> = self
             .deps
             .product_taxes
-            .products_with_ncm(company_id, &ncm)
-            .await?;
+            .products_with_ncms(company_id, &[ncm])
+            .await?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
         let mut grains = self.deps.catalog.find(company_id, &ids).await?;
         grains.retain(|product| product.category == GRAIN);
         Ok(if grains.len() == 1 {
@@ -277,6 +221,117 @@ impl PurchaseDraftUseCase {
             None
         })
     }
+}
+
+/// The note, for who may see it: an NF-e received from another issuer.
+pub(super) async fn note_of_another_issuer(
+    deps: &PurchaseDraftDeps,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<Invoice, UseCaseError> {
+    let company_id = actor.company_id();
+    let invoice = deps
+        .invoices
+        .find_by_id(company_id, id)
+        .await?
+        .ok_or(UseCaseError::NotFound("invoice"))?;
+    ensure_visible(deps.finance.as_ref(), actor, &invoice).await?;
+    if !invoice.is_received()
+        || invoice.kind() == InvoiceKind::Cte
+        || *invoice.issuer_document()
+            == company_document(deps.companies.as_ref(), company_id).await?
+    {
+        return Err(invalid(
+            "fiscal_invoice_id",
+            "Só uma NF-e recebida de outro emitente abre uma compra.",
+        ));
+    }
+    Ok(invoice)
+}
+
+/// Refuses a note that made a bill, or is linked to an operation that isn't one of `own`.
+pub(super) async fn refuse_billed(
+    finance: &dyn FinanceDirectory,
+    invoice: &Invoice,
+    own: fn(InvoiceOperation) -> bool,
+) -> Result<(), UseCaseError> {
+    let title = finance
+        .title_by_fiscal_invoice(invoice.company_id(), invoice.id())
+        .await?;
+    if title.is_some() {
+        return Err(rule("invoice_has_title", HAS_TITLE));
+    }
+    match invoice.operation() {
+        Some(InvoiceOperation::Title(_)) => Err(rule(
+            "invoice_linked_to_title",
+            "Esta nota já está ligada a uma conta.",
+        )),
+        Some(operation) if !own(operation) => Err(rule(
+            "invoice_operation_has_title",
+            "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// What the note's XML says, and the XML; without it, whether there is none or it can't be read.
+/// A file that is gone or altered is unreadable; a storage outage is an error.
+pub(super) async fn kept_xml(
+    deps: &PurchaseDraftDeps,
+    company_id: Uuid,
+    invoice_id: Uuid,
+) -> Result<Result<(NfeData, Vec<u8>), NoteItems>, UseCaseError> {
+    let Some(stored) = deps
+        .invoices
+        .file(company_id, invoice_id, FileKind::ReceivedXml)
+        .await?
+    else {
+        return Ok(Err(NoteItems::None));
+    };
+    let bytes = match file_bytes(deps.storage.as_ref(), invoice_id, stored).await {
+        Ok(file) => file.bytes,
+        Err(UseCaseError::Repository(_)) => return Ok(Err(NoteItems::Unreadable)),
+        Err(error) => return Err(error),
+    };
+    let read = read_note(deps.reader.clone(), bytes.clone()).await?;
+    Ok(read
+        .map(|(data, _)| (data, bytes))
+        .map_err(|_| NoteItems::Unreadable))
+}
+
+pub(super) fn refuse_entry(xml: &XmlFacts) -> Result<(), UseCaseError> {
+    if xml.is_entry {
+        return Err(rule(
+            "fiscal_note_is_entry",
+            "Esta é uma nota de entrada de outra empresa e não abre uma compra. Se ela comprou de você, registre a venda.",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) async fn labels_of(
+    invoices: &dyn InvoiceRepository,
+    invoice: &Invoice,
+) -> Result<InvoiceLabels, UseCaseError> {
+    let (company_id, ids) = (invoice.company_id(), [invoice.id()]);
+    Ok(InvoiceLabels {
+        details: invoices.details(company_id, &ids).await?,
+        late_remarks: invoices.late_remarks(company_id, &ids).await?,
+        ..InvoiceLabels::default()
+    })
+}
+
+/// The partner, not removed, with the issuer's document.
+pub(super) async fn issuer_partner(
+    partners: &dyn PartnerDirectory,
+    invoice: &Invoice,
+) -> Result<Option<PartnerRef>, UseCaseError> {
+    let issuer = invoice.issuer_document();
+    Ok(partners
+        .by_documents(invoice.company_id(), std::slice::from_ref(issuer))
+        .await?
+        .into_iter()
+        .find(|partner| !partner.removed && partner.document == *issuer))
 }
 
 #[cfg(test)]
