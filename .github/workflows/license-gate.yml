@@ -30,11 +30,11 @@ jobs:
         with:
           workspaces: backend
           cache-on-failure: true
-          key: fiscal
+          key: app
       - working-directory: backend
-        run: cargo test -p fiscal --locked --no-run
+        run: cargo test -p app --locked --no-run
       - working-directory: backend
         run: |
           failed=0
-          for i in $(seq 1 1); do cargo test -p fiscal --locked --no-fail-fast -- ticket input_purchase purchase_draft update:: get:: import || failed=1; done
+          for i in $(seq 1 1); do cargo test -p app --locked --no-fail-fast -- note_input_purchase note_purchase ticket_note openapi || failed=1; done
           exit $failed
