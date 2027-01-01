@@ -60,6 +60,7 @@ PASSOS = {
     "ida": ((I_TUDO, "ida_tudo"),),
 }
 
+SALDO_DA_PREVIA = ("balance_now", "balance_after", "preview_token")
 
 class Estado(r9.Estado):
     def prepara(self):
@@ -105,6 +106,24 @@ class Estado(r9.Estado):
             self.api("POST", f"/manual-tickets/{ticket}/approve", {"version": aprovacao["version"]}, empresa=empresa)
             return False
         return super().ticket_lancado(empresa, ticket)
+
+    def abre_tudo(self):
+        """Sem o que nao tem pagina, pelo banco, quando a resposta e 404: a baixa desfeita, o lancamento dela e a
+        previa do que nao e entrada de ticket. Da previa, sem o saldo, que as contagens do ensaio mudam."""
+        vieram = super().abre_tudo()
+        sem_pagina = {linha[0] for linha in self.sql(
+            "SELECT '/settlements/' || id FROM finance.settlements WHERE deleted_at IS NOT NULL UNION ALL "
+            "SELECT '/transactions/' || id FROM finance.transactions WHERE deleted_at IS NOT NULL UNION ALL "
+            "SELECT '/movements/' || id || '/reversal-preview' FROM inventory.movements "
+            "WHERE NOT (kind = 'entry' AND origin = 'ticket')")}
+        ficam = {}
+        for (n, endereco), (codigo, corpo) in vieram.items():
+            if codigo == 404 and endereco.split("?")[0] in sem_pagina:
+                continue
+            if codigo == 200 and self.modelos[endereco] == "/movements/{id}/reversal-preview":
+                corpo = {**corpo, "data": {c: v for c, v in corpo["data"].items() if c not in SALDO_DA_PREVIA}}
+            ficam[n, endereco] = codigo, corpo
+        return ficam
 
     # ---------- na antiga ----------
 
