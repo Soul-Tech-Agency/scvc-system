@@ -11,6 +11,7 @@ use super::update::FinanceTitleGuard;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::ticket_directory::{TicketDirectory, WeighedTicket};
+use crate::application::repositories::traits::import_repository::TitleGuard;
 use crate::application::repositories::traits::invoice_repository::{InvoiceRepository, NoteTicket};
 use crate::application::usecases::invalid;
 use crate::application::usecases::profile::company_document;
@@ -157,16 +158,21 @@ impl TieTicketUseCase {
                 ActionPerformed::new(actor, "fiscal.invoice.tie_ticket", "invoice", invoice.id())
                     .after(ticket_json(&after));
             action.before = before.as_ref().map(ticket_json);
-            let guard = FinanceTitleGuard {
-                finance: self.finance.clone(),
-                actor,
-            };
+            let guard = self
+                .tickets
+                .puts_in_stock(company_id, ticket.id)
+                .await?
+                .then(|| FinanceTitleGuard {
+                    finance: self.finance.clone(),
+                    actor,
+                    idle_ticket: None,
+                });
             self.invoice_repository
                 .save_ticket(
                     &invoice,
                     before.map(|before| before.id),
                     Some(&after),
-                    Some(&guard),
+                    guard.as_ref().map(|guard| guard as &dyn TitleGuard),
                     &action,
                 )
                 .await?;
@@ -315,18 +321,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_note_that_opened_a_purchase_of_supplies_gets_no_ticket_while_it_is_in_force() {
+    async fn a_note_gets_no_ticket_while_its_purchase_of_supplies_is_in_the_stock() {
         let (company_id, id) = (Uuid::now_v7(), Uuid::now_v7());
         let ticket = weighed("48213", true);
-        for (opened_from_note, status, refused) in [
-            (true, "registered", true),
-            (true, "reverted", true),
-            (true, "canceled", false),
-            (false, "registered", false),
+        let linked = Some(InvoiceOperation::InputPurchase(id));
+        for (operation, opened_from_note, status, idle, refused) in [
+            (None, true, "registered", false, true),
+            (linked, false, "registered", false, true),
+            (linked, false, "registered", true, false),
+            (linked, true, "reverted", false, false),
+            (linked, false, "canceled", false, false),
+            (None, false, "registered", false, false),
         ] {
             for (granted, named) in [(None, None), (Some("input_purchase:read"), Some(id))] {
-                let note = received(company_id, None);
+                let note = received(company_id, operation);
                 let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
+                let mut directory =
+                    FakeTicketDirectory::default().with_weighed(company_id, ticket.clone());
+                if idle {
+                    directory = directory.out_of_stock(ticket.id);
+                }
                 let finance = FakeFinanceDirectory::default().with_input_purchase(
                     company_id,
                     opened_from_note.then_some(note.id()),
@@ -334,15 +348,20 @@ mod tests {
                 );
                 let granted: Vec<&str> = BOTH.into_iter().chain(granted).collect();
 
-                let tied = tie_asking(finance, company_id, &invoices, &[&ticket])
-                    .handle(
-                        &member(company_id, &granted),
-                        TieTicketRequest {
-                            id: note.id(),
-                            ticket_id: ticket.id,
-                        },
-                    )
-                    .await;
+                let tied = TieTicketUseCase::new(
+                    invoices.clone(),
+                    Arc::new(finance),
+                    Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+                    Arc::new(directory),
+                )
+                .handle(
+                    &member(company_id, &granted),
+                    TieTicketRequest {
+                        id: note.id(),
+                        ticket_id: ticket.id,
+                    },
+                )
+                .await;
 
                 match tied {
                     Err(UseCaseError::Detailed(refusal)) => {

@@ -133,6 +133,11 @@ impl PurchaseRef {
     pub fn holds_its_note(&self) -> bool {
         self.status != "canceled"
     }
+
+    /// For a purchase of supplies: one undone, `canceled` or `reverted`, left the stock.
+    pub fn puts_supplies_in_stock(&self) -> bool {
+        self.status == "registered"
+    }
 }
 
 #[async_trait]

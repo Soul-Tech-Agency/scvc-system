@@ -5,6 +5,7 @@ use shared_kernel::nfe::{AccessKey, Duplicata};
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::invoice_repository::NoteTicket;
 use crate::enterprise::entities::invoice::{Invoice, ReceivedData};
 use crate::enterprise::entities::invoice_import::{Decision, ImportBatch, ImportRow};
 use crate::enterprise::value_objects::import::{Creator, ImportStatus};
@@ -125,14 +126,21 @@ pub struct XmlChange {
 #[async_trait]
 pub trait TitleGuard: Send + Sync {
     /// Refuses `operation`, or no link, when the note's purchase or bill doesn't allow it.
+    /// `tied` is the note's scale ticket.
     async fn check_link(
         &self,
         invoice_id: Uuid,
         operation: Option<InvoiceOperation>,
+        tied: Option<&NoteTicket>,
     ) -> Result<(), UseCaseError>;
 
     /// Refuses a scale ticket when the note's purchase already puts its goods in the stock.
-    async fn check_tie(&self, invoice_id: Uuid) -> Result<(), UseCaseError>;
+    /// `input_purchase` is the purchase of supplies the note is linked to.
+    async fn check_tie(
+        &self,
+        invoice_id: Uuid,
+        input_purchase: Option<Uuid>,
+    ) -> Result<(), UseCaseError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -9,7 +9,7 @@ use shared_kernel::{Caller, PeriodScope, RepositoryError, UseCaseError};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::ticket_writes::untie;
+use super::ticket_writes::{of_note, untie};
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::repositories::traits::import_repository::{
     FilePlace, NoteDetails, NoteFile, NoteOutcome, NoteWrite, TitleGuard, XmlChange,
@@ -594,7 +594,10 @@ async fn apply_write(
                 let Some(guard) = guard else {
                     return Err(RepositoryError::Unexpected("a link needs its guard".into()).into());
                 };
-                guard.check_link(*invoice_id, Some(*operation)).await?;
+                let tied = of_note(&mut *conn, company_id, *invoice_id).await?;
+                guard
+                    .check_link(*invoice_id, Some(*operation), tied.as_ref())
+                    .await?;
                 link(conn, *invoice_id, Some(*operation)).await?;
             }
             if let Some(xml) = xml
