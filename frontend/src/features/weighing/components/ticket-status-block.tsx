@@ -43,6 +43,7 @@ import {
   sentBeforeRule,
   stockWeightOf,
 } from "../lib/ticket-view";
+import { useCanUntieNote } from "../lib/use-can-untie-note";
 import { HeldChangeNotice, WaitingForMonth } from "./closed-month-notice";
 import { DO_NOT_POST_LABEL } from "./do-not-post-dialog";
 import { useExitHref } from "./do-not-post-parts";
@@ -477,7 +478,8 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   const canRepost = useCanTouchStock();
   const canLinkProduct = useCan("product_alias:update");
   const canLinkParticipant = useCan("participant_alias:update");
-  const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
+  const canUntieNote = useCanUntieNote();
+  const cause = rejectionCause(ticket.stock_rejection ?? "", ticket, canUntieNote);
   const producer = participantOf(ticket, "producer");
   const product = productCode(ticket);
   const notes = useTicketNote(ticket.id, false).data;
@@ -512,7 +514,7 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
         <Link href={correctionHref(ticket.id)}>Corrigir ticket</Link>
       </Button>
     );
-  } else if (cause.fix === "note" && note) {
+  } else if (cause.fix === "note" && note && canUntieNote) {
     fixIsLink = true;
     fix = (
       <Button asChild className={BUTTON}>

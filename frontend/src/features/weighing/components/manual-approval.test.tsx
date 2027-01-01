@@ -90,6 +90,23 @@ describe("a manual ticket that waits for approval", () => {
     expect(screen.queryByRole("button", { name: APPROVE_LABEL })).not.toBeInTheDocument();
   });
 
+  it("keeps written in the window that the note already has a purchase", async () => {
+    const message = "Uma nota ligada a este ticket já tem uma compra de insumos, que dá entrada no estoque.";
+    serveTicket(waiting);
+    server.use(
+      http.post("/manual-tickets/{id}/approve", ({ response }) =>
+        response(422).json(errorBody("ticket_note_has_purchase", message)),
+      ),
+    );
+    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: APPROVE_LABEL }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aprovar o ticket manual M-12?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: APPROVE_LABEL }));
+
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+  });
+
   it("names no harvest for a product that isn't grain, which never has one", async () => {
     const product = aTicketProduct({ product_name: "Adubo", product_category: "fertilizer", product_subcategory: "npk" });
     serveTicket({ ...waiting, product });
