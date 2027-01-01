@@ -32578,7 +32578,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, and that contract come empty",
+            "description": "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, that contract, the category, and the purchase request come empty",
             "content": {
               "application/json": {
                 "schema": {
@@ -32608,7 +32608,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:read`, and `input_receipt:create` too, or with `in_barter` (`forbidden`)",
+            "description": "Missing `input_purchase:read`, and `input_receipt:create` too while `input_receipts_active`, or with `in_barter` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32906,7 +32906,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, and `barter_contract_id` come empty",
+            "description": "The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, `barter_contract_id`, the category, and the purchase request come empty",
             "content": {
               "application/json": {
                 "schema": {
@@ -32936,7 +32936,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)",
+            "description": "Missing `input_purchase:read`, and `input_receipt:create` too while `input_receipts_active` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -110350,8 +110350,12 @@
                 "format": "uuid"
               },
               "category_id": {
-                "type": "string",
-                "format": "uuid"
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "`null` without `input_purchase:read`"
               },
               "category_name": {
                 "type": [
@@ -141470,7 +141474,7 @@
                   "boolean",
                   "null"
                 ],
-                "description": "Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both\ncompanies at once (`settlement:create` and `account:read` in both, an open title); the\nserver still checks"
+                "description": "Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both\ncompanies at once (`settlement:create` and `account:read` in both, an open title, and in the\nother company an account that isn't a credit card's); the server still checks"
               },
               "not_charged": {
                 "type": "array",

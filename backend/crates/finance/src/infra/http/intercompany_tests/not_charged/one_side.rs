@@ -43,7 +43,12 @@ impl World {
         let changed = body.as_object_mut().unwrap();
         changed.extend(extra.as_object().unwrap().clone());
         if !changed.contains_key("account_id") {
-            let name = format!("Banco {}", Uuid::now_v7());
+            let unique = Uuid::now_v7().simple().to_string();
+            let letters = unique.chars().map(|digit| match digit {
+                '0'..='9' => char::from(digit as u8 - b'0' + b'g'),
+                letter => letter,
+            });
+            let name = format!("Banco {}", letters.collect::<String>());
             let account = self.api.account(company_id, &name, "2026-01-01").await;
             changed.insert("account_id".to_string(), json!(account));
         }
@@ -156,6 +161,10 @@ async fn one_side_goes_alone_while_the_other_company_has_only_a_credit_card(pool
     let world = World::new(&pool).await;
     let api = &world.api;
     assert_eq!(world.told(world.owner(api.farm)).await, "alone");
+    let offered = async || world.title(api.farm).await["can_settle_both_sides"].clone();
+    assert_eq!(offered().await, false);
+    api.account(api.grain, "Banco", "2026-01-01").await;
+    assert_eq!(offered().await, true);
     let card = api.credit_card(api.grain).await;
     sqlx::query(
         "UPDATE finance.accounts SET deleted_at = now() WHERE company_id = $1 AND id <> $2",
@@ -167,6 +176,7 @@ async fn one_side_goes_alone_while_the_other_company_has_only_a_credit_card(pool
     .unwrap();
 
     assert_eq!(world.told(world.owner(api.farm)).await, "alone");
+    assert_eq!(offered().await, false);
     world.paid_alone(world.owner(api.farm), json!({})).await;
 
     assert_eq!(world.open().await, [OWED, OWED - 30]);

@@ -337,6 +337,26 @@ mod tests {
                 serde_json::json!({ "received_on": "2026-10-14", "reason": "Contagem errada" }),
                 &["/reason"],
             ),
+            (
+                "finance.input_purchase.close_rest",
+                serde_json::json!({ "items": [], "reason": "Não vem mais" }),
+                &["/reason"],
+            ),
+            (
+                "finance.input_purchase.reopen_rest",
+                serde_json::json!({ "items": [], "reason": "Chegou depois" }),
+                &["/reason"],
+            ),
+            (
+                "finance.input_receipt.register",
+                serde_json::json!({ "items": [], "excess_reason": "Veio a mais" }),
+                &["/excess_reason"],
+            ),
+            (
+                "finance.broker_debit.decline",
+                serde_json::json!({ "amount": 5_000, "reason": "Combinado com o corretor" }),
+                &["/reason"],
+            ),
         ] {
             let mut fields = change_record_fields(
                 Some(company_id),

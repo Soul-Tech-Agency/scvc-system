@@ -1,6 +1,6 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::common::{FinanceState, TitleSummaryData};
 use super::title::{InstallmentBody, inputs};
 use crate::application::usecases::Labels;
+use crate::application::usecases::input_purchase::INPUT_RECEIPT_ACTIVE;
 use crate::application::usecases::input_purchase::alike::{
     AlikeInputPurchasesRequest, AlikeInputPurchasesUseCase,
 };
@@ -38,6 +39,17 @@ use crate::application::usecases::input_purchase::undo::{
 };
 use crate::enterprise::entities::input_delivery::{Delivered, Deliveries, InputUndo};
 use crate::enterprise::entities::input_purchase::InputPurchase;
+
+/// Lets the tests open the purchases to who only receives while a release has the receipts off.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct InputReceiptSwitch(pub bool);
+
+type Receipts = Option<Extension<InputReceiptSwitch>>;
+
+fn receipts_on(switch: Receipts) -> bool {
+    switch.map_or(INPUT_RECEIPT_ACTIVE, |Extension(InputReceiptSwitch(on))| on)
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct InputPurchaseItemBody {
@@ -233,7 +245,9 @@ pub struct InputPurchaseData {
     #[schema(required = true)]
     invoice_number: Option<String>,
     purchased_on: NaiveDate,
-    category_id: Uuid,
+    /// `null` without `input_purchase:read`
+    #[schema(required = true)]
+    category_id: Option<Uuid>,
     #[schema(required = true, example = "Combustível")]
     category_name: Option<String>,
     #[schema(example = "registered")]
@@ -290,7 +304,7 @@ impl InputPurchaseData {
             supplier_name: labels.partner(purchase.supplier_id()).map(str::to_string),
             invoice_number: purchase.invoice_number().map(str::to_string),
             purchased_on: purchase.purchased_on(),
-            category_id: purchase.category_id(),
+            category_id: Some(purchase.category_id()),
             category_name: labels
                 .category(purchase.category_id())
                 .map(|category| category.name().to_string()),
@@ -381,7 +395,7 @@ impl InputPurchaseData {
 }
 
 impl InputPurchaseData {
-    /// Who only receives the goods sees no price.
+    /// Who only receives the goods sees no price, and not what the purchase is for.
     fn seen_by(self, actor: &Actor) -> Self {
         if actor.has("input_purchase:read") {
             self
@@ -395,6 +409,10 @@ impl InputPurchaseData {
         self.freight_value = None;
         self.freight_id = None;
         self.barter_contract_id = None;
+        self.category_id = None;
+        self.category_name = None;
+        self.purchase_request_id = None;
+        self.purchase_request_number = None;
         self.title = TitleSummaryData::of(None, 0, 0, 0);
         for item in &mut self.items {
             item.cost = None;
@@ -528,21 +546,23 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(InputPurchaseListQuery),
     responses(
-        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, and that contract come empty", body = InputPurchaseListBody),
+        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, that contract, the category, and the purchase request come empty", body = InputPurchaseListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too, or with `in_barter` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too while `input_receipts_active`, or with `in_barter` (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid page, status, or period (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn list(
     State(finance): FinanceState,
+    switch: Receipts,
     actor: Actor,
     ApiQuery(query): ApiQuery<InputPurchaseListQuery>,
 ) -> Result<Json<InputPurchaseListBody>, UseCaseError> {
     let response =
         ListInputPurchasesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .with_receipts(receipts_on(switch))
             .handle(
                 &actor,
                 ListInputPurchasesRequest {
@@ -585,21 +605,23 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The input purchase's id")),
     responses(
-        (status = 200, description = "The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, and `barter_contract_id` come empty", body = InputPurchaseBody),
+        (status = 200, description = "The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, `barter_contract_id`, the category, and the purchase request come empty", body = InputPurchaseBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too while `input_receipts_active` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such input purchase in the company (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn get(
     State(finance): FinanceState,
+    switch: Receipts,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<InputPurchaseBody>, UseCaseError> {
     let response =
         GetInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .with_receipts(receipts_on(switch))
             .handle(&actor, GetInputPurchaseRequest { id })
             .await?;
     Ok(Json(InputPurchaseBody {

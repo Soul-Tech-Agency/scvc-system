@@ -77,7 +77,12 @@ macro_rules! undone_bills {
              HAVING bool_or(s.status = 'reverted')
                 AND bool_and(s.status IN ('canceled', 'reverted')))
            AND EXISTS (SELECT 1 FROM finance.installments d
-                       WHERE d.title_id = b.id AND d.settled > 0)
+                       WHERE d.title_id = b.id AND d.settled > COALESCE((
+                         SELECT SUM(e.amount) FROM finance.settlements e
+                         JOIN finance.offsets f ON f.id = e.offset_id AND f.company_id = e.company_id
+                         WHERE e.company_id = $1 AND e.title_id = d.title_id
+                           AND e.installment_number = d.number AND e.deleted_at IS NULL
+                           AND f.deleted_at IS NULL AND f.purpose = 'reversal'), 0))
            AND NOT EXISTS (SELECT 1 FROM finance.title_reimbursements m
                            WHERE m.title_id = b.id AND m.undone_at IS NULL)"
     };
@@ -91,9 +96,17 @@ macro_rules! owed_mark {
     };
 }
 
-/// What the installment `i` of the bill `t` cost when it was due: its amount or, of a payable of
-/// [`undone_bills`], once `UNDONE_LEFT_ZERO_ACTIVE`, only what was paid, never what was forgiven or not
-/// charged.
+/// Where a query over the bills `t` leaves out the ones closed by a reversal, once
+/// `UNDONE_LEFT_ZERO_ACTIVE`: until then it is only a comment.
+macro_rules! retired_mark {
+    () => {
+        " /* retired too */"
+    };
+}
+
+/// What the installment `i` of the bill `t` counts when it is due: its amount or, of one of
+/// [`undone_bills`], once `UNDONE_LEFT_ZERO_ACTIVE`, only what was paid or received, never what was
+/// forgiven or not charged.
 macro_rules! due_amount {
     () => {
         "i.amount /* due */"
@@ -113,10 +126,11 @@ pub(super) fn without_undone(sql: &str) -> String {
         owed_mark!(),
         concat!(" AND NOT t.id IN (", undone_bills!(), ")"),
     )
+    .replace(retired_mark!(), " AND t.reversed_by_offset_id IS NULL")
     .replace(
         due_amount!(),
         concat!(
-            "CASE WHEN t.kind = 'payable' AND t.id IN (",
+            "CASE WHEN t.id IN (",
             undone_bills!(),
             ") THEN i.settled - COALESCE((
                 SELECT SUM(w.amount) FROM finance.settlements w
@@ -345,6 +359,6 @@ pub(super) use {
     encontro_shares, entry_amount, is_advance_return, is_card_with_bills, is_charged, is_open,
     is_outside, is_own_category, is_past_due, is_payroll_title, left_value,
     manual_entries_by_category, open_amount, open_credits, open_titles_by_category, owed_mark,
-    reversed_shares, settled_amount, settlements_by_category, title_adjustments, undone_bills,
-    withheld_pieces,
+    retired_mark, reversed_shares, settled_amount, settlements_by_category, title_adjustments,
+    undone_bills, withheld_pieces,
 };
