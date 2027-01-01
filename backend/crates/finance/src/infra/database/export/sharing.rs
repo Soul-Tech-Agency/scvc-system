@@ -8,10 +8,13 @@ use uuid::Uuid;
 
 use super::removal;
 use crate::application::ports::owner_directory::OwnerDirectory;
+use crate::application::repositories::traits::shareholder_repository::ShareholderRepository;
 use crate::infra::database::corrupt;
+use crate::infra::database::shareholder_repository::PgShareholderRepository;
 
 const SHARING_LINKS: &str = "financeiro/vinculos_de_contas.csv";
 const ACCOUNT_OFFERS: &str = "financeiro/contas_oferecidas.csv";
+const SHAREHOLDER_FARMS: &str = "financeiro/socios_fazendas.csv";
 
 #[derive(FromRow)]
 struct LinkRow {
@@ -38,7 +41,8 @@ struct OtherCompany {
 
 /// The company's links and offers (ADR 0025 Decision 5), the other company only by its name. As in
 /// the lists, a link with a removed company is left out, and of the other company's accounts only
-/// the names it offers now, while the two share an owner; never their ids.
+/// the names it offers now, while the two share an owner; never their ids. Then the sócio chosen for
+/// each farm not removed (SOC-P7), the farm only by its name.
 pub async fn export_sharing(
     pool: &PgPool,
     owners: &dyn OwnerDirectory,
@@ -132,8 +136,29 @@ pub async fn export_sharing(
             removal(offer.withdrawn_at),
         ]);
     }
+    let choices = PgShareholderRepository::new(pool.clone())
+        .farm_choices(company_id)
+        .await?;
+    let farm_ids: Vec<Uuid> = choices
+        .iter()
+        .map(|choice| choice.farm_company_id)
+        .collect();
+    let farms = owners.company_names(&farm_ids).await?;
+    let mut farms_csv = CsvWriter::new(["Id do sócio", "Fazenda", "Escolhido por", "Escolhido em"]);
+    for choice in &choices {
+        let Some(name) = farms.get(&choice.farm_company_id) else {
+            continue;
+        };
+        farms_csv.row([
+            CsvField::uuid(choice.partner_id),
+            CsvField::text(name.as_str()),
+            CsvField::uuid(choice.linked_by),
+            CsvField::date_time(choice.linked_at),
+        ]);
+    }
     Ok(vec![
         links_csv.finish(SHARING_LINKS).map_err(corrupt)?,
         offers_csv.finish(ACCOUNT_OFFERS).map_err(corrupt)?,
+        farms_csv.finish(SHAREHOLDER_FARMS).map_err(corrupt)?,
     ])
 }

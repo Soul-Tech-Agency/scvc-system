@@ -74983,6 +74983,201 @@
         ]
       }
     },
+    "/shareholder-farms": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_farm_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every farm in which the caller may read bills now, ordered by name: the sócio its CPF points to and the owner's choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareholderFarmListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The active company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_shareholder_farm_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "The sócio the owner chooses for the farm, or `null` to go back to the CPF. Changes only the line of the farm in the position",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareholderFarmInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The farm as it is now. Asking for the choice already in place changes nothing and audits nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareholderFarmBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, a missing or unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; a farm in which he can't read bills, one of others or removed; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The id is of a company that isn't a farm, or the active company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The stored choice is not `current_partner_id` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The partner is not a current sócio (`not_a_shareholder`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/shareholder-positions": {
       "get": {
         "tags": [
@@ -136165,6 +136360,148 @@
               "null"
             ],
             "example": "Magno Antonio Moreira Lemos"
+          }
+        }
+      },
+      "ShareholderFarm": {
+        "type": "object",
+        "required": [
+          "farm_company_id",
+          "farm_name",
+          "by_cpf",
+          "by_cpf_reason",
+          "choice"
+        ],
+        "properties": {
+          "by_cpf": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShareholderData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "by_cpf_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the CPF links it to nobody, as in `farms_not_linked`; `null` when it links",
+            "example": "other_cpf"
+          },
+          "choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShareholderFarmChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "farm_company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "farm_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          }
+        }
+      },
+      "ShareholderFarmBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShareholderFarm"
+          }
+        }
+      },
+      "ShareholderFarmChoice": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name",
+          "in_force",
+          "linked_by_name",
+          "linked_at"
+        ],
+        "properties": {
+          "in_force": {
+            "type": "boolean",
+            "description": "`false` while he is off the Settings' list or his record is removed: the CPF decides again"
+          },
+          "linked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "linked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Maria"
+          }
+        }
+      },
+      "ShareholderFarmInput": {
+        "type": "object",
+        "required": [
+          "farm_company_id",
+          "partner_id",
+          "current_partner_id"
+        ],
+        "properties": {
+          "current_partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The choice the client saw, `null` when there was none. A different stored choice answers 409"
+          },
+          "farm_company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` goes back to the CPF"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShareholderFarmListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareholderFarm"
+            }
           }
         }
       },
