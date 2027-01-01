@@ -13,7 +13,10 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, ErrorRegistered, UseCaseErr
 use uuid::Uuid;
 
 use super::{INPUT_RECEIPT_ACTIVE, input_purchase_json, label_ids, with_deliveries};
-use crate::application::ports::fiscal_note_reader::{FiscalNoteReader, NoteForTitle};
+use crate::application::ports::fiscal_note_reader::{
+    FiscalNoteReader, NoteOperationKind, NotePurchase, NoteSale,
+};
+use crate::application::queries::operation::OperationKind;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::with_card;
 pub use crate::application::usecases::commercial::PaidFromInput;
@@ -26,7 +29,7 @@ use crate::application::usecases::purchase_request_expense::{
 };
 use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::title::from_fiscal_note::{
-    ALREADY_REGISTERED, INVOICE_READ, registered_near,
+    ALREADY_REGISTERED, INVOICE_READ, Registered, read_permission, registered_near,
 };
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
@@ -47,6 +50,8 @@ use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+const TRIP_IN_PURCHASE: &str = "Esta é a nota da venda inteira, e uma entrega dela já está em uma compra. Se você registrar a venda inteira, o valor dessa entrega entra duas vezes. Confira antes de salvar.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InputItemInput {
@@ -154,16 +159,13 @@ impl RegisterInputPurchaseUseCase {
     /// The received note the person opened the purchase from (#184).
     pub fn opened_from(self, invoice_id: Option<Uuid>, reader: Arc<dyn FiscalNoteReader>) -> Self {
         Self {
-            note: invoice_id.map(|invoice_id| NoteSource {
-                invoice_id,
-                reader,
-                supplies: true,
-            }),
+            note: invoice_id.map(|invoice_id| NoteSource { invoice_id, reader }),
             ..self
         }
     }
 
-    /// The person saw what the supplier already has with the note's amount, or the purchase's.
+    /// The person saw what the supplier already has with the note's amount, or the purchase's, and
+    /// the purchases of the deliveries of this sale.
     pub fn confirming_duplicate(self, confirm_duplicate: bool) -> Self {
         Self {
             confirm_duplicate,
@@ -185,6 +187,9 @@ impl RegisterInputPurchaseUseCase {
         }
         if self.note.is_some() {
             actor.require(INVOICE_READ)?;
+            if actor.caller().assistant_connection_id().is_some() {
+                return Err(UseCaseError::Forbidden("input_purchase:create"));
+            }
         }
         let attempt = attempt_of(actor, request.retry.as_ref())?;
 
@@ -227,24 +232,106 @@ impl RegisterInputPurchaseUseCase {
         Err(by_the_note.unwrap_or(refused))
     }
 
-    /// Something of the supplier already registered with the note's amount or the purchase's, near
-    /// the note's date (#184, AC-13): the person looks at it before saving.
-    async fn ask_about_registered(
+    /// `period_lock::commit` under the locks of the note and of its sale's, which the other registers
+    /// of them wait for: what another one may have changed is asked here. Every month is held before
+    /// them, so that who holds the sale's waits for none. `near` is what the supplier
+    /// already has with the note's amount or the purchase's (#184, AC-13).
+    async fn commit(
         &self,
         actor: &Actor,
-        note: &NoteForTitle,
-        purchase: &InputPurchase,
-    ) -> Result<(), UseCaseError> {
-        let registered = registered_near(
-            self.repositories.fiscal_note_titles.as_ref(),
-            actor,
-            note,
-            purchase.supplier_id(),
-            [note.total, purchase.total()],
-        )
-        .await?;
-        if registered.is_empty() {
-            return Ok(());
+        source: &NoteSource,
+        sale: &NoteSale,
+        near: Vec<Registered>,
+        mut changes: Changes,
+    ) -> Result<bool, UseCaseError> {
+        let company_id = actor.company_id();
+        period_lock::check(&self.repositories, &changes).await?;
+        let mut months = changes.periods.clone();
+        months.extend(changes.transactions.iter().map(|change| {
+            let transaction = change.entity();
+            PeriodTouch::month(transaction.company_id(), transaction.occurred_on())
+        }));
+        let (mut lock, note) = source.hold(&self.repositories, actor, &months).await?;
+        source.reader.refuse_tied(actor, source.invoice_id).await?;
+        lock.hold_sales(&sale.keys).await?;
+        if let Some(sold) = &sale.sale {
+            source.reader.refuse_bought(company_id, sold).await?;
+        }
+        if !self.confirm_duplicate {
+            let mut trips: Vec<NotePurchase> = Vec::new();
+            for trip in &sale.trips {
+                let linked = source
+                    .reader
+                    .note_for_title(company_id, *trip)
+                    .await?
+                    .filter(|trip| trip.active)
+                    .and_then(|trip| trip.linked_purchase());
+                if let Some(purchase) = lock.purchase_using(*trip, linked).await?
+                    && !trips.contains(&purchase)
+                {
+                    trips.push(purchase);
+                }
+            }
+            if !(near.is_empty() && trips.is_empty()) {
+                drop(lock);
+                return Err(self.question(actor, near, &trips).await?);
+            }
+        }
+        changes
+            .periods
+            .push(PeriodTouch::month(company_id, note.month()));
+        Ok(lock.commit(changes).await?)
+    }
+
+    /// The person looks at it before saving: first the purchases of `trips`, the deliveries of the
+    /// sale this note is the whole of (AC-14), then `near`. It reads more than the lock lets.
+    async fn question(
+        &self,
+        actor: &Actor,
+        near: Vec<Registered>,
+        trips: &[NotePurchase],
+    ) -> Result<UseCaseError, UseCaseError> {
+        let company_id = actor.company_id();
+        let mut registered = Vec::new();
+        for (kind, id) in trips {
+            let found = match kind {
+                NoteOperationKind::InputPurchase => self
+                    .repositories
+                    .input_purchases
+                    .find(company_id, *id)
+                    .await?
+                    .map(|purchase| {
+                        let label = "Compra de insumos";
+                        let (date, amount) = (purchase.purchased_on(), purchase.total());
+                        (OperationKind::InputPurchase, label, date, amount)
+                    }),
+                NoteOperationKind::Purchase => self
+                    .repositories
+                    .purchases
+                    .find(company_id, *id)
+                    .await?
+                    .map(|purchase| {
+                        let amount = purchase.value().unwrap_or_default();
+                        let date = purchase.purchased_on();
+                        (OperationKind::Purchase, "Compra", date, amount)
+                    }),
+                _ => None,
+            };
+            registered.extend(found.map(|(kind, label, date, amount)| {
+                let shown = actor.has(read_permission(kind));
+                Registered {
+                    kind,
+                    id: shown.then_some(*id),
+                    label: shown.then(|| format!("{label} de {}", format_date(date))),
+                    date,
+                    amount,
+                }
+            }));
+        }
+        for found in near {
+            if !registered.contains(&found) {
+                registered.push(found);
+            }
         }
         let registered = registered
             .into_iter()
@@ -256,10 +343,15 @@ impl RegisterInputPurchaseUseCase {
                 amount: found.amount,
             })
             .collect();
-        Err(Detailed::new(
+        let message = if trips.is_empty() {
+            ALREADY_REGISTERED
+        } else {
+            TRIP_IN_PURCHASE
+        };
+        Ok(Detailed::new(
             DetailedStatus::Conflict,
             "possible_duplicate_title",
-            ALREADY_REGISTERED,
+            message,
         )
         .with_registered(registered)
         .into())
@@ -281,16 +373,16 @@ impl RegisterInputPurchaseUseCase {
             capped_money("items", item.cost)?;
         }
         capped_installments(request.installments.as_deref().unwrap_or_default())?;
-        let note = match &self.note {
+        let (note, sale) = match &self.note {
             Some(source) => {
                 let note = source.read(actor.company_id()).await?;
-                source
+                let sale = source
                     .reader
                     .refuse_supplies(actor, source.invoice_id)
                     .await?;
-                Some(note)
+                (Some(note), sale)
             }
-            None => None,
+            None => (None, NoteSale::default()),
         };
 
         let items = request
@@ -507,11 +599,21 @@ impl RegisterInputPurchaseUseCase {
         ));
         changes.periods.extend(period_lock::due_months(&title));
         changes.titles.push(Stored::New(title));
-        if let Some(note) = note.as_ref().filter(|_| !self.confirm_duplicate) {
-            self.ask_about_registered(actor, note, &purchase).await?;
-        }
+        let near = match note.as_ref().filter(|_| !self.confirm_duplicate) {
+            Some(note) => {
+                registered_near(
+                    self.repositories.fiscal_note_titles.as_ref(),
+                    actor,
+                    note,
+                    purchase.supplier_id(),
+                    [note.total, purchase.total()],
+                )
+                .await?
+            }
+            None => Vec::new(),
+        };
         let saved = match &self.note {
-            Some(source) => source.commit(&self.repositories, actor, changes).await,
+            Some(source) => self.commit(actor, source, &sale, near, changes).await,
             None => period_lock::commit(&self.repositories, changes).await,
         };
         saved.map_err(|error| has_expense_refusal(purchase_request.as_ref(), card_race(error)))?;

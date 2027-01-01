@@ -3200,6 +3200,37 @@ async fn who_only_receives_opens_a_purchase_without_its_values(pool: PgPool) {
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
     }
+
+    let invoice_id = Uuid::now_v7();
+    api.fiscal_notes.insert(
+        api.company_id,
+        super::title_from_fiscal_note_tests::note(invoice_id, Some(api.buyer)),
+    );
+    sqlx::query(
+        "INSERT INTO finance.input_purchase_fiscal_notes
+           (input_purchase_id, company_id, invoice_id, number)
+         SELECT id, company_id, $1, '981' FROM finance.input_purchases",
+    )
+    .bind(invoice_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let named = json!({ "invoice_id": invoice_id, "number": "981" });
+    for (permission, expected) in [
+        ("input_purchase:read", named),
+        ("input_receipt:create", Value::Null),
+    ] {
+        let (status, body) = api
+            .call(
+                Some(&[permission, "invoice:read"]),
+                Method::GET,
+                &detail,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["fiscal_note"], expected, "{permission}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

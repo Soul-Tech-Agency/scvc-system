@@ -1,10 +1,10 @@
 use std::slice;
 use std::sync::Arc;
 
-use shared_kernel::nfe::{self, CompanyRole, FutureDelivery, NfeData, NoteDirection};
+use shared_kernel::nfe::{self, AccessKey, CompanyRole, FutureDelivery, NfeData, NoteDirection};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::detail::holding_purchase;
@@ -12,14 +12,22 @@ use super::file_content::file_bytes;
 use super::payroll::{ensure_visible, hidden_by_payroll};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
-use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+use crate::application::repositories::traits::invoice_repository::{
+    InvoiceFilter, InvoiceRepository,
+};
 use crate::application::usecases::link_suggestion::read_permission;
 use crate::enterprise::entities::invoice::Invoice;
-use crate::enterprise::value_objects::invoice::{FileKind, InvoiceOperation};
+use crate::enterprise::value_objects::invoice::{
+    FileKind, InvoiceDirection, InvoiceKind, InvoiceOperation,
+};
 
 /// How many of the notes that a note names are looked for: each one kept costs reading its file.
 /// A note that names more is a trip only by its own codes.
 const MAX_LOOKED_FOR: usize = 20;
+
+/// shortcut: the last notes of the issuer since the sale, each costing the read of its file; a
+/// company with more of them from one supplier needs the named keys kept in a table.
+const MAX_LATER_NOTES: u32 = 100;
 
 /// The note of the whole value of a sale for future delivery; without `id` when the company doesn't
 /// have it.
@@ -27,6 +35,7 @@ const MAX_LOOKED_FOR: usize = 20;
 pub struct InvoiceNote {
     pub id: Option<Uuid>,
     pub number: String,
+    pub key: AccessKey,
 }
 
 /// Which note of a sale for future delivery a note is, and the invoice note of a trip.
@@ -66,6 +75,51 @@ pub async fn kept_note(
     blocking(move || nfe::read(&xml).ok().map(|note| (note, xml))).await
 }
 
+/// The notes of its own issuer that `note`, read from `xml`, names.
+pub async fn own_named_notes(note: &NfeData, xml: Vec<u8>) -> Result<Vec<AccessKey>, UseCaseError> {
+    let mut named = blocking(move || nfe::named_notes(&xml)).await?;
+    named.retain(|key| {
+        let issuer = key.parts().issuer_document();
+        issuer.names(&note.issuer.document)
+    });
+    Ok(named)
+}
+
+/// The received notes that name `sale`, the note of the whole value, as its trips (#184, AC-14),
+/// whatever their own codes. One that names no note can't be told.
+pub async fn trips_of(
+    invoices: &dyn InvoiceRepository,
+    storage: &dyn FileStorage,
+    sale: &Invoice,
+) -> Result<Vec<Invoice>, UseCaseError> {
+    let Some(key) = sale.access_key() else {
+        return Ok(Vec::new());
+    };
+    let company_id = sale.company_id();
+    let filter = InvoiceFilter {
+        direction: Some(InvoiceDirection::Received),
+        kind: Some(InvoiceKind::Nfe),
+        document: Some(sale.issuer_document().as_str().to_string()),
+        from: Some(sale.issued_on()),
+        ..InvoiceFilter::default()
+    };
+    let page = PageRequest::new(None, Some(MAX_LATER_NOTES))?;
+    let later = invoices.list(company_id, &filter, &page).await?;
+    let mut trips = Vec::new();
+    for note in later.items {
+        let Some((read, xml)) = kept_note(invoices, storage, company_id, note.id()).await? else {
+            continue;
+        };
+        if read.direction == NoteDirection::Outbound
+            && read.future_delivery != Some(FutureDelivery::Invoice)
+            && own_named_notes(&read, xml).await?.contains(key)
+        {
+            trips.push(note);
+        }
+    }
+    Ok(trips)
+}
+
 /// Which note `note`, read from `xml`, is: by the codes of its items, or, for a normal note with
 /// other codes, a trip note when it names an invoice note of its issuer that the company has (#109,
 /// AC-10). A trip's invoice note is the one it names; of several, the first that the company has.
@@ -83,11 +137,7 @@ pub async fn sale_notes(
             invoice_note: None,
         });
     }
-    let mut named = blocking(move || nfe::named_notes(&xml)).await?;
-    named.retain(|key| {
-        let issuer = key.parts().issuer_document();
-        issuer.names(&note.issuer.document)
-    });
+    let mut named = own_named_notes(note, xml).await?;
     if kind.is_none() && named.len() > MAX_LOOKED_FOR {
         return Ok(SaleNotes::default());
     }
@@ -102,6 +152,7 @@ pub async fn sale_notes(
         let found = InvoiceNote {
             id,
             number: key.parts().number.to_string(),
+            key,
         };
         let Some(id) = id else {
             missing.get_or_insert(found);
@@ -273,7 +324,6 @@ fn in_other_inputs(note: &Invoice, named: &Invoice) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::nfe::AccessKey;
     use shared_kernel::storage::InMemoryFileStorage;
     use shared_kernel::value_objects::PAYROLL_READ;
 
@@ -407,6 +457,7 @@ mod tests {
         Some(InvoiceNote {
             id,
             number: N.to_string(),
+            key: key(N),
         })
     }
 

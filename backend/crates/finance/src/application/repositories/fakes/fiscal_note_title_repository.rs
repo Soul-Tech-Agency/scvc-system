@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::nfe::AccessKey;
 use uuid::Uuid;
 
 use super::{FakeFinance, State};
@@ -195,11 +196,16 @@ impl FiscalNoteTitleLock for FakeLock {
         Ok(live(&self.store, self.company_id, self.invoice_id).map(|title| title.id()))
     }
 
+    async fn hold_sales(&mut self, _keys: &[AccessKey]) -> Result<(), RepositoryError> {
+        Ok(())
+    }
+
     async fn purchase_using(
         &mut self,
+        invoice_id: Uuid,
         linked: Option<NotePurchase>,
     ) -> Result<Option<NotePurchase>, RepositoryError> {
-        Ok(using(&self.store, self.company_id, self.invoice_id, linked))
+        Ok(using(&self.store, self.company_id, invoice_id, linked))
     }
 
     async fn create(

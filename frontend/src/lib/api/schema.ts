@@ -16541,6 +16541,8 @@ export interface components {
             items_state: string;
             note: components["schemas"]["PurchaseDraftNoteData"];
             supplier: components["schemas"]["PurchaseDraftChoiceData"] | null;
+            /** @description Of an `invoice` note: registering it asks first (`possible_duplicate_title`) */
+            trips_in_purchases?: components["schemas"]["InputPurchaseDraftTripData"][];
         };
         InputPurchaseDraftInstallmentData: {
             /**
@@ -16612,6 +16614,26 @@ export interface components {
              * @description `null` for an item that isn't in UN
              */
             unit: number | null;
+        };
+        /** @description A delivery of this sale, by the note that names this one, already in a purchase in force */
+        InputPurchaseDraftTripData: {
+            /** @example 1301 */
+            note_number: string;
+            /**
+             * Format: uuid
+             * @description `null` for who can't read its kind
+             */
+            purchase_id: string | null;
+            /**
+             * @description `input_purchase`, or `purchase` of grain
+             * @example input_purchase
+             */
+            purchase_kind: string;
+            /**
+             * Format: date
+             * @example 2026-10-02
+             */
+            purchased_on: string;
         };
         InputPurchaseFreightBody: {
             /**
@@ -22202,11 +22224,11 @@ export interface components {
             awaits_delivery?: boolean | null;
             /** Format: uuid */
             category_id: string;
-            /** @description With `fiscal_invoice_id`, `true` saves it although the supplier already has something with that amount (`possible_duplicate_title`) */
+            /** @description With `fiscal_invoice_id`, `true` saves it although the supplier already has something with that amount, or a delivery of this note's sale is already in a purchase (`possible_duplicate_title`) */
             confirm_duplicate?: boolean | null;
             /**
              * Format: uuid
-             * @description The received note it is opened from; needs `invoice:read`
+             * @description The received note it is opened from; needs `invoice:read`, and is refused to the assistant (403)
              */
             fiscal_invoice_id?: string | null;
             freight?: components["schemas"]["InputPurchaseFreightBody"] | null;
@@ -54088,7 +54110,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date (`possible_duplicate_title`, each in `error.registered`): nothing is saved, ask the person */
+            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date, or the note is of a whole sale for future delivery and one that names it is already in a purchase (`possible_duplicate_title`, each in `error.registered`): nothing is saved, ask the person */
             409: {
                 headers: {
                     [name: string]: unknown;

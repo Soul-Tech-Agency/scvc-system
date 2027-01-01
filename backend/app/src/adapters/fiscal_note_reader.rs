@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use finance::{NoteForTitle, NoteMark, NoteOperationKind};
-use shared_kernel::nfe::{CompanyRole, Duplicata, NoteReading};
+use finance::{NoteForTitle, NoteMark, NoteOperationKind, NoteSale};
+use shared_kernel::nfe::{AccessKey, CompanyRole, Duplicata, NoteReading};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
@@ -131,8 +131,12 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
         .await
     }
 
-    async fn refuse_supplies(&self, actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
-        fiscal::refuse_supplies(
+    async fn refuse_supplies(
+        &self,
+        actor: &Actor,
+        invoice_id: Uuid,
+    ) -> Result<NoteSale, UseCaseError> {
+        let found = fiscal::refuse_supplies(
             &self.pool,
             self.file_storage.as_ref(),
             &FinanceOperationDirectory::new(self.pool.clone()),
@@ -140,7 +144,17 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
             actor,
             invoice_id,
         )
-        .await
+        .await?;
+        Ok(NoteSale {
+            keys: found.keys,
+            sale: found.sale,
+            trips: found.trips,
+        })
+    }
+
+    async fn refuse_bought(&self, company_id: Uuid, sale: &AccessKey) -> Result<(), UseCaseError> {
+        let finance = FinanceOperationDirectory::new(self.pool.clone());
+        fiscal::refuse_bought_sale(&self.pool, &finance, company_id, sale.clone()).await
     }
 
     async fn refuse_tied(&self, actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
