@@ -176,7 +176,7 @@ pub struct PurchaseDraftBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:create` or `invoice:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or the company is a farm (`not_found`)", body = ErrorBody),
-        (status = 422, description = "The note has a purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`)", body = ErrorBody),
+        (status = 422, description = "The note has a purchase (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "party, finance, inventory, weighing, or the file storage could not be read (`gateway_error`)", body = ErrorBody),
     )

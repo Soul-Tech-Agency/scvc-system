@@ -17212,6 +17212,7 @@ export interface components {
         InvoiceDetailData: components["schemas"]["InvoiceData"] & {
             corrections: components["schemas"]["InvoiceCorrectionItemData"][];
             duplicatas: components["schemas"]["InvoiceDuplicatasData"] | null;
+            input_purchase?: components["schemas"]["InvoicePurchaseData"] | null;
             link_suggestion: components["schemas"]["LinkSuggestionData"] | null;
             protocol: components["schemas"]["InvoiceProtocolData"] | null;
             purchase?: components["schemas"]["InvoicePurchaseData"] | null;
@@ -57237,7 +57238,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`); the `Idempotency-Key` already saved another note (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
+            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it); the `Idempotency-Key` already saved another note (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -57786,7 +57787,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), or invalid data (`invalid`, with `field`) */
+            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58342,7 +58343,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The note has a purchase in force (`invoice_has_purchase`, with `purchase_id` when it is of grain, for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), is tied to a scale ticket (`invoice_has_ticket`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), it is a trip of a sale whose note is in a purchase in force (`invoice_sale_has_purchase`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            /** @description The note has a purchase in force (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), is tied to a scale ticket (`invoice_has_ticket`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), it is a trip of a sale whose note is in a purchase in force (`invoice_sale_has_purchase`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58603,7 +58604,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58995,7 +58996,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An outbound ticket, a CT-e or a note the company itself issued (`invalid`, with `field`), a ticket of another note (`ticket_has_invoice`), or a note of a closed month (`period_closed`) */
+            /** @description An outbound ticket, a CT-e or a note the company itself issued (`invalid`, with `field`), a ticket of another note (`ticket_has_invoice`), a note that opened a purchase of supplies still in force (`invoice_has_purchase`, with `input_purchase_id` for who may read it), or a note of a closed month (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

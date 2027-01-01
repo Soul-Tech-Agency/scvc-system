@@ -388,12 +388,14 @@ pub trait InvoiceRepository: Send + Sync {
     ) -> Result<Option<NoteTicket>, RepositoryError>;
 
     /// Ties a received note to `ticket`, or unties it; a conflict when its ticket is no longer
-    /// `previous`, and refused when another note has `ticket` (`ticket_has_invoice`).
+    /// `previous`, and refused when another note has `ticket` (`ticket_has_invoice`). `guard` is
+    /// asked about a tie under the note's lock.
     async fn save_ticket(
         &self,
         invoice: &Invoice,
         previous: Option<Uuid>,
         ticket: Option<&NoteTicket>,
+        guard: Option<&dyn TitleGuard>,
         action: &ActionPerformed,
     ) -> Result<(), UseCaseError>;
 

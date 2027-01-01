@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
+use crate::application::repositories::traits::import_repository::TitleGuard;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
     NoteTicket, RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile, check_expected_link,
@@ -1146,8 +1147,12 @@ impl InvoiceRepository for FakeInvoiceRepository {
         invoice: &Invoice,
         previous: Option<Uuid>,
         ticket: Option<&NoteTicket>,
+        guard: Option<&dyn TitleGuard>,
         action: &ActionPerformed,
     ) -> Result<(), shared_kernel::UseCaseError> {
+        if let (Some(_), Some(guard)) = (ticket, guard) {
+            guard.check_tie(invoice.id()).await?;
+        }
         let notes: Vec<Invoice> = self
             .all()
             .into_iter()

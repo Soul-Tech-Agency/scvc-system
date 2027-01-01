@@ -177,6 +177,14 @@ pub trait FinanceDirectory: Send + Sync {
         linked: Option<Uuid>,
     ) -> Result<Option<PurchaseRef>, UseCaseError>;
 
+    /// `purchase_of_note`, for the purchases of supplies (#184).
+    async fn input_purchase_of_note(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<PurchaseRef>, UseCaseError>;
+
     async fn payroll_titles(
         &self,
         company_id: Uuid,

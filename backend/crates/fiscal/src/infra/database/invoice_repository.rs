@@ -1647,6 +1647,7 @@ impl InvoiceRepository for PgInvoiceRepository {
         invoice: &Invoice,
         previous: Option<Uuid>,
         ticket: Option<&NoteTicket>,
+        guard: Option<&dyn TitleGuard>,
         action: &ActionPerformed,
     ) -> Result<(), UseCaseError> {
         ticket_writes::save(
@@ -1655,6 +1656,7 @@ impl InvoiceRepository for PgInvoiceRepository {
             invoice,
             previous,
             ticket,
+            guard,
             action,
         )
         .await
@@ -1811,6 +1813,10 @@ mod tests {
         ) -> Result<(), UseCaseError> {
             Ok(())
         }
+
+        async fn check_tie(&self, _: Uuid) -> Result<(), UseCaseError> {
+            Ok(())
+        }
     }
 
     /// A note of 2026-10-01 registered while its month was open, and a repository that then
@@ -1902,6 +1908,10 @@ mod tests {
             } else {
                 Err(UseCaseError::Forbidden("asked under the lock"))
             }
+        }
+
+        async fn check_tie(&self, invoice_id: Uuid) -> Result<(), UseCaseError> {
+            self.check_link(invoice_id, None).await
         }
     }
 
@@ -2332,7 +2342,7 @@ mod tests {
         .unwrap();
         let waiting = tokio::spawn(async move {
             repository
-                .save_ticket(&other, None, Some(&ticket), &action(other.id()))
+                .save_ticket(&other, None, Some(&ticket), None, &action(other.id()))
                 .await
         });
         until_a_lock_is_waited_for(&pool).await;
@@ -2344,11 +2354,41 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_tie_asks_the_guard_under_the_notes_lock_and_an_untie_does_not(pool: PgPool) {
+        let ([note, _], repository) = two_notes(&pool).await;
+        let ticket = scale_ticket("48213");
+        let guard = AskedUnderTheLock(pool.clone());
+
+        let refused = repository
+            .save_ticket(&note, None, Some(&ticket), Some(&guard), &action(note.id()))
+            .await;
+        repository
+            .save_ticket(&note, None, Some(&ticket), None, &action(note.id()))
+            .await
+            .unwrap();
+        let untied = repository
+            .save_ticket(
+                &note,
+                Some(ticket.id),
+                None,
+                Some(&guard),
+                &action(note.id()),
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden("asked under the lock"))
+        ));
+        assert!(untied.is_ok(), "{untied:?}");
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_note_is_found_by_its_ticket_in_its_own_company(pool: PgPool) {
         let ([one, other], repository) = two_notes(&pool).await;
         let ticket = scale_ticket("48213");
         repository
-            .save_ticket(&one, None, Some(&ticket), &action(one.id()))
+            .save_ticket(&one, None, Some(&ticket), None, &action(one.id()))
             .await
             .unwrap();
         let filter = InvoiceFilter {
@@ -2382,19 +2422,19 @@ mod tests {
         let ([note, _], repository) = two_notes(&pool).await;
         let [first, second] = ["48213", "48214"].map(scale_ticket);
         repository
-            .save_ticket(&note, None, Some(&first), &action(note.id()))
+            .save_ticket(&note, None, Some(&first), None, &action(note.id()))
             .await
             .unwrap();
 
         let stale = repository
-            .save_ticket(&note, None, Some(&second), &action(note.id()))
+            .save_ticket(&note, None, Some(&second), None, &action(note.id()))
             .await;
         let kept = repository
             .ticket(note.company_id(), note.id())
             .await
             .unwrap();
         repository
-            .save_ticket(&note, Some(first.id), None, &action(note.id()))
+            .save_ticket(&note, Some(first.id), None, None, &action(note.id()))
             .await
             .unwrap();
 
@@ -2417,12 +2457,12 @@ mod tests {
         let ([mut one, other], repository) = two_notes(&pool).await;
         let ticket = scale_ticket("48213");
         repository
-            .save_ticket(&one, None, Some(&ticket), &action(one.id()))
+            .save_ticket(&one, None, Some(&ticket), None, &action(one.id()))
             .await
             .unwrap();
 
         let taken = repository
-            .save_ticket(&other, None, Some(&ticket), &action(other.id()))
+            .save_ticket(&other, None, Some(&ticket), None, &action(other.id()))
             .await;
         one.remove().unwrap();
         repository
@@ -2430,7 +2470,7 @@ mod tests {
             .await
             .unwrap();
         repository
-            .save_ticket(&other, None, Some(&ticket), &action(other.id()))
+            .save_ticket(&other, None, Some(&ticket), None, &action(other.id()))
             .await
             .unwrap();
 
@@ -2447,7 +2487,7 @@ mod tests {
         let ([one, other], repository) = two_notes(&pool).await;
         let ticket = scale_ticket("48213");
         repository
-            .save_ticket(&one, None, Some(&ticket), &action(one.id()))
+            .save_ticket(&one, None, Some(&ticket), None, &action(one.id()))
             .await
             .unwrap();
         sqlx::query("UPDATE fiscal.invoices SET deleted_at = now() WHERE id = $1")
@@ -2465,7 +2505,7 @@ mod tests {
         };
 
         repository
-            .save_ticket(&other, None, Some(&ticket), &action(other.id()))
+            .save_ticket(&other, None, Some(&ticket), None, &action(other.id()))
             .await
             .unwrap();
         let restored = repository
@@ -2494,6 +2534,7 @@ mod tests {
                 &invoice,
                 None,
                 Some(&scale_ticket("48213")),
+                None,
                 &action(invoice.id()),
             )
             .await;

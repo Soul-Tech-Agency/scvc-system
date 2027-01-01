@@ -4,8 +4,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
-use super::note_writes::refuse_closed;
+use super::note_writes::{lock_title_link, refuse_closed};
 use crate::application::ports::closed_months::ClosedMonths;
+use crate::application::repositories::traits::import_repository::TitleGuard;
 use crate::application::repositories::traits::invoice_repository::{
     NoteTicket, ticket_has_invoice,
 };
@@ -109,6 +110,7 @@ pub async fn save(
     invoice: &Invoice,
     previous: Option<Uuid>,
     ticket: Option<&NoteTicket>,
+    guard: Option<&dyn TitleGuard>,
     action: &ActionPerformed,
 ) -> Result<(), UseCaseError> {
     let mut tx = pool.begin().await.map_err(RepositoryError::from)?;
@@ -120,6 +122,10 @@ pub async fn save(
         None,
     )
     .await?;
+    if let (Some(_), Some(guard)) = (ticket, guard) {
+        lock_title_link(&mut tx, invoice.id()).await?;
+        guard.check_tie(invoice.id()).await?;
+    }
     if held(&mut tx, invoice).await? != previous {
         return Err(conflict(TABLE).into());
     }

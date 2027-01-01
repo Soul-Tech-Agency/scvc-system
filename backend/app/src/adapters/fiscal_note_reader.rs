@@ -5,11 +5,12 @@ use finance::{NoteForTitle, NoteMark, NoteOperationKind};
 use shared_kernel::nfe::{CompanyRole, Duplicata, NoteReading};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::closed_months::connections_apart;
+use super::finance_operation_directory::FinanceOperationDirectory;
 
 /// `finance::FiscalNoteReader` over fiscal's public query and party's partners (ADR 0018
 /// Decision 9): the note "Criar conta a partir das duplicatas" and the purchase opened from a note
@@ -124,6 +125,17 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
             &self.pool,
             self.file_storage.as_ref(),
             company_id,
+            invoice_id,
+        )
+        .await
+    }
+
+    async fn refuse_supplies(&self, actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
+        fiscal::refuse_supplies(
+            &self.pool,
+            self.file_storage.as_ref(),
+            &FinanceOperationDirectory::new(self.pool.clone()),
+            actor,
             invoice_id,
         )
         .await
