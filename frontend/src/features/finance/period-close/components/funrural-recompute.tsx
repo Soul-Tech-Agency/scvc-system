@@ -8,15 +8,26 @@ import { Money } from "@/components/shared/formatted-values";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { errorMessage } from "@/lib/api/api-error";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useApplyFunrural, useSimulateFunrural } from "../api/period-close";
 import type { FunruralGuide, KeptGuide, RecomputeTarget } from "../lib/funrural";
-import { FUNRURAL_TEXTS, TAX_MONTH_TEXTS } from "../lib/texts";
+import { FORCED_TEXTS, FUNRURAL_TEXTS, TAX_MONTH_TEXTS } from "../lib/texts";
+import { ForcedChanges, ForcedRecompute, TogetherNote, type ForcedStep } from "./forced-recompute";
 
-const CODES = ["recompute_plan_changed", "recompute_too_large", "conflict", "invalid", "not_found", "forbidden", "network"];
+const PLAN_CHANGED = "recompute_plan_changed";
+const CODES = [
+  PLAN_CHANGED,
+  "recompute_too_large",
+  "period_closed",
+  "conflict",
+  "invalid",
+  "not_found",
+  "forbidden",
+  "network",
+];
 
 type RecomputeTexts = typeof FUNRURAL_TEXTS | typeof TAX_MONTH_TEXTS;
 
@@ -25,6 +36,15 @@ type RecomputeProps = {
   texts: RecomputeTexts;
   simulate: ReturnType<typeof useSimulateFunrural>;
 };
+
+function KeptWhy({ guide, texts }: { guide: KeptGuide; texts: RecomputeTexts }) {
+  return (
+    <>
+      {guide.notice ?? texts.keptReason(guide.reason, guide.settled)}
+      {guide.together ? <TogetherNote month={guide.month} /> : null}
+    </>
+  );
+}
 
 function GuideTable({
   caption,
@@ -64,7 +84,9 @@ function GuideTable({
               {"reason" in guide ? (
                 <>
                   <dt>{texts.reason}</dt>
-                  <dd>{texts.keptReason(guide.reason, guide.settled)}</dd>
+                  <dd>
+                    <KeptWhy guide={guide} texts={texts} />
+                  </dd>
                 </>
               ) : null}
             </dl>
@@ -100,7 +122,9 @@ function GuideTable({
               <Money value={guide.after - guide.before} />
             </TableCell>
             {"reason" in guide ? (
-              <TableCell className="whitespace-normal">{texts.keptReason(guide.reason, guide.settled)}</TableCell>
+              <TableCell className="whitespace-normal">
+                <KeptWhy guide={guide} texts={texts} />
+              </TableCell>
             ) : null}
           </TableRow>
         ))}
@@ -135,15 +159,31 @@ export function SimulationResult({
   const apply = useApplyFunrural();
   const applied = useRef(false);
   const [confirming, setConfirming] = useState(false);
-  const preview = simulate.data;
+  const planChanged = useRef(false);
+  const [lastStep, setLastStep] = useState<ForcedStep | null>(null);
+  const simulated = simulate.data;
+  const step: ForcedStep | null = !simulated?.canForce
+    ? null
+    : lastStep?.base === simulated
+      ? lastStep
+      : { base: simulated, view: "offer", note: "" };
+  const forced = step?.result;
+  const preview = forced ? undefined : simulated;
   const canApply = preview != null && preview.planDigest !== null;
 
   const finish = () => {
     simulate.reset();
-    applied.current = true;
+    planChanged.current = false;
+    applied.current = forced !== undefined || "purchaseId" in target;
   };
 
   const focusOnce = (event: Event) => {
+    if (planChanged.current && step && forced) {
+      planChanged.current = false;
+      event.preventDefault();
+      setLastStep({ base: step.base, view: "reason", note: forced.note, again: true });
+      return;
+    }
     if (!applied.current) return;
     applied.current = false;
     if (!focusAfter?.current) return;
@@ -186,6 +226,15 @@ export function SimulationResult({
           </>
         ) : null}
       </div>
+      {step ? (
+        <ForcedRecompute
+          step={step}
+          onStep={setLastStep}
+          onApply={() => setConfirming(true)}
+          applyLabel={texts.apply}
+          onlyPurchases={texts.onlyPurchases}
+        />
+      ) : null}
       {canApply ? (
         <Button type="button" className="self-start max-md:h-11 max-md:w-full" onClick={() => setConfirming(true)}>
           {texts.apply}
@@ -198,14 +247,27 @@ export function SimulationResult({
           if (!open && corrected) finish();
         }}
         variant="default"
-        title={texts.confirmTitle}
-        description={texts.confirmBody(preview?.changed ?? [], month)}
+        title={forced ? FORCED_TEXTS.confirmTitle : texts.confirmTitle}
+        description={
+          !forced
+            ? texts.confirmBody(preview?.changed ?? [], month)
+            : forced.changed.length > 0
+              ? FORCED_TEXTS.confirmIntro(forced.changed.length)
+              : `${FORCED_TEXTS.summary(forced, texts.onlyPurchases)} ${FORCED_TEXTS.confirmEnd}`
+        }
+        notice={forced && forced.changed.length > 0 ? <ForcedChanges changed={forced.changed} /> : null}
+        noticeDescribes
         confirmLabel={texts.apply}
         pendingLabel={texts.applying}
         codes={CODES}
+        codeHints={{ period_closed: FORCED_TEXTS.todayClosed }}
+        onError={(error) => {
+          planChanged.current = forced !== undefined && isApiError(error) && error.code === PLAN_CHANGED;
+        }}
         onConfirm={async () => {
-          if (!preview) return;
-          await apply.mutateAsync(preview);
+          const simulation = forced ?? preview;
+          if (!simulation) return;
+          await apply.mutateAsync(simulation);
           notify.success(texts.applied);
           finish();
         }}
@@ -217,19 +279,20 @@ export function SimulationResult({
 
 export function FunruralRecompute({ month, reopened }: { month: string; reopened: boolean }) {
   const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const simulate = useSimulateFunrural();
   const recompute = { target: { month }, texts: FUNRURAL_TEXTS, simulate };
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">
-      <h2 id={titleId} className="text-lg font-semibold">
+      <h2 id={titleId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
         {FUNRURAL_TEXTS.title}
       </h2>
       <p className="max-w-prose text-sm text-muted-foreground">
         {reopened ? FUNRURAL_TEXTS.introReopened : FUNRURAL_TEXTS.introOpen}
       </p>
       <SimulateButton {...recompute} />
-      <SimulationResult {...recompute} month={month} />
+      <SimulationResult {...recompute} month={month} focusAfter={heading} />
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import type { RecomputePlan } from "../lib/funrural";
+import type { PlanGuide, RecomputePlan } from "../lib/funrural";
 
 type Item = RecomputePlan["items"][number];
 type Month = RecomputePlan["months"][number];
@@ -33,6 +33,31 @@ export function aGuide(month: string, before: number, after: number, settled = 0
     settled,
     overpaid_after: 0,
     held_difference: heldDifference,
+  };
+}
+
+export function figures(original: number, reversed = 0, paid = 0): PlanGuide["before"] {
+  return { original, reversed, paid, open: original - reversed - paid };
+}
+
+export function aPlanGuide(
+  month: string,
+  before: PlanGuide["before"],
+  after: PlanGuide["after"] = before,
+  values: Partial<PlanGuide> = {},
+): PlanGuide {
+  return {
+    tax_id: TAX,
+    tax_name: "Funrural",
+    month,
+    number: 1,
+    title_id: `0a400000-0000-4000-8000-0000000000${month.slice(5, 7)}`,
+    description: `Funrural retido em ${month.slice(5, 7)}/${month.slice(0, 4)}`,
+    before,
+    after,
+    held: 0,
+    notice: null,
+    ...values,
   };
 }
 
