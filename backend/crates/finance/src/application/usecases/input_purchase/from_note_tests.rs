@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use shared_kernel::events::{Event, InputPurchaseOpenedFromNote, InputPurchaseRegistered};
 use shared_kernel::idempotency::RequestKey;
-use shared_kernel::nfe::{CompanyRole, NoteDirection};
+use shared_kernel::nfe::{AccessKey, CompanyRole, NoteDirection};
 use shared_kernel::{Actor, Detailed, DetailedStatus, DomainError, ErrorRegistered, UseCaseError};
 use uuid::Uuid;
 
@@ -13,7 +13,9 @@ use super::register::{
     RegisterInputPurchaseResponse, RegisterInputPurchaseUseCase,
 };
 use crate::application::ports::fakes::fiscal_note_reader::FakeFiscalNoteReader;
-use crate::application::ports::fiscal_note_reader::{NoteForTitle, NoteMark, NoteOperationKind};
+use crate::application::ports::fiscal_note_reader::{
+    NoteForTitle, NoteMark, NoteOperationKind, NoteSale,
+};
 use crate::application::queries::fiscal_note::OperationMatch;
 use crate::application::queries::operation::OperationKind;
 use crate::application::repositories::fakes::fiscal_note_title_repository::{
@@ -420,6 +422,121 @@ async fn what_the_supplier_already_has_near_the_note_asks_first() {
 
         assert!(confirmed.is_ok());
     }
+}
+
+fn sale_key() -> AccessKey {
+    AccessKey::new("52060433009911002506550120000007800267301615").unwrap()
+}
+
+impl Case {
+    /// The note of the whole value of a sale, named by these notes.
+    fn sale_of(&self, trips: &[Uuid]) -> Uuid {
+        let invoice_id = self.note_with(|note| note.total = 9_000_000);
+        self.notes.of_sale(
+            invoice_id,
+            NoteSale {
+                keys: vec![sale_key()],
+                sale: None,
+                trips: trips.to_vec(),
+            },
+        );
+        invoice_id
+    }
+}
+
+#[tokio::test]
+async fn the_note_of_the_sale_asks_about_the_purchase_of_a_delivery_that_names_it() {
+    for linked_by_hand in [false, true] {
+        let case = Case::new();
+        let trip = case.note();
+        let source = if linked_by_hand { case.note() } else { trip };
+        let bought = case.buy(source).await.unwrap().data.id();
+        if linked_by_hand {
+            case.notes.change(case.kit.company_id, trip, |note| {
+                note.operation = Some((NoteOperationKind::InputPurchase, bought));
+            });
+        }
+        let sale = case.sale_of(&[trip]);
+
+        for (permission, shown) in [("input_purchase:read", true), ("purchase:read", false)] {
+            let asked = case.detail(permission, sale).await;
+
+            assert_eq!(asked.code, "possible_duplicate_title");
+            assert_eq!(asked.status, DetailedStatus::Conflict);
+            assert!(asked.message.contains("uma entrega dela já está"));
+            let expected = ErrorRegistered {
+                kind: "input_purchase".to_string(),
+                id: shown.then_some(bought),
+                label: shown.then(|| "Compra de insumos de 10/03/2026".to_string()),
+                date: date("2026-03-10"),
+                amount: 3_150_000,
+            };
+            assert_eq!(asked.registered, [expected]);
+        }
+        assert_eq!(case.kit.store.commits(), 1);
+
+        let confirmed = case
+            .usecase(sale)
+            .confirming_duplicate(true)
+            .handle(&case.kit.owner(), case.request())
+            .await;
+
+        assert!(confirmed.is_ok());
+    }
+}
+
+#[tokio::test]
+async fn a_delivery_without_a_purchase_in_force_asks_nothing() {
+    let case = Case::new();
+    let trip = case.note();
+    let canceled = case.buy(trip).await.unwrap().data.id();
+    case.undo(canceled, false);
+
+    assert!(case.buy(case.sale_of(&[trip, case.note()])).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_delivery_is_refused_when_its_sale_enters_a_purchase_before_it_is_saved() {
+    let case = Case::new();
+    let trip = case.note();
+    let sale = NoteSale {
+        keys: vec![sale_key()],
+        sale: Some(sale_key()),
+        trips: Vec::new(),
+    };
+    case.notes.of_sale(trip, sale);
+    let refusal = Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "invoice_sale_has_purchase",
+        "O valor desta nota já está na compra da nota 1234.",
+    );
+    case.notes.buy_late(sale_key(), refusal);
+
+    let refused = case
+        .usecase(trip)
+        .confirming_duplicate(true)
+        .handle(&case.kit.owner(), case.request())
+        .await;
+
+    assert_eq!(code(refused), "invoice_sale_has_purchase");
+    assert_eq!(case.kit.store.commits(), 0);
+}
+
+#[tokio::test]
+async fn the_assistant_never_opens_a_purchase_from_a_note() {
+    let case = Case::new();
+    let invoice_id = case.note();
+    let assistant = case.kit.owner().with_assistant_connection(Uuid::now_v7());
+
+    let refused = case.buy_as(&assistant, invoice_id).await;
+    let typed =
+        RegisterInputPurchaseUseCase::new(case.kit.repositories.clone(), case.kit.ports.clone())
+            .opened_from(None, case.notes.clone())
+            .handle(&assistant, case.request())
+            .await;
+
+    assert_eq!(code(refused), "input_purchase:create");
+    assert!(typed.is_ok());
 }
 
 #[tokio::test]

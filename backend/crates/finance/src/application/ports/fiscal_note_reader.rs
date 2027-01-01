@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use shared_kernel::nfe::{CompanyRole, Duplicata, NoteReading};
+use shared_kernel::nfe::{AccessKey, CompanyRole, Duplicata, NoteReading};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -94,6 +94,18 @@ impl NoteForTitle {
     }
 }
 
+/// What a note says of the sale for future delivery its purchase may be part of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NoteSale {
+    /// The notes whose locks the register takes: itself, for the note of the whole value, or the
+    /// ones a delivery names.
+    pub keys: Vec<AccessKey>,
+    /// The sale's note of a trip.
+    pub sale: Option<AccessKey>,
+    /// The notes that name this one, of the whole value.
+    pub trips: Vec<Uuid>,
+}
+
 /// The read port finance calls for "Criar conta a pagar/receber a partir das duplicatas" and for
 /// the purchase opened from a note; `app` implements it over a fiscal public query plus `party`
 /// (ADR 0018 slice S5).
@@ -117,9 +129,23 @@ pub trait FiscalNoteReader: Send + Sync {
 
     /// What `fiscal` refuses of a note that opens a purchase of supplies, with its own code and text:
     /// one tied to a scale ticket (`invoice_has_ticket`), and one trip of a sale whose note is
-    /// already in a purchase (`invoice_sale_has_purchase`). It reads the file storage, so never call
-    /// it under a lock.
-    async fn refuse_supplies(&self, _actor: &Actor, _invoice_id: Uuid) -> Result<(), UseCaseError> {
+    /// already in a purchase (`invoice_sale_has_purchase`); and what the note says of its sale. It
+    /// reads the file storage, so never call it under a lock.
+    async fn refuse_supplies(
+        &self,
+        _actor: &Actor,
+        _invoice_id: Uuid,
+    ) -> Result<NoteSale, UseCaseError> {
+        Ok(NoteSale::default())
+    }
+
+    /// The sale alone of `refuse_supplies`, by its note's key, as it is now: asked again under that
+    /// note's lock, which whoever registers from the sale's note waits for.
+    async fn refuse_bought(
+        &self,
+        _company_id: Uuid,
+        _sale: &AccessKey,
+    ) -> Result<(), UseCaseError> {
         Ok(())
     }
 

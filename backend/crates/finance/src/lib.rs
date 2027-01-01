@@ -10,7 +10,7 @@ pub use application::ports::fiscal_note_directory::{
     FiscalNoteDirectory, FiscalNoteRef, NoFiscalNotes, SaleNote,
 };
 pub use application::ports::fiscal_note_reader::{
-    FiscalNoteReader, NoteForTitle, NoteMark, NoteOperationKind,
+    FiscalNoteReader, NoteForTitle, NoteMark, NoteOperationKind, NoteSale,
 };
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
 pub use application::ports::member_directory::MemberDirectory;

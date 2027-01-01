@@ -257,7 +257,7 @@ pub struct Registered {
     pub amount: i64,
 }
 
-fn read_permission(kind: OperationKind) -> &'static str {
+pub fn read_permission(kind: OperationKind) -> &'static str {
     match kind {
         OperationKind::Purchase => "purchase:read",
         OperationKind::Sale => "sale:read",
@@ -587,7 +587,9 @@ impl CreateTitleFromFiscalNoteUseCase {
             .lock(company_id, request.invoice_id, &[])
             .await?;
         let note = note(&self.deps, actor, request.invoice_id).await?;
-        let purchase = lock.purchase_using(note.linked_purchase()).await?;
+        let purchase = lock
+            .purchase_using(request.invoice_id, note.linked_purchase())
+            .await?;
         let note = note.used_by(purchase);
         if let Some(existing) = lock.live_title().await? {
             drop(lock);

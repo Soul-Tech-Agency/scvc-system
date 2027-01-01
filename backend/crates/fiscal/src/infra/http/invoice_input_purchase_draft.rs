@@ -12,7 +12,7 @@ use super::FiscalState;
 use super::invoice_purchase_draft::{PurchaseDraftChoiceData, PurchaseDraftNoteData};
 use super::invoice_ticket::decimal;
 use crate::application::usecases::invoice::input_purchase_draft::{
-    DraftLine, InputPurchaseDraft, InputPurchaseDraftRequest,
+    DraftLine, InputPurchaseDraft, InputPurchaseDraftRequest, TripInPurchase,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -97,6 +97,32 @@ pub struct InputPurchaseDraftInstallmentData {
     amount: i64,
 }
 
+/// A delivery of this sale, by the note that names this one, already in a purchase in force
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InputPurchaseDraftTripData {
+    #[schema(example = "1301")]
+    note_number: String,
+    /// `input_purchase`, or `purchase` of grain
+    #[schema(example = "input_purchase")]
+    purchase_kind: &'static str,
+    /// `null` for who can't read its kind
+    #[schema(required = true)]
+    purchase_id: Option<Uuid>,
+    #[schema(example = "2026-10-02")]
+    purchased_on: NaiveDate,
+}
+
+impl From<TripInPurchase> for InputPurchaseDraftTripData {
+    fn from(trip: TripInPurchase) -> Self {
+        Self {
+            note_number: trip.note_number,
+            purchase_kind: trip.kind.as_str(),
+            purchase_id: trip.purchase_id,
+            purchased_on: trip.purchased_on,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InputPurchaseDraftData {
     note: PurchaseDraftNoteData,
@@ -114,6 +140,9 @@ pub struct InputPurchaseDraftData {
     /// `invoice` (sold now, delivered later) or `trip` (one of its deliveries)
     #[schema(required = true)]
     future_delivery: Option<&'static str>,
+    /// Of an `invoice` note: registering it asks first (`possible_duplicate_title`)
+    #[schema(required = false)]
+    trips_in_purchases: Vec<InputPurchaseDraftTripData>,
 }
 
 impl From<InputPurchaseDraft> for InputPurchaseDraftData {
@@ -140,6 +169,11 @@ impl From<InputPurchaseDraft> for InputPurchaseDraftData {
                 })
                 .collect(),
             future_delivery: draft.xml.future_delivery.map(FutureDelivery::code),
+            trips_in_purchases: draft
+                .trips_in_purchases
+                .into_iter()
+                .map(Into::into)
+                .collect(),
         }
     }
 }
