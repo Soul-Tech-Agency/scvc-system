@@ -213,7 +213,7 @@ test("shows the farm its own grain leaving the merchant, without buyer, price or
 });
 
 function note(issuer: string, recipient: string) {
-  const day = dayInBrasilia(-1);
+  const day = dayInBrasilia();
   const number = 4821;
   const serial = String(number).padStart(9, "0");
   const body = `41${day.slice(2, 4)}${day.slice(5, 7)}${issuer.padStart(14, "0")}55001${serial}1${serial.slice(1)}`;
@@ -222,7 +222,7 @@ function note(issuer: string, recipient: string) {
   const tag = recipient.length === 11 ? "CPF" : "CNPJ";
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${key}" versao="4.00">
-<ide><cUF>41</cUF><mod>55</mod><serie>1</serie><nNF>${number}</nNF><dhEmi>${day}T10:30:00-03:00</dhEmi><tpNF>1</tpNF><tpAmb>1</tpAmb></ide>
+<ide><cUF>41</cUF><mod>55</mod><serie>1</serie><nNF>${number}</nNF><dhEmi>${day}T00:00:01-03:00</dhEmi><tpNF>1</tpNF><tpAmb>1</tpAmb></ide>
 <emit><CPF>${issuer}</CPF><xNome>Produtor E2E</xNome><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>4106902</cMun><xMun>Curitiba</xMun><UF>PR</UF><CEP>80000000</CEP></enderEmit><IE>9087654321</IE></emit>
 <dest><${tag}>${recipient}</${tag}><xNome>Cerealista Exemplo</xNome></dest>
 <total><ICMSTot><vNF>24000.00</vNF></ICMSTot></total>
