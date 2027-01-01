@@ -294,7 +294,7 @@ A failure is a toast with the API's message and the row stays. `invoice_import_c
 
 | Case | Checkbox | Help under it |
 |---|---|---|
-| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, volta ligada a ela. Outro vínculo não volta." (AC-36, and AC-47 of `docs/product/features/note-to-purchase.md`) |
+| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, ou uma compra de insumos registrada a partir dela, volta ligada a essa compra. Outro vínculo não volta." (AC-36, and AC-47 of `docs/product/features/note-to-purchase.md`) |
 | Stronger XML (Amendment 1 M8) | "Usar este XML na nota" | "Os dados passam a vir do XML e não mudam mais. O arquivo antigo fica guardado." |
 
 Both start unchecked. Unchecked means "not imported", so the button's count only rises when a person checks it.
@@ -453,7 +453,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 |---|---|---|
 | `imported` | `success` "Importada" | "Ver a nota"; marks "Sem XML" or "Assinatura não verificada" when they apply; the suggestion of 8.2 |
 | `imported`, `attached_to` not empty | `success` "Importada" | "Importada; já era anexo da conta {descrição}" (link); several: "Importada; já era anexo de {n} contas" and the list; a member who may not see them: "Importada; já era anexo de uma conta", with no description, count or link (AC-33) |
-| `restored` | `success` "Restaurada" | "Ver a nota"; "Se tinha uma compra de grão que ainda vale, voltou ligada a ela. Outro vínculo não volta." (AC-36, AC-38). No suggestion is assumed: the member links it again |
+| `restored` | `success` "Restaurada" | "Ver a nota"; "Se tinha uma compra de grão que ainda vale, ou uma compra de insumos registrada a partir dela, voltou ligada a essa compra. Outro vínculo não volta." (AC-36, AC-38). No suggestion is assumed: the member links it again |
 | `upgraded` | `success` "Confirmada pelo XML" | "Ver a nota" |
 | `already_imported` | `secondary` "Já importada" | "Ver a nota" |
 | `already_imported`, a note the system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37) |

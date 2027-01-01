@@ -28,9 +28,9 @@ export const IMPORT_TEXTS = {
   companyLimitHelp: "Os lotes abertos por outras pessoas expiram em até 24 horas. Tente de novo mais tarde.",
   pdfNotAttached: "Este PDF não foi adicionado: o XML dele não foi importado, ou a nota já tem um PDF.",
   pdfFieldsMissing: "Este PDF não foi importado porque faltaram os dados.",
-  restoredLine: "Se tinha uma compra de grão que ainda vale, voltou ligada a ela. Outro vínculo não volta.",
+  restoredLine: "Se tinha uma compra de grão que ainda vale, ou uma compra de insumos registrada a partir dela, voltou ligada a essa compra. Outro vínculo não volta.",
   restoreHelp:
-    "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, volta ligada a ela. Outro vínculo não volta.",
+    "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, ou uma compra de insumos registrada a partir dela, volta ligada a essa compra. Outro vínculo não volta.",
   upgradeHelp: "Os dados passam a vir do XML e não mudam mais. O arquivo antigo fica guardado.",
   signatureHelp: "Só importe se você conhece quem enviou o arquivo.",
   restoreLabel: "Restaurar a nota removida",
