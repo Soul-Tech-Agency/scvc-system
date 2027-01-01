@@ -4,8 +4,14 @@ import { describe, expect, it } from "vitest";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import type { Sale } from "../api/sales";
-import { SALE_CONTRACT_ID, aBrokerage, aSale, aSaleContract, sacks } from "../test/factories";
-import { CancelSaleDialog, GRAIN_STAYS_OUT_TEXT, NOT_CHARGE_GRAIN_TEXT, NotChargeDialog } from "./commercial-dialogs";
+import { SALE_CONTRACT_ID, aBrokerage, aSale, aSaleAllocation, aSaleContract, sacks } from "../test/factories";
+import {
+  CancelSaleDialog,
+  GRAIN_STAYS_OUT_TEXT,
+  NOT_CHARGE_GRAIN_TEXT,
+  NotChargeDialog,
+  PAID_COMMISSION_STAYS_TEXT,
+} from "./commercial-dialogs";
 import { BROKER_TEXTS, removesPaidBroker } from "./contract-broker-fields";
 import { overContractText } from "./sale-price-dialog";
 
@@ -41,6 +47,16 @@ describe("inline warnings", () => {
   ])("tells in the cancel dialog of a sale by %s that the grain does not come back", (movement_kind, role) => {
     renderInCompany(<CancelSaleDialog sale={aSale({ movement_kind })} open onOpenChange={() => {}} />);
     expect(screen.getByRole(role)).toHaveAccessibleDescription(expect.stringContaining(GRAIN_STAYS_OUT_TEXT));
+  });
+
+  it("tells in the cancel dialog, only of a sale in a contract, that a paid commission stays", () => {
+    const { unmount } = renderInCompany(
+      <CancelSaleDialog sale={aSale({ allocations: [aSaleAllocation()] })} open onOpenChange={() => {}} />,
+    );
+    expect(screen.getByText(PAID_COMMISSION_STAYS_TEXT)).toBeInTheDocument();
+    unmount();
+    renderInCompany(<CancelSaleDialog sale={aSale({ allocations: [] })} open onOpenChange={() => {}} />);
+    expect(screen.queryByText(PAID_COMMISSION_STAYS_TEXT)).not.toBeInTheDocument();
   });
 
   it("links the exit to be undone only for who can undo it", () => {

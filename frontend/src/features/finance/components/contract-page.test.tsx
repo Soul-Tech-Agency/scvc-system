@@ -332,7 +332,9 @@ describe("ContractPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 10/03/2026" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(`Com algum valor já recebido, ${step}`);
-    expect(dialog).toHaveTextContent("Se a comissão percentual do corretor já foi paga, o valor pago fica como devolução sugerida.");
+    expect(dialog).toHaveTextContent(
+      "Se a comissão percentual do corretor já foi paga, o pagamento continua registrado e o sistema não desconta sozinho: se a carga ganhar preço de novo, a comissão pode ser lançada inteira. Acerte a diferença com o corretor.",
+    );
   });
 
   it("removes a fixation and shows a refusal for money received", async () => {
