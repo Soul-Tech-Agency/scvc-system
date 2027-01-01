@@ -25,6 +25,7 @@ import {
 } from "../lib/labels";
 import { invoicePath } from "../lib/paths";
 import { matchesName } from "../lib/normalize";
+import { shortText } from "../../lib/text-limits";
 import { AttachDocumentDialog } from "./attach-document-dialog";
 import { DocumentIndicatorLines } from "./document-indicators";
 import { DocumentItem, focusDocumentView, type DocumentContext } from "./document-item";
@@ -105,7 +106,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
     return {
       attachTarget: settlementId
         ? { kind: "settlement", id: settlementId, label: `Baixa de ${date}`, dateLabel: date }
-        : { kind: "title", id: title.id, label: title.description },
+        : { kind: "title", id: title.id, label: shortText(title.description) },
       unlinkTarget: settlementId ? { kind: "settlement", dateLabel: date } : { kind: "title" },
       ownLink:
         entry.document.links.find((link) => (settlementId ? link.settlement_id === settlementId : link.target === "title" && link.title_id === title.id)) ?? null,
@@ -206,7 +207,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
         <AttachDocumentDialog
           open
           onOpenChange={(next) => !next && setAttaching(false)}
-          target={{ kind: "title", id: title.id, label: title.description }}
+          target={{ kind: "title", id: title.id, label: shortText(title.description) }}
           description={`${title.kind === "payable" ? "Conta a pagar" : "Conta a receber"}`}
           existingCount={own.length}
           onAttached={(created) => {

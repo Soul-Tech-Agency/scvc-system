@@ -133,6 +133,7 @@ import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse
 import { BOTH_SIDES_TEXTS } from "../shared-accounts/texts";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { REVERSE_TEXTS, expenseCardReverseDescription, expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
+import { shortText } from "../lib/text-limits";
 import { AccountSelect } from "./account-select";
 import { CardPurchasePreview } from "./card-purchase-preview";
 import { CommissionPicker, markedPayments, type CommissionMarks } from "./commission-picker";
@@ -936,7 +937,7 @@ export function buyerNotPaidText(cents: number): string {
 const LOAD_ORIGINS: readonly string[] = ["purchase", "sale", "sale_allocation", "fixation"];
 
 export function settlementDialogTitle(title: Pick<Title, "description">): string {
-  return `Dar baixa em ${title.description}`;
+  return `Dar baixa em ${shortText(title.description)}`;
 }
 
 export function SettlementDialog({

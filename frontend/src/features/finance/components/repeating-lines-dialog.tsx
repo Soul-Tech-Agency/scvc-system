@@ -39,7 +39,7 @@ import {
   type RepeatingLinesInput,
   type RepeatingLinesValues,
 } from "../schemas/repeating-lines-schema";
-import { MAX_SALARY_LINES, SALARY_LINE_TEXT_MAX } from "../schemas/salary-lines-schema";
+import { MAX_SALARY_LINES, SALARY_LINE_NAME_MAX } from "../schemas/salary-lines-schema";
 
 export const REPEATING_LINES_TEXTS = {
   title: "Acréscimos e descontos de todo mês",
@@ -176,7 +176,7 @@ function RepeatingLinesForm({
                   name={`lines.${index}.name`}
                   label={`Nome ${number}`}
                   render={({ field, controlProps }) => (
-                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_TEXT_MAX} autoComplete="off" className="max-md:h-11" />
+                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_NAME_MAX} autoComplete="off" className="max-md:h-11" />
                   )}
                 />
                 <FormField
@@ -250,7 +250,7 @@ function RepeatingLinesForm({
                   optional
                   className="md:col-span-2"
                   render={({ field, controlProps }) => (
-                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_TEXT_MAX} autoComplete="off" className="max-md:h-11" />
+                    <Input {...controlProps} {...field} autoComplete="off" className="max-md:h-11" />
                   )}
                 />
                 <Button

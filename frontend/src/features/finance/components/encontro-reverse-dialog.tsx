@@ -26,6 +26,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { useReverseEncontro } from "../api/encontros";
 import { refreshTitleQueries, type PaymentLoad } from "../api/titles";
 import { ENCONTRO_DIALOG_TEXTS, ENCONTRO_REVERSE_TEXTS as TEXTS } from "../lib/encontro-texts";
+import { shortText } from "../lib/text-limits";
 import {
   reverseNotChargedSchema,
   type ReverseNotChargedFormInput,
@@ -267,7 +268,7 @@ export function EncontroReverseDialog({
             <div className="flex flex-col gap-2 wrap-anywhere">
               {target ? (
                 <>
-                  <span>{target.description}</span>
+                  <span>{shortText(target.description)}</span>
                   <span className="tabular-nums">{TEXTS.summary(target.settledOn, target.amount)}</span>
                   <span>{TEXTS.body(target.amount)}</span>
                 </>

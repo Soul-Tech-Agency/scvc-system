@@ -92,9 +92,9 @@ describe("period close dialogs: accessibility and focus", () => {
     expect(reason).toHaveFocus();
     await user.type(reason, "curto");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir conta" }));
-    expect(await within(dialog).findByText("O motivo precisa ter de 10 a 200 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("O motivo precisa ter pelo menos 10 caracteres.")).toBeInTheDocument();
     expect(reason).toBeInvalid();
-    expect(reason).toHaveAccessibleDescription(/O motivo precisa ter de 10 a 200 caracteres\./);
+    expect(reason).toHaveAccessibleDescription(/O motivo precisa ter pelo menos 10 caracteres\./);
     expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -255,16 +255,17 @@ describe("period close dialogs: errors and states", () => {
     expect(within(dialog).getByLabelText("Motivo")).toHaveValue("Nota atrasada de julho.");
   });
 
-  it("refuses a reason of 201 characters", async () => {
+  it("keeps a long reason whole and refuses it only past 5,000 characters, without a number", async () => {
     serveMonth(() => aMonthDetail({ state: "closed", accounts: [aClosedAccount()] }));
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
     await user.click(await screen.findByRole("button", { name: "Reabrir mês" }));
     const dialog = await screen.findByRole("dialog", { name: "Reabrir o mês de julho de 2026?" });
     await user.click(within(dialog).getByLabelText("Motivo"));
-    await user.paste("a".repeat(201));
+    await user.paste("a".repeat(5_001));
     await user.click(within(dialog).getByRole("button", { name: "Reabrir mês" }));
-    expect(await within(dialog).findByText("O motivo precisa ter de 10 a 200 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("O motivo é grande demais para guardar.")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Motivo")).toHaveValue("a".repeat(5_001));
   });
 
   it("offers the cash account the balance check instead of the statement upload (AC-35)", async () => {

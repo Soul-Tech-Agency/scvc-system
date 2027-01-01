@@ -35,6 +35,7 @@ import { sayReadError } from "@/lib/api/say-read-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { invoiceKeys } from "@/lib/records/invoices";
+import { shortText } from "@/lib/short-text";
 import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
@@ -338,7 +339,7 @@ export function DuplicatasDialog({
         <p>
           {existing.hidden || !existing.description
             ? "Esta nota já gerou uma conta."
-            : `Esta nota já gerou a conta ${existing.description}.`}
+            : `Esta nota já gerou a conta ${shortText(existing.description)}.`}
         </p>
         {existing.id && existing.kind ? (
           <Button asChild variant="outline">

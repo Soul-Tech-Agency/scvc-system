@@ -54,6 +54,7 @@ import {
 } from "../lib/encontro-texts";
 import { REMOVED_PARTNER_LABEL, type TitleKind } from "../lib/labels";
 import { sameCreditorAs } from "../lib/paid-by-other";
+import { shortText } from "../lib/text-limits";
 import {
   encontroSchema,
   type EncontroFormInput,
@@ -206,10 +207,10 @@ function EncontroForm({
         reason: values.reason,
       },
       sides: [
-        { side: kind, description: title.description, installment: installment.number, open: installment.open },
+        { side: kind, description: shortText(title.description), installment: installment.number, open: installment.open },
         {
           side: otherKind,
-          description: candidate.description,
+          description: shortText(candidate.description),
           installment: candidate.installment_number,
           open: candidate.open_amount,
         },
@@ -355,7 +356,7 @@ function EncontroForm({
                     >
                       <RadioGroupItem value={keyOf(candidate)} disabled={locked(candidate)} className="mt-0.5" />
                       <span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
-                        <span className="font-medium">{candidate.description}</span>
+                        <span className="font-medium">{shortText(candidate.description)}</span>
                         <span className="text-muted-foreground tabular-nums">
                           {TEXTS.candidate(candidate.installment_number, candidate.due_on, candidate.open_amount)}
                         </span>

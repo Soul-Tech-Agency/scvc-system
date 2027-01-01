@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DATE_MESSAGES, isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 import { isCalendarDate } from "@/lib/validators";
 
+import { TEXT_TOO_LONG, isTooLong } from "../../lib/text-limits";
 import type { BillingBasis, ServiceLineBody, ServicePaymentModality, ServicePricing, ServiceType } from "../api/types";
 
 export const SERVICE_NUMBER_MAX_LENGTH = 30;
@@ -198,6 +199,7 @@ export function serviceContractSchema({ editing = false }: { editing?: boolean }
       const estimate = values.estimate;
       if (isInvalidNumber(estimate)) add(["estimate"], estimate.invalid);
       else if (typeof estimate === "number" && estimate <= 0) add(["estimate"], SERVICE_FORM_MESSAGES.estimate);
+      if (isTooLong(values.notes)) add(["notes"], TEXT_TOO_LONG);
 
       if (
         failed ||

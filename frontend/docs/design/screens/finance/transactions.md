@@ -75,7 +75,7 @@ The screen always asks for the reversed ones too (`include_reversed=true`); no f
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Data | `occurred_on` | left, `tabular-nums` | `occurred_on` |
-| Descrição | the text; below it the origin line described above | left | `description`, `origin` (`manual`, `settlement`, `transfer`), `category_name`, `counterpart_account_name`, `title_id` |
+| Descrição | the text, cut after 200 characters with "…" (also in the name of the row's menu); below it the origin line described above | left | `description`, `origin` (`manual`, `settlement`, `transfer`), `category_name`, `counterpart_account_name`, `title_id` |
 | Conta | the account's name | left | `account_name` |
 | Entrada | `Money` when `direction` is `in` | right, `tabular-nums` | `amount` |
 | Saída | `Money` when `direction` is `out` | right, `tabular-nums` | `amount` |

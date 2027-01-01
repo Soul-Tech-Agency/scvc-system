@@ -141,7 +141,7 @@ describe('"Lançar" on a line missing in the system', () => {
     await waitFor(() => expect(category).toHaveFocus());
     const description = within(dialog).getByRole("textbox", { name: "Descrição" });
     expect(description).toHaveValue("PIX ENVIADO JOSE");
-    expect(description).toHaveAttribute("maxlength", "200");
+    expect(description).not.toHaveAttribute("maxlength");
     expect(description).toHaveAccessibleDescription("Sem CPF e CNPJ. Quem vê os lançamentos lê este texto.");
     expect(
       within(dialog).getByText(

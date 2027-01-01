@@ -20,6 +20,7 @@ import type { TitleKind } from "../lib/labels";
 import { takesNothingMore } from "../lib/no-longer-owed";
 import { memberName } from "../lib/not-charged-texts";
 import { titleHref } from "../lib/paths";
+import { shortText } from "../lib/text-limits";
 import { EncontroDialog } from "./encontro-dialog";
 import { EncontroReverseDialog, type EncontroReverseTarget } from "./encontro-reverse-dialog";
 
@@ -30,7 +31,7 @@ function Counterpart({ encontro }: { encontro: TitleEncontro }) {
   return (
     <>
       {`${TEXTS.counterpart[kind]} `}
-      <TextLink href={titleHref(other.title_id, kind)}>{`“${other.description}”`}</TextLink>
+      <TextLink href={titleHref(other.title_id, kind)}>{`“${shortText(other.description)}”`}</TextLink>
       {`, parcela ${other.installment_number}`}
     </>
   );

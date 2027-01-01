@@ -261,7 +261,7 @@ As built (flat names, Q34):
 
 ## Accessibility
 
-- `h1` is the description (`<title>` "{descrição} · {APP_NAME}"); "A conta", "Parcelas", "Baixas", and "Estornos" are `h2`; the pairs are `dl`; the tables are real, with hidden `caption`s ("Parcelas da conta", "Baixas da conta", "Estornos da conta").
+- `h1` is the description, cut after 200 characters with "…" (then "A conta" starts with the row "Descrição", with the whole text) (`<title>` "{descrição} · {APP_NAME}"); "A conta", "Parcelas", "Baixas", and "Estornos" are `h2`; the pairs are `dl`; the tables are real, with hidden `caption`s ("Parcelas da conta", "Baixas da conta", "Estornos da conta").
 - The situation and the mark are words with icons; the due date in red is never the only signal.
 - Focus after a baixa goes to the parcelas table's heading; after an estorno, to the baixas heading.
 - Every row button names its parcela or its baixa.

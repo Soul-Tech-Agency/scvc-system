@@ -37,7 +37,7 @@ A month that was reopened and closed again is "Fechado no financeiro". A mark ne
 - A date field that falls in a closed period shows, after blur, a `FieldError` with the same text ("A conta Sicredi Principal está fechada em 11/2026…"); the save button is not disabled by it (the API decides), so the person can change the date and go on.
 - Pages open for reading stay readable: the lock disables writes only (AC-17: comprovantes, documents, and a title's description stay enabled).
 
-**Reason of a reopen.** One component `ReasonField`: single-line `Input` (line breaks are refused by the API), counter "{n}/200", 10 to 200 characters, trimmed. Message: "O motivo precisa ter de 10 a 200 caracteres." (AC-18). The reason is a personal field: shown only in the history of the close, never in a toast, never in a title.
+**Reason of a reopen.** One component `ReasonField`: single-line `Input` (line breaks are refused by the API), no counter, at least 10 characters, trimmed; the ceiling of 5.000 is never shown. Messages: "O motivo precisa ter pelo menos 10 caracteres." (AC-18) and "O motivo é grande demais para guardar." The reason is a personal field: shown only in the history of the close, never in a toast, never in a title.
 
 **Closing and reopening are weighed.** Close uses `ConfirmDialog` simple with a `default` button (it is not a removal); reopen uses a `Dialog` with `ReasonField` and a `default` button; neither uses `destructive`. Each says in the body what it locks or lifts and who is told (Q-14).
 

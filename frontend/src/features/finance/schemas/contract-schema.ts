@@ -25,6 +25,7 @@ import {
   type Pricing,
 } from "../lib/contracts";
 import { CONTRACT_BASES, LOAD_PRICES, type ContractBasis, type LoadPrice } from "../lib/contracts-by-value";
+import { TEXT_TOO_LONG, isTooLong } from "../lib/text-limits";
 import { priceIssue } from "./board-price-schema";
 import { qualityItemsBody, qualityRowSchema, qualityRowsIssues, type QualityRowInput } from "./quality-items-schema";
 
@@ -350,6 +351,7 @@ export function contractFormSchema({
           };
         }
       }
+      if (isTooLong(values.notes)) add("notes", TEXT_TOO_LONG);
       const sale = kind === "sale";
       if (sale) {
         for (const issue of qualityRowsIssues(values.qualityItems)) {

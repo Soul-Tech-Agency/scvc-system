@@ -129,7 +129,7 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 | Valor | `MoneyInput` | yes | empty | "Informe o valor." · "Informe um valor maior que zero." | `amount` |
 | Data | `DateInput` | yes | today | "Informe a data." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." · the API's "A data não pode ser antes da abertura da conta (dd/mm/aaaa)." | `paid_on` |
 | Pago com a conta (sale: Recebido na conta) | `AccountSelect`, own bank and cash only (no card, no other company) | yes | the only account, else empty | "Escolha a conta." | `account_id` |
-| Observação (opcional) | `Textarea`, 200; a line break becomes a space, because the API refuses it | no | empty | "Use no máximo 200 caracteres." | `notes` |
+| Observação (opcional) | `Textarea`, no limit shown (10.000 at most); a line break becomes a space, because the API refuses it | no | empty | "Use no máximo 10.000 caracteres." | `notes` |
 
 - Effect line (`role="status"`): "Sai da conta {conta}: R$ …" or "Entra na conta {conta}: R$ …".
 - Contract a fixar with sacas still without a price: under "Valor", "Contrato sem preço definido: confira o valor."

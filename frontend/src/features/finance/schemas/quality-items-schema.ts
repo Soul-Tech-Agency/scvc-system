@@ -7,7 +7,7 @@ import {
   LIMIT_KINDS,
   LIMIT_UNITS,
   MAX_QUALITY_ITEMS,
-  QUALITY_TEXT_MAX,
+  QUALITY_NAME_MAX,
   decimalFromHundredths,
   isLimitKind,
   isLimitUnit,
@@ -17,6 +17,7 @@ import {
   type LimitUnit,
   type QualityItem,
 } from "../lib/quality";
+import { TEXT_TOO_LONG, isTooLong } from "../lib/text-limits";
 
 export const QUALITY_MESSAGES = {
   name: "Informe o nome do item.",
@@ -84,7 +85,7 @@ function limitIssue(row: QualityRowInput): QualityIssue | null {
   if (row.kind === "text") {
     const text = row.text.trim();
     if (text === "") return { path: ["text"], message: QUALITY_MESSAGES.text };
-    if (text.length > QUALITY_TEXT_MAX) return { path: ["text"], message: QUALITY_MESSAGES.tooLong };
+    if (isTooLong(text)) return { path: ["text"], message: TEXT_TOO_LONG };
     return null;
   }
   const parsed = parsePercentText(row.value);
@@ -100,7 +101,7 @@ export function qualityRowsIssues(rows: readonly QualityRowInput[]): QualityIssu
   rows.forEach((row, index) => {
     const name = row.name.trim();
     if (name === "") issues.push({ path: [index, "name"], message: QUALITY_MESSAGES.name });
-    else if (name.length > QUALITY_TEXT_MAX) issues.push({ path: [index, "name"], message: QUALITY_MESSAGES.tooLong });
+    else if (name.length > QUALITY_NAME_MAX) issues.push({ path: [index, "name"], message: QUALITY_MESSAGES.tooLong });
     else if (rows.slice(0, index).some((other) => sameItemName(other.name, name))) {
       issues.push({ path: [index, "name"], message: QUALITY_MESSAGES.repeated });
     }

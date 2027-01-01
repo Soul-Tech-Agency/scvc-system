@@ -2,6 +2,7 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 
 import type { AttachTargetItem, ContractLabel, SettlementLabel, TitleLabel } from "../api/paths";
 import type { AttachKind } from "./link";
+import { shortText } from "../../lib/text-limits";
 
 export const ATTACH_TEXTS = {
   intro: "Pedido feito na conversa com o assistente. Confira e toque em Anexar. O arquivo não passa pelo chat.",
@@ -72,11 +73,11 @@ export function describeTarget(kind: AttachKind, item: AttachTargetItem): string
   if (!label) return "";
   if (kind === "baixa") {
     const l = label as SettlementLabel;
-    return `Baixa de ${formatMoney(l.net)} de ${formatCalendarDate(l.settled_on)} · parcela ${l.installment_number} · ${l.title_description} · ${partner(l.partner_name)}`;
+    return `Baixa de ${formatMoney(l.net)} de ${formatCalendarDate(l.settled_on)} · parcela ${l.installment_number} · ${shortText(l.title_description)} · ${partner(l.partner_name)}`;
   }
   if (kind === "conta") {
     const l = label as TitleLabel;
-    return `${l.kind === "payable" ? "Conta a pagar" : "Conta a receber"} ${l.description} · ${partner(l.partner_name)}`;
+    return `${l.kind === "payable" ? "Conta a pagar" : "Conta a receber"} ${shortText(l.description)} · ${partner(l.partner_name)}`;
   }
   const l = label as ContractLabel;
   return `${l.kind === "sale" ? "Contrato de venda" : "Contrato de compra"} ${l.number} · ${partner(l.partner_name)}`;

@@ -37,6 +37,7 @@ import {
   type BothSidesTerms,
 } from "../api/both-sides";
 import { bothSidesSchema, type BothSidesInput, type BothSidesValues } from "../schemas/both-sides-schema";
+import { shortText } from "../../lib/text-limits";
 import {
   BOTH_SIDES_TEXTS as TEXTS,
   bothSidesNotice,
@@ -263,7 +264,7 @@ export function SettleBothSidesDialog({
   return (
     <FormDialog
       title={TEXTS.action}
-      description={title.description}
+      description={shortText(title.description)}
       pending={register.isPending}
       open={open}
       onOpenChange={onOpenChange}

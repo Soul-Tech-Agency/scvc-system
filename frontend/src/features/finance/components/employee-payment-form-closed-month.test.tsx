@@ -244,12 +244,12 @@ describe("a payment of a closed month (#174)", () => {
     renderPage(<EmployeePaymentFormPage />);
     const notes = await toStepTwo("Prêmio", "11/2026");
     await userEvent.click(notes);
-    await userEvent.paste("a".repeat(180));
+    await userEvent.paste("a".repeat(9_980));
     await register();
     await userEvent.click(await launchNow());
 
-    expect(await screen.findByText("Use no máximo 200 caracteres.")).toBeInTheDocument();
-    expect(notes).toHaveValue(`${"a".repeat(180)}\n${LATE_NOTE}`);
+    expect(await screen.findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
+    expect(notes).toHaveValue(`${"a".repeat(9_980)}\n${LATE_NOTE}`);
     await register();
     await waitFor(() => expect(notes).toHaveFocus());
     expect(bodies).toHaveLength(1);

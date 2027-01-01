@@ -2,16 +2,14 @@ import { z } from "zod";
 
 import { moneySchema, type NumberFieldValue } from "@/lib/form-schemas";
 
+import { TEXT_TOO_LONG, isTooLong } from "../lib/text-limits";
 import { paymentDateSchema } from "./payment-date";
 
 export const CONTRACT_ADVANCE_MESSAGES = {
   amount: "Informe o valor.",
   date: "Informe a data.",
   account: "Escolha a conta.",
-  notesTooLong: "Use no máximo 200 caracteres.",
 };
-
-const NOTES_MAX = 200;
 
 export type ContractAdvanceInput = { amount: NumberFieldValue; date: string; account: string | null; notes: string };
 
@@ -25,7 +23,7 @@ export const contractAdvanceSchema = z.object({
   notes: z
     .string()
     .trim()
-    .max(NOTES_MAX, { error: CONTRACT_ADVANCE_MESSAGES.notesTooLong })
+    .refine((text) => !isTooLong(text), TEXT_TOO_LONG)
     .transform((text) => text.replace(/\s+/g, " ")),
 });
 

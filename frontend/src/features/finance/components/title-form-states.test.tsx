@@ -227,12 +227,12 @@ describe("TitleCreatePage: the values", () => {
     expect(await screen.findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
   });
 
-  it("limits the description to the API's 200 characters and shows the example", () => {
+  it("never stops the description while typing and shows the example", () => {
     setup();
     renderPayable();
 
     const description = screen.getByRole("textbox", { name: "Descrição" });
-    expect(description).toHaveAttribute("maxlength", "200");
+    expect(description).not.toHaveAttribute("maxlength");
     expect(description).toHaveAccessibleDescription("Exemplo: Conta de energia de outubro.");
   });
 
