@@ -49,7 +49,7 @@ The kind (a pagar or a receber) is the route, not a field. The category list fol
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Descrição | `Input`, text, max 200 characters (the API's limit; no control characters) | yes | empty; autofocus (new) | "Informe a descrição." | `description` |
+| Descrição | `Input`, text, no limit shown (10.000 at most); no control characters | yes | empty; autofocus (new) | "Informe a descrição." · "Use no máximo 10.000 caracteres." | `description` |
 | Pagar a (a receber: Receber de) | `PartnerCombobox` (every partner, as in Q31) | yes | the URL's `parceiro`, else empty | "Escolha o parceiro." | `partner_id` |
 | Categoria | `CategorySelect` of the kind; for an inter-company conta (#78) a `LabeledValue` with "A categoria do acerto entre companhias não muda." (`intercompany-payment.md` section 3) | yes | empty | "Escolha a categoria." · from the API: `category_kind_mismatch`, `title_category_fixed` | `category_id` |
 | Valor total | `MoneyInput` | yes | empty | "Informe o valor total." · "Informe um valor maior que zero." | none: the API receives only the parcelas, whose sum is this value |
@@ -74,7 +74,7 @@ The total is a helper of the form: the module has no "total" field, only parcela
 
 The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of a bought purchase request as a plain payable (nothing enters the stock). Either kind of expense is valid for any request; the payable is the one **suggested** when the request names no stock product, and when it names one the form opens with an info `Alert` that says when the input purchase fits and a button to it (`expense-from-request.md`, "Entry points"). A conta a receber never takes `pedido`, and the parameter is ignored there. What the form reads, checks, fills, shows, and does afterwards is specified once in `screens/procurement/expense-from-request.md`. This form keeps all of its own rules and changes only this:
 
-- **Filled from the request:** "Descrição" = "Pedido 012/2026: 10 sacos Cimento CP-II 50 kg" (editable, 200 characters at most); "Valor total" = the value bought, the chosen quote's total or the value typed without a quote (editable); the single parcela, and the generator's "A partir de", due on the purchase date. "Pagar a" and "Categoria" stay empty and required.
+- **Filled from the request:** "Descrição" = "Pedido 012/2026: 10 sacos Cimento CP-II 50 kg" (editable; the suggestion has at most 200 characters); "Valor total" = the value bought, the chosen quote's total or the value typed without a quote (editable); the single parcela, and the generator's "A partir de", due on the purchase date. "Pagar a" and "Categoria" stay empty and required.
 - **"Pagar a"** is the `PartnerCombobox` with `typeFirst="supplier"` and `initialSearch` set to the store's name, and the line under it "Na compra, a loja foi “Loja B”. Procure o fornecedor com esse nome ou cadastre um novo."
 - **The notice** "Despesa do pedido 012/2026" (an `Alert` info) is under the page header on every step.
 - **The body** of `POST /titles` carries `purchase_request_id`, besides the fields above.
@@ -149,5 +149,5 @@ None (no feature spec). Derived: a manual conta has a partner of the company, a 
 
 ## Open points
 
-- The limit of 200 characters in "Descrição" is the API's (names, descriptions, notes are trimmed and refused past 200 or with a control character: `invalid` on the field). The limit of 60 parcelas is the screen's, not the API's.
+- "Descrição" has no limit on the screen until 10.000 characters are passed, the API's ceiling (trimmed; a control character is `invalid` on the field). The limit of 60 parcelas is the screen's, not the API's.
 - The partner of a conta cannot be changed: `PATCH /titles/{id}` takes only `version`, `description`, `category_id`, and `installments`, and any other field is a 400. The form keeps it locked.

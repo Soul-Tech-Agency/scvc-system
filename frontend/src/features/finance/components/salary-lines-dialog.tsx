@@ -34,7 +34,7 @@ import {
 } from "../lib/salary-lines";
 import {
   MAX_SALARY_LINES,
-  SALARY_LINE_TEXT_MAX,
+  SALARY_LINE_NAME_MAX,
   salaryLinesSchema,
   type SalaryLinesInput,
   type SalaryLinesValues,
@@ -166,7 +166,7 @@ function SalaryLinesForm({
                   name={`lines.${index}.name`}
                   label={`Nome ${number}`}
                   render={({ field, controlProps }) => (
-                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_TEXT_MAX} autoComplete="off" className="max-md:h-11" />
+                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_NAME_MAX} autoComplete="off" className="max-md:h-11" />
                   )}
                 />
                 <FormField
@@ -206,7 +206,7 @@ function SalaryLinesForm({
                   label={`Observação ${number}`}
                   optional
                   render={({ field, controlProps }) => (
-                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_TEXT_MAX} autoComplete="off" className="max-md:h-11" />
+                    <Input {...controlProps} {...field} autoComplete="off" className="max-md:h-11" />
                   )}
                 />
                 <Button

@@ -3,10 +3,11 @@ import { z } from "zod";
 import { fileSchema, moneySchema, type FileFieldValue, type NumberFieldValue } from "@/lib/form-schemas";
 import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
 
+import { TEXT_TOO_LONG, isTooLong } from "../../lib/text-limits";
 import { DIALOG_TEXTS, POST_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
 
 export const REASON_MIN = 10;
-export const REASON_MAX = 200;
+const REASON_CEILING = 5_000;
 export const STATEMENT_ACCEPT = ".ofx";
 export const STATEMENT_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -18,10 +19,6 @@ export const STATEMENT_FILE_MESSAGES = {
 
 export const STATEMENT_FILE_REQUIRED = "Escolha o arquivo do extrato.";
 
-export function reasonLength(reason: string): number {
-  return reason.trim().length;
-}
-
 export const reasonSchema = z.object({
   reason: z
     .string()
@@ -29,9 +26,9 @@ export const reasonSchema = z.object({
     .pipe(
       z
         .string()
-        .min(REASON_MIN, { error: DIALOG_TEXTS.reasonInvalid })
-        .max(REASON_MAX, { error: DIALOG_TEXTS.reasonInvalid })
-        .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u, { error: DIALOG_TEXTS.reasonInvalid }),
+        .min(REASON_MIN, { error: DIALOG_TEXTS.reasonShort })
+        .refine((reason) => Array.from(reason).length <= REASON_CEILING, DIALOG_TEXTS.reasonLong)
+        .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u, { error: DIALOG_TEXTS.reasonCharacters }),
     ),
 });
 
@@ -57,7 +54,7 @@ export const postLineSchema = z.object({
     .string({ error: POST_TEXTS.categoryRequired })
     .nullable()
     .pipe(z.string({ error: POST_TEXTS.categoryRequired })),
-  description: z.string().trim().min(1, { error: POST_TEXTS.descriptionRequired }),
+  description: z.string().trim().min(1, { error: POST_TEXTS.descriptionRequired }).refine((text) => !isTooLong(text), TEXT_TOO_LONG),
   planting: z.string().nullable(),
 });
 

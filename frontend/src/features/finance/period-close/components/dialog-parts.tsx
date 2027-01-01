@@ -2,16 +2,14 @@
 
 import { CircleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import { useWatch, type Control } from "react-hook-form";
+import type { Control } from "react-hook-form";
 
 import { FormField } from "@/components/shared/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { ApiError, isApiError } from "@/lib/api/api-error";
 
-import { usePoliteText } from "@/features/finance/lib/use-polite-text";
-
-import { REASON_MAX, reasonLength, type ReasonInput, type ReasonValues } from "../schemas/period-close-schemas";
+import type { ReasonInput, ReasonValues } from "../schemas/period-close-schemas";
 import { DIALOG_TEXTS } from "../lib/texts";
 
 export const CONFLICT_CODE = "conflict";
@@ -52,22 +50,6 @@ export function DialogAlert({ message, children }: { message: string; children?:
   );
 }
 
-function Counter({ control }: { control: Control<ReasonInput, unknown, ReasonValues> }) {
-  const reason = useWatch({ control, name: "reason" });
-  const text = `${reasonLength(reason)}/${REASON_MAX}`;
-  const polite = usePoliteText(text);
-  return (
-    <>
-      <span aria-hidden="true" className="tabular-nums">
-        {text}
-      </span>
-      <span className="sr-only" aria-live="polite">
-        {polite}
-      </span>
-    </>
-  );
-}
-
 export function ReasonField({
   control,
   disabled,
@@ -80,7 +62,6 @@ export function ReasonField({
       control={control}
       name="reason"
       label={DIALOG_TEXTS.reason}
-      note={<Counter control={control} />}
       render={({ field, controlProps }) => (
         <Input
           {...controlProps}

@@ -4,6 +4,7 @@ import { DATE_MESSAGES, MONEY_MESSAGES, dateSchema, isInvalidNumber, type Number
 import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
 
 import { isEmployeePaymentKind, type EmployeePaymentKind } from "../lib/employee-payments";
+import { TEXT_TOO_LONG, isTooLong } from "../lib/text-limits";
 import { paymentDateSchema } from "./payment-date";
 import { SETTLEMENT_MESSAGES, cardInstallmentsOf, type CardRules } from "./settlement-schema";
 
@@ -17,10 +18,8 @@ export const EMPLOYEE_PAYMENT_MESSAGES = {
   account: "Escolha a conta.",
   paidOn: "Informe a data do pagamento.",
   category: "Escolha a categoria.",
-  notes: "Use no máximo 200 caracteres.",
 };
 
-export const NOTES_MAX = 200;
 export const MAX_HALF_DAYS = 62;
 
 export const PAID_MODES = ["due", "paid"] as const;
@@ -134,7 +133,7 @@ export function employeePaymentSchema({ withCards = false, isCreditCard = () => 
         }
       }
       if (values.category === null) add("category", EMPLOYEE_PAYMENT_MESSAGES.category);
-      if (values.notes.length > NOTES_MAX) add("notes", EMPLOYEE_PAYMENT_MESSAGES.notes);
+      if (isTooLong(values.notes)) add("notes", TEXT_TOO_LONG);
       if (failed || kind === null || payment === null || typeof amount !== "number") return z.NEVER;
       const notes = values.notes.trim();
       return {

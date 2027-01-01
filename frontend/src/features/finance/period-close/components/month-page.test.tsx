@@ -319,10 +319,10 @@ describe("MonthPage", () => {
     ).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Motivo"), "curto");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir conta" }));
-    expect(await within(dialog).findByText("O motivo precisa ter de 10 a 200 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("O motivo precisa ter pelo menos 10 caracteres.")).toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText("Motivo"));
     await user.type(within(dialog).getByLabelText("Motivo"), "  Nota de julho chegou depois.  ");
-    expect(within(dialog).getAllByText("28/200")[0]).toHaveAttribute("aria-hidden", "true");
+    expect(within(dialog).queryByText(/^\d+\/\d/)).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Reabrir conta" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta reaberta."));
     expect(body).toEqual({ reason: "Nota de julho chegou depois." });
@@ -604,7 +604,7 @@ describe("MonthPage", () => {
   it("shows a 422 on the reason only once", async () => {
     serveMonth(() => aMonthDetail({ state: "closed", closed_at: "2026-08-04T12:00:00Z", accounts: [aClosedAccount()] }));
     failWith("post", "/period-closes/months/{month}/reopen", 422, {
-      error: { code: "invalid", message: "O motivo precisa ter de 10 a 200 caracteres.", field: "reason" },
+      error: { code: "invalid", message: "O motivo precisa ter pelo menos 10 caracteres.", field: "reason" },
     });
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
@@ -612,7 +612,7 @@ describe("MonthPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Reabrir o mês de julho de 2026?" });
     await user.type(within(dialog).getByLabelText("Motivo"), "Nota atrasada de julho.");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir mês" }));
-    expect(await within(dialog).findByText("O motivo precisa ter de 10 a 200 caracteres.")).toBeInTheDocument();
-    expect(within(dialog).getAllByText("O motivo precisa ter de 10 a 200 caracteres.")).toHaveLength(1);
+    expect(await within(dialog).findByText("O motivo precisa ter pelo menos 10 caracteres.")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("O motivo precisa ter pelo menos 10 caracteres.")).toHaveLength(1);
   });
 });

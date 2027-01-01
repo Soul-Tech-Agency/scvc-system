@@ -3,6 +3,7 @@ import { z } from "zod";
 import { moneySchema, type NumberFieldValue } from "@/lib/form-schemas";
 
 import type { InstallmentInput } from "../lib/installments";
+import { TEXT_TOO_LONG, isTooLong } from "../lib/text-limits";
 import {
   installmentIssues,
   installmentValues,
@@ -63,6 +64,7 @@ export function titleFormSchema({ requirePartner, withInstallments, fixedTotal }
       };
       const description = values.description.trim();
       if (description === "") add(["description"], TITLE_MESSAGES.description);
+      else if (isTooLong(description)) add(["description"], TEXT_TOO_LONG);
       if (requirePartner && values.partner === null) add(["partner"], TITLE_MESSAGES.partner);
       if (values.category === null) add(["category"], TITLE_MESSAGES.category);
       let total: number | null = fixedTotal;

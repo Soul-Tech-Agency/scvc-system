@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { dateSchema, moneySchema, type NumberFieldValue } from "@/lib/form-schemas";
 
+import { TEXT_TOO_LONG, isTooLong } from "../lib/text-limits";
 import { SETTLEMENT_MESSAGES, cardInstallmentsOf, type CardRules } from "./settlement-schema";
 
 export const TRANSACTION_KINDS = ["entrada", "saida", "transferencia"] as const;
@@ -94,6 +95,7 @@ export function transactionSchema({ withCards = false, isCreditCard = () => fals
     if (!date.success) issues.push(["date", firstMessage(date.error, TRANSACTION_MESSAGES.date)]);
     const description = values.description.trim();
     if (description === "") issues.push(["description", TRANSACTION_MESSAGES.description]);
+    else if (isTooLong(description)) issues.push(["description", TEXT_TOO_LONG]);
     for (const [path, message] of issues) {
       context.addIssue({ code: "custom", message, path: [path], input: values[path] });
     }

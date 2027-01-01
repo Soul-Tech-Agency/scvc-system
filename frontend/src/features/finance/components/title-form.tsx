@@ -543,7 +543,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           label="Descrição"
           description={TITLE_FORM_TEXTS.descriptionHelp}
           render={({ field, controlProps }) => (
-            <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
+            <Input {...controlProps} {...field} autoComplete="off" />
           )}
         />
         <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">

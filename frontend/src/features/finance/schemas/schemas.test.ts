@@ -162,6 +162,13 @@ describe("transactionFormSchema", () => {
     });
   });
 
+  it("refuses a description only past 10,000 characters", () => {
+    expect(transactionFormSchema.safeParse({ ...entry, description: "a".repeat(10_000) }).success).toBe(true);
+    expect(issues(transactionFormSchema.safeParse({ ...entry, description: "a".repeat(10_001) }))).toEqual({
+      description: "Use no máximo 10.000 caracteres.",
+    });
+  });
+
   it("asks for both accounts of a transfer and refuses the same one", () => {
     const transfer = { ...entry, kind: "transferencia" as const, category: null };
     expect(issues(transactionFormSchema.safeParse({ ...transfer, account: null }))).toEqual({

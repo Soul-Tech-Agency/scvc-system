@@ -9,6 +9,8 @@ import {
 import { PERIOD_RANGE_ERROR } from "@/lib/period";
 import { isCalendarDate } from "@/lib/validators";
 
+import { TEXT_TOO_LONG, isTooLong } from "../../lib/text-limits";
+
 export const PARTNER_NUMBER_MAX_LENGTH = 30;
 export const QUANTITY_UNITS = ["sc", "kg"] as const;
 
@@ -101,6 +103,7 @@ export function partnerContractSchema({ numberRequired = false }: { numberRequir
       if (until === "") add("deliveryUntil", PARTNER_CONTRACT_MESSAGES.deliveryUntil);
       else if (!isCalendarDate(until)) add("deliveryUntil", DATE_MESSAGES.invalid);
       else if (isCalendarDate(from) && until < from) add("deliveryUntil", PERIOD_RANGE_ERROR);
+      if (isTooLong(values.notes)) add("notes", TEXT_TOO_LONG);
       if (
         failed ||
         values.seller === null ||

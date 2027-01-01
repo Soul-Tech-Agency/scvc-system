@@ -101,7 +101,6 @@ import { closeMonthPath } from "../period-close/lib/paths";
 import { LOCK_TEXTS } from "../period-close/lib/texts";
 import {
   MAX_HALF_DAYS,
-  NOTES_MAX,
   employeePaymentSchema,
   parseHalfDays,
   type EmployeePaymentInput,
@@ -871,7 +870,6 @@ function TitleStep({
         name="notes"
         label="Observações"
         optional
-        description={`${values.notes?.length ?? 0}/${NOTES_MAX}`}
         render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={2} />}
       />
       {values.kind === "advance" ? <LaunchedNotice form={form} movedFrom={movedFrom} /> : null}
