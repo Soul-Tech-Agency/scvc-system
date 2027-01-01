@@ -819,7 +819,8 @@ mod tests {
                     id: None,
                     label: None,
                     date: chrono::NaiveDate::from_ymd_opt(2026, 11, 10).unwrap(),
-                    amount: 3_100_000,
+                    amount: Some(3_100_000),
+                    reason: Some("same_amount".to_string()),
                 }])
                 .into(),
             StatusCode::CONFLICT,
@@ -829,7 +830,7 @@ mod tests {
                 "input_purchase_id": id,
                 "registered": [{
                     "kind": "title", "id": null, "label": null, "date": "2026-11-10",
-                    "amount": 3_100_000
+                    "amount": 3_100_000, "reason": "same_amount"
                 }]
             } }),
         )

@@ -408,7 +408,8 @@ async fn what_the_supplier_already_has_near_the_note_asks_first() {
                 id: shown.then_some(found),
                 label: shown.then(|| "Registro".to_string()),
                 date: date("2026-04-08"),
-                amount: total,
+                amount: Some(total),
+                reason: Some("same_amount".to_string()),
             };
             assert_eq!(asked.registered, [expected]);
         }
@@ -469,7 +470,8 @@ async fn the_note_of_the_sale_asks_about_the_purchase_of_a_delivery_that_names_i
                 id: shown.then_some(bought),
                 label: shown.then(|| "Compra de insumos de 10/03/2026".to_string()),
                 date: date("2026-03-10"),
-                amount: 3_150_000,
+                amount: shown.then_some(3_150_000),
+                reason: Some("sale_trip".to_string()),
             };
             assert_eq!(asked.registered, [expected]);
         }
@@ -482,6 +484,52 @@ async fn the_note_of_the_sale_asks_about_the_purchase_of_a_delivery_that_names_i
             .await;
 
         assert!(confirmed.is_ok());
+    }
+}
+
+#[tokio::test]
+async fn the_purchase_of_a_delivery_with_the_same_amount_is_listed_once() {
+    let case = Case::new();
+    let trip = case.note();
+    let bought = case.buy(trip).await.unwrap().data.id();
+    case.already(OperationKind::InputPurchase, "2026-03-10", 3_150_000);
+    case.registered.lock().unwrap()[0].found.id = bought;
+    let other = case.already(OperationKind::InputPurchase, "2026-03-11", 3_150_000);
+    let sale = case.sale_of(&[trip]);
+
+    for (permission, ids) in [
+        ("input_purchase:read", [Some(bought), Some(other)]),
+        ("purchase:read", [None, None]),
+    ] {
+        let asked = case.detail(permission, sale).await.registered;
+
+        let listed: Vec<_> = asked
+            .iter()
+            .map(|found| (found.id, found.reason.as_deref()))
+            .collect();
+        assert_eq!(
+            listed,
+            [(ids[0], Some("sale_trip")), (ids[1], Some("same_amount"))]
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_purchase_of_a_delivery_whose_note_was_removed_still_asks() {
+    for linked_by_hand in [false, true] {
+        let case = Case::new();
+        let trip = case.note();
+        let source = if linked_by_hand { case.note() } else { trip };
+        let bought = case.buy(source).await.unwrap().data.id();
+        case.notes.change(case.kit.company_id, trip, |note| {
+            note.operation = Some((NoteOperationKind::InputPurchase, bought));
+            note.active = false;
+        });
+
+        assert_eq!(
+            case.refused(case.sale_of(&[trip])).await,
+            "possible_duplicate_title"
+        );
     }
 }
 

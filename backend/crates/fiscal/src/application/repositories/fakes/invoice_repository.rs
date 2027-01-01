@@ -309,7 +309,8 @@ impl InvoiceRepository for FakeInvoiceRepository {
         let mut invoices: Vec<Invoice> = self
             .all()
             .into_iter()
-            .filter(|invoice| invoice.company_id() == company_id && !invoice.is_removed())
+            .filter(|invoice| invoice.company_id() == company_id)
+            .filter(|invoice| filter.with_removed || !invoice.is_removed())
             .filter(|invoice| {
                 filter
                     .direction

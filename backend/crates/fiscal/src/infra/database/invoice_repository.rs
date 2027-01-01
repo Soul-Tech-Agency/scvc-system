@@ -61,7 +61,7 @@ macro_rules! select_invoices {
 
 macro_rules! filter_invoices {
     () => {
-        " WHERE i.company_id = $1 AND i.deleted_at IS NULL
+        " WHERE i.company_id = $1
             AND ($2::text IS NULL OR i.direction = $2)
             AND ($3::text IS NULL OR i.kind = $3)
             AND ($4::text IS NULL OR s.status = $4)
@@ -73,6 +73,29 @@ macro_rules! filter_invoices {
             AND ($10::uuid IS NULL OR EXISTS (
                   SELECT 1 FROM fiscal.invoice_tickets t
                   WHERE t.company_id = $1 AND t.ticket_id = $10 AND t.invoice_id = i.id))"
+    };
+}
+
+macro_rules! list_invoices {
+    ($kept:literal) => {
+        concat!(
+            select_invoices!(),
+            filter_invoices!(),
+            $kept,
+            " ORDER BY i.created_at DESC, i.id DESC LIMIT $11 OFFSET $12"
+        )
+    };
+}
+
+macro_rules! count_invoices {
+    ($kept:literal) => {
+        concat!(
+            "SELECT count(*) FROM fiscal.invoices i
+             LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
+             LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id",
+            filter_invoices!(),
+            $kept
+        )
     };
 }
 
@@ -843,44 +866,43 @@ impl InvoiceRepository for PgInvoiceRepository {
         let kind = filter.kind.map(|value| value.as_str());
         let status = filter.status.map(|value| value.as_str());
         let operation = filter.operation.map(|value| value.as_str());
-        let rows = sqlx::query_as::<_, InvoiceRow>(concat!(
-            select_invoices!(),
-            filter_invoices!(),
-            " ORDER BY i.created_at DESC, i.id DESC LIMIT $11 OFFSET $12"
-        ))
-        .bind(company_id)
-        .bind(direction)
-        .bind(kind)
-        .bind(status)
-        .bind(operation)
-        .bind(filter.operation_id)
-        .bind(filter.document.as_deref())
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.ticket_id)
-        .bind(page.limit())
-        .bind(page.offset())
-        .fetch_all(&self.pool)
-        .await?;
+        let (listed, counted) = if filter.with_removed {
+            (list_invoices!(""), count_invoices!(""))
+        } else {
+            (
+                list_invoices!(" AND i.deleted_at IS NULL"),
+                count_invoices!(" AND i.deleted_at IS NULL"),
+            )
+        };
+        let rows = sqlx::query_as::<_, InvoiceRow>(listed)
+            .bind(company_id)
+            .bind(direction)
+            .bind(kind)
+            .bind(status)
+            .bind(operation)
+            .bind(filter.operation_id)
+            .bind(filter.document.as_deref())
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.ticket_id)
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&self.pool)
+            .await?;
         let items = self.assemble(rows).await?;
-        let total: i64 = sqlx::query_scalar(concat!(
-            "SELECT count(*) FROM fiscal.invoices i
-             LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
-             LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id",
-            filter_invoices!()
-        ))
-        .bind(company_id)
-        .bind(direction)
-        .bind(kind)
-        .bind(status)
-        .bind(operation)
-        .bind(filter.operation_id)
-        .bind(filter.document.as_deref())
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.ticket_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let total: i64 = sqlx::query_scalar(counted)
+            .bind(company_id)
+            .bind(direction)
+            .bind(kind)
+            .bind(status)
+            .bind(operation)
+            .bind(filter.operation_id)
+            .bind(filter.document.as_deref())
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.ticket_id)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(Page { items, total })
     }
 
