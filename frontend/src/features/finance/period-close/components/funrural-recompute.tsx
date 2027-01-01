@@ -260,7 +260,7 @@ export function SimulationResult({
         confirmLabel={texts.apply}
         pendingLabel={texts.applying}
         codes={CODES}
-        codeHints={{ period_closed: FORCED_TEXTS.todayClosed }}
+        codeHints={forced ? { period_closed: FORCED_TEXTS.todayClosed } : undefined}
         onError={(error) => {
           planChanged.current = forced !== undefined && isApiError(error) && error.code === PLAN_CHANGED;
         }}

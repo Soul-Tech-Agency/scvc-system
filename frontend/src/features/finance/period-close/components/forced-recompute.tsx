@@ -111,7 +111,13 @@ function ReasonField({
         >
           {FORCED_TEXTS.simulate}
         </SubmitButton>
-        <Button type="button" variant="ghost" className="max-md:h-11" onClick={onBack}>
+        <Button
+          type="button"
+          variant="ghost"
+          className="max-md:h-11"
+          disabled={simulate.isPending}
+          onClick={onBack}
+        >
           {FORCED_TEXTS.back}
         </Button>
       </div>
