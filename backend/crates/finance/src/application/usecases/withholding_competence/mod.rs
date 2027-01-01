@@ -132,7 +132,7 @@ pub fn plan_digest(request: &PlanRequest, plan: &Plan) -> String {
     items.sort_by_key(|item| item.purchase_id);
     let mut months: Vec<_> = plan.months.iter().collect();
     months.sort_by_key(|month| (month.tax_id, month.month));
-    let value = json!({
+    let mut value = json!({
         "v": 1,
         "company_id": request.company_id,
         "scope": {
@@ -164,6 +164,21 @@ pub fn plan_digest(request: &PlanRequest, plan: &Plan) -> String {
             "payable_version": month.payable_version,
         })).collect::<Vec<_>>(),
     });
+    if !plan.guides.is_empty() {
+        value["guides"] = plan
+            .guides
+            .iter()
+            .map(|guide| {
+                json!({
+                    "title_id": guide.guide_id,
+                    "version": guide.version,
+                    "settled": guide.before.paid,
+                    "amount": guide.after.original,
+                    "reversed": guide.after.reversed,
+                })
+            })
+            .collect();
+    }
     hex::encode(Sha256::digest(canonical(&value).as_bytes()))
 }
 
@@ -173,7 +188,9 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::competence_mover::RecomputeScope;
-    use crate::enterprise::value_objects::competence_plan::{MonthFigures, Outcome};
+    use crate::enterprise::value_objects::competence_plan::{
+        GuideAmounts, GuideFigures, MonthFigures, Outcome,
+    };
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
@@ -224,6 +241,7 @@ mod tests {
                 delta: -48_900,
                 held_difference: 0,
             }],
+            guides: vec![],
         }
     }
 
@@ -242,6 +260,38 @@ mod tests {
         assert_ne!(
             base,
             plan_digest(&request(false, vec![Uuid::nil()]), &plan(0))
+        );
+    }
+
+    #[test]
+    fn a_payment_on_any_guide_changes_the_digest() {
+        let of = |paid: i64| {
+            let before = GuideAmounts {
+                original: 48_900,
+                reversed: 0,
+                paid,
+            };
+            Plan {
+                guides: vec![GuideFigures {
+                    tax_id: Uuid::from_u128(1),
+                    month: date("2026-09-01"),
+                    number: 1,
+                    guide_id: Some(Uuid::from_u128(3)),
+                    version: Some(1),
+                    description: None,
+                    before,
+                    after: before,
+                    held: 0,
+                }],
+                ..plan(0)
+            }
+        };
+        let request = request(true, vec![]);
+
+        assert_ne!(plan_digest(&request, &of(0)), plan_digest(&request, &of(1)));
+        assert_ne!(
+            plan_digest(&request, &of(0)),
+            plan_digest(&request, &plan(0))
         );
     }
 

@@ -69,7 +69,7 @@ use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::{
-    MonthlyWithholding, adjusted_due_date, receiving_guide,
+    MonthlyWithholding, adjusted_due_date, guide_suffix, receiving_guide,
 };
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
@@ -2292,10 +2292,7 @@ pub(super) async fn apply_months(
                 .await
                 .map_err(write_error)?;
             }
-            let mut description = payable.description.clone();
-            if !guides.is_empty() {
-                description.push_str(&format!(" (guia {})", guides.len() + 1));
-            }
+            let description = payable.description.clone() + &guide_suffix(guides.len() + 1);
             let mut title = Title::new(TitleDraft {
                 company_id,
                 kind: TitleKind::Payable,

@@ -65745,7 +65745,7 @@
         },
         "responses": {
           "200": {
-            "description": "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move), and `held_difference`, what the held purchases would change in it if they moved (shown, never applied); without `force`, a month with anything paid never changes and the purchases that would change it are held; `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending",
+            "description": "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move), and `held_difference`, what the held purchases would change in it if they moved (shown, never applied); `guides`, each guide apart (see `RecomputeGuideData`); without `force`, a month with anything paid never changes and the purchases that would change it are held; `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending",
             "content": {
               "application/json": {
                 "schema": {
@@ -124684,6 +124684,16 @@
           "summary"
         ],
         "properties": {
+          "guides": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecomputeGuideData"
+            },
+            "description": "Each guide of those months; absent while guides don't lose by reversal nor open a next one"
+          },
           "ignored_notes": {
             "type": "array",
             "items": {
@@ -124729,6 +124739,115 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/RecomputeCompetenceData"
+          }
+        }
+      },
+      "RecomputeGuideAmountsData": {
+        "type": "object",
+        "required": [
+          "original",
+          "reversed",
+          "paid",
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`original` less `reversed` and `paid`",
+            "example": 12600
+          },
+          "original": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Everything that entered it",
+            "example": 48900
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64",
+            "example": 20000
+          },
+          "reversed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What reversals took from it; never a payment",
+            "example": 16300
+          }
+        }
+      },
+      "RecomputeGuideData": {
+        "type": "object",
+        "description": "One guide of a month of the plan, before and after it",
+        "required": [
+          "tax_id",
+          "tax_name",
+          "month",
+          "title_id",
+          "description",
+          "number",
+          "before",
+          "after",
+          "held",
+          "notice"
+        ],
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/RecomputeGuideAmountsData"
+          },
+          "before": {
+            "$ref": "#/components/schemas/RecomputeGuideAmountsData"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Funrural retido em 11/2026"
+          },
+          "held": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What would leave it and stays",
+            "example": 0
+          },
+          "month": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-01"
+          },
+          "notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why `held` can't leave it, even forced; `null` when it could",
+            "example": "Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its place among the month's, 1 the first",
+            "example": 1
+          },
+          "tax_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tax_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Funrural"
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for a guide that only opens when the plan is applied"
           }
         }
       },

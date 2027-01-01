@@ -1,6 +1,6 @@
 # Correcting the month of a purchase's withheld tax (backlog #172)
 
-**Status:** slices 1 and 2 built (2026-12-30), for the big release; slices 3 to 5 wait for the guides (#155); no new question for the owner · **Track:** Full (money) · **Modules:** frontend (`finance`), then `finance` · **Company kinds:** grain merchant (a farm withholds nothing) · **Input:** user, 2026-12-29 (FIS-14, FIS-15, FIS-P4) · **Known as:** F7 in the guides' spec, which leaves it out ([What F7 will need](withholding-guides-history.md#what-f7-will-need)) · **Rules:** [Moves, Recompute](../../../backend/crates/finance/docs/withholdings.md#moves)
+**Status:** slices 1 and 2 built (2026-12-30), for the big release; slice 3 built (2027-01-01), behind the two switches of the guides (#155), off; slices 4 and 5 wait; no new question for the owner · **Track:** Full (money) · **Modules:** frontend (`finance`), then `finance` · **Company kinds:** grain merchant (a farm withholds nothing) · **Input:** user, 2026-12-29 (FIS-14, FIS-15, FIS-P4) · **Known as:** F7 in the guides' spec, which leaves it out ([What F7 will need](withholding-guides-history.md#what-f7-will-need)) · **Rules:** [Moves, Recompute](../../../backend/crates/finance/docs/withholdings.md#moves)
 
 All names and figures here are invented. The Funrural is 1,63%.
 
@@ -94,7 +94,7 @@ Slices 1 and 2 store nothing new and have no migration; purchases that wait toda
 |---|---|---|---|
 | 1 | The month and the reason, on the purchase and on the list (AC-1, AC-2) | frontend | nothing |
 | 2 | Simulate and apply from the purchase and in an open month (AC-3 to AC-8) | frontend | 1 |
-| 3 | The forced simulation, guide by guide (AC-9 to AC-13, reading) | `finance` | #155, parts 4, 5, 8 and 10 |
+| 3 | Built: the forced simulation, guide by guide (AC-9 to AC-13, reading) | `finance` | #155, parts 4, 5, 8 and 10 |
 | 4 | The forced application (AC-9 to AC-15, writing) | `finance` | 3 |
 | 5 | "Corrigir mesmo com guia paga", with the reason | frontend | 4 and both switches on |
 

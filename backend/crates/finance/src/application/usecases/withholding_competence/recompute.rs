@@ -11,10 +11,11 @@ use crate::application::repositories::traits::competence_mover::{
     ApplyRequest, CompetenceMover, PlanRequest, Planned, RecomputeScope, Recomputed,
 };
 use crate::application::usecases::{
-    LabelIds, Labels, Ports, Repositories, invalid, load_labels, rule, system_category,
+    LabelIds, Labels, Ports, Repositories, brl, invalid, load_labels, rule, system_category,
 };
+use crate::enterprise::entities::monthly_withholding::{describe, guide_suffix};
 use crate::enterprise::value_objects::calendar::today;
-use crate::enterprise::value_objects::competence_plan::{Outcome, Plan};
+use crate::enterprise::value_objects::competence_plan::{GuideFigures, Outcome, Plan};
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::text::RECOMPUTE_NOTE;
 
@@ -132,6 +133,23 @@ fn scope_of(request: &RecomputeCompetenceRequest) -> Result<RecomputeScope, UseC
     })
 }
 
+/// Why what a guide holds can't leave it, even forced (#172, AC-10 and AC-11).
+pub fn guide_notice(guide: &GuideFigures) -> Option<String> {
+    let open = guide.before.open();
+    if guide.before.paid == 0 || guide.held <= open {
+        return None;
+    }
+    Some(if open == 0 {
+        "Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador.".to_string()
+    } else {
+        format!(
+            "{} não cabem no que falta pagar desta guia ({}). A guia não muda. Confira com o contador.",
+            brl(guide.held),
+            brl(open)
+        )
+    })
+}
+
 /// The run's own record (Delta 1 §7): the note lives only here, as a personal field.
 pub fn run_action(actor: &Actor, request: &ApplyRequest, plan: &Plan) -> ActionPerformed {
     let summary = RecomputeSummary::of(plan);
@@ -228,7 +246,7 @@ impl RecomputeCompetenceUseCase {
                     .await?
             }
         };
-        let planned = match answer {
+        let mut planned = match answer {
             Recomputed::Planned(planned) => planned,
             Recomputed::TooLarge(count) => {
                 return Err(rule(
@@ -255,7 +273,7 @@ impl RecomputeCompetenceUseCase {
             .collect();
         tax_ids.sort();
         tax_ids.dedup();
-        let tax_names = if tax_ids.is_empty() {
+        let tax_names: HashMap<Uuid, String> = if tax_ids.is_empty() {
             HashMap::new()
         } else {
             self.repositories
@@ -266,6 +284,13 @@ impl RecomputeCompetenceUseCase {
                 .map(|tax| (tax.id(), tax.name().to_string()))
                 .collect()
         };
+        for guide in &mut planned.plan.guides {
+            if guide.description.is_none() {
+                guide.description = tax_names
+                    .get(&guide.tax_id)
+                    .map(|name| describe(name, guide.month) + &guide_suffix(guide.number));
+            }
+        }
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -303,6 +328,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::competence_mover::FakeCompetenceMover;
     use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
+    use crate::enterprise::value_objects::competence_plan::GuideAmounts;
 
     fn request(mode: &str) -> RecomputeCompetenceRequest {
         RecomputeCompetenceRequest {
@@ -504,6 +530,49 @@ mod tests {
         assert!(applies[0].0.force);
         assert_eq!(applies[0].1, "abc");
         assert_eq!(applies[0].2.as_deref(), Some("Conferido com o contador"));
+    }
+
+    fn guide(paid: i64, held: i64) -> GuideFigures {
+        let before = GuideAmounts {
+            original: 48_900,
+            reversed: 0,
+            paid,
+        };
+        GuideFigures {
+            tax_id: Uuid::nil(),
+            month: date("2026-11-01"),
+            number: 1,
+            guide_id: Some(Uuid::now_v7()),
+            version: Some(1),
+            description: Some("Funrural retido em 11/2026".to_string()),
+            before,
+            after: before,
+            held,
+        }
+    }
+
+    #[test]
+    fn a_guide_says_why_what_it_holds_cannot_leave_it() {
+        for (paid, held, expected) in [
+            (0, 48_900, None),
+            (20_000, 0, None),
+            (20_000, 28_900, None),
+            (48_900, 0, None),
+            (
+                20_000,
+                32_600,
+                Some(
+                    "R$ 326,00 não cabem no que falta pagar desta guia (R$ 289,00). A guia não muda. Confira com o contador.",
+                ),
+            ),
+            (
+                48_900,
+                16_300,
+                Some("Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador."),
+            ),
+        ] {
+            assert_eq!(guide_notice(&guide(paid, held)).as_deref(), expected);
+        }
     }
 
     #[tokio::test]
