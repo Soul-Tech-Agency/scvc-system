@@ -170,6 +170,43 @@ Spec: `docs/product/features/note-to-purchase.md` (#154), AC-6, AC-7, AC-42, AC-
 
 Texts that the drawing doesn't have, **proposed**: "Esta nota já tem uma compra.", "· Desfeita" and "· Cancelada" (as in the picker of "Editar"), and the ones of the link on its way.
 
+### The contract and the supplies, from the note (#184)
+
+Spec: `docs/product/features/note-to-stock-and-contracts.md`, AC-1, AC-12, AC-14, AC-16, AC-17, AC-19, AC-21 and AC-24. It adds to "O que fazer com esta nota", with the same meaning of a free note and the same place.
+
+**Slice 1: the contract.** On a free note for future delivery (`kind: "invoice"` of `GET /invoices/{id}/future-delivery`) that the company didn't issue, in a grain merchant, for who has `contract:create`, `purchase:create` and `invoice:read`:
+
+| Button | What it does |
+|---|---|
+| "Abrir contrato com os dados da nota" (`outline`, the last of the section; also in "Mais ações", after the purchase) | goes to `/comercial/contratos/novo?nota={id}` (`finance/contract-form.md`) |
+
+Above the buttons, only while this one shows: "Se for grão, abra o contrato agora e registre a compra de cada carga quando ela chegar." The button and the sentence wait for that answer and, being the last, move no other button when they come; while it is read, or when it fails, neither shows and nothing is said. They don't show on a farm, an ordinary note, the note of a trip, or a used note. The page can't tell grain from supplies here, so a supplier's note for future delivery has the button too.
+
+**Slice 6: the supplies.** "Registrar compra de insumos a partir da nota" goes to `/financeiro/compras-de-insumos/nova?nota={id}` (`finance/input-purchase-form.md`), for who has `input_purchase:create` and `invoice:read`, on a free note that isn't a CT-e, an entry note, or issued by the company.
+
+| Company | The section |
+|---|---|
+| Grain merchant | the button (`outline`) right after the grain's. So that the two aren't taken for each other, the grain's reads "Registrar compra de grão a partir da nota" from this slice on, also in "Mais ações" |
+| Farm | the section starts to exist, with this button (`default`) and, after it, "Criar conta a pagar a partir das duplicatas", which leaves "Duplicatas" as in a grain merchant. No grain purchase, no "Ligar a uma compra já registrada" ("Editar" links it), no contract |
+
+On a phone the buttons stack, full width, in the same order, which is also the order of Tab. With the supplies' button, the sentence of slice 1 goes on: "Se for insumo, registre a compra de insumos."
+
+**A note with a purchase of supplies** has neither the section nor the action for the bill, until that purchase is canceled. The row "Vínculo" is the grain's, with these words:
+
+| The purchase | The row |
+|---|---|
+| linked | "Compra de insumos de 12/11/2026" and "Ver a compra" (`input_purchase:read`), also in "Mais ações"; "· Desfeita" when undone with a payment on its bill |
+| without `input_purchase:read` | "Esta nota já tem uma compra." |
+| the link on its way | the same and "Ligando a nota…", with the wait, the end of the wait and "Atualizar" of the grain's |
+| canceled | "Compra de insumos de 12/11/2026 · Cancelada" and "Ver a compra"; the note is free again. Without the permission, "Sem operação" |
+
+- **"Editar"** (AC-16): while the purchase opened from the note is in force, its link is text, as in `invoice-attach-form.md`, "A note with a purchase opened from it", with "Compra de insumos de 12/11/2026". One linked by hand stays editable.
+- **The ticket** (AC-12): with a purchase of supplies in force the row "Ticket" has no "Ligar a um ticket". From the ticket's page, or when the purchase was registered meanwhile, the window's `Alert` shows the API's "Esta nota já tem uma compra de insumos, que dá entrada no estoque." and nothing is tied.
+- **"Remover nota"** (AC-17): the question adds "A compra desta nota continua valendo: o estoque e a conta não mudam. Se ela não vale mais, estorne a compra." and "Ver a compra" (`input_purchase:read`). The focus starts on "Cancelar".
+- **Needs from the server:** in `GET /invoices/{id}`, for a purchase of supplies, what `purchase` has for grain (the day, the situation, whether it was opened from the note, whether the link arrived). While the field isn't sent, nothing of slice 6 shows.
+
+**Proposed texts:** the two sentences above the buttons, "Registrar compra de grão a partir da nota", and "Compra de insumos de {dia}".
+
 ### Duplicatas (received notes)
 
 After "A nota", when the XML has duplicatas: `import.md` 11.3 and 11.4 (the section, "Criar conta a pagar a partir das duplicatas" or, on an own note, "Criar conta a receber a partir das duplicatas", and its preview). When the preview says that the partner is missing, its "Cadastrar parceiro" opens the partner form filled from this note and comes back here (11.4; `party/partner-form.md`, "What the link can preset").
