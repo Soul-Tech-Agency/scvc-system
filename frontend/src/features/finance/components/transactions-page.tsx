@@ -437,6 +437,17 @@ function TransactionsList() {
   };
 
   const menuLabel = (transaction: Transaction) => `Ações do lançamento ${shortText(transaction.description)}`;
+  const descriptionOf = (transaction: Transaction) => {
+    const text = transactionDescription(
+      transaction.description,
+      intercompanyTransactionOf(transaction),
+      directionOf(transaction),
+    );
+    const canEdit = actionsFor(transaction, () => undefined, () => undefined).some(
+      (action) => action.kind === "link" && action.label === TRANSACTIONS_TEXTS.edit,
+    );
+    return canEdit ? shortText(text) : text;
+  };
   const newHref = filters.conta
     ? `${FINANCE_PATHS.newTransaction}?conta=${filters.conta}`
     : FINANCE_PATHS.newTransaction;
@@ -466,11 +477,7 @@ function TransactionsList() {
             <PayrollLine text={info.row.original.description} />
           ) : (
             <>
-              <span>{transactionDescription(
-                shortText(info.row.original.description),
-                intercompanyTransactionOf(info.row.original),
-                directionOf(info.row.original),
-              )}</span>
+              <span>{descriptionOf(info.row.original)}</span>
               <span className="text-sm text-muted-foreground">
                 <OriginLine transaction={info.row.original} period={period.value} />
               </span>
@@ -691,11 +698,7 @@ function TransactionsList() {
                 {transaction.payroll_hidden ? (
                   <PayrollLine text={transaction.description} />
                 ) : (
-                  transactionDescription(
-                    shortText(transaction.description),
-                    intercompanyTransactionOf(transaction),
-                    directionOf(transaction),
-                  )
+                  descriptionOf(transaction)
                 )}
               </span>
               <div className="flex shrink-0 items-start gap-1">
