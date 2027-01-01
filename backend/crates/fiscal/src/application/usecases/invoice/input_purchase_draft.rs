@@ -1,13 +1,16 @@
 use std::collections::HashMap;
 
-use shared_kernel::nfe::{Duplicata, FutureDelivery, NoteItem, NoteItems};
+use chrono::NaiveDate;
+use shared_kernel::nfe::{
+    AccessKey, Duplicata, FutureDelivery, NoteDirection, NoteItem, NoteItems,
+};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, Detailed, DetailedStatus, UseCaseError};
 use uuid::Uuid;
 
 use super::InvoiceLabels;
-use super::detail::holding_purchase;
-use super::future_delivery::{InvoiceNote, kept_note, sale_notes};
+use super::detail::{holding_purchase, purchases_of};
+use super::future_delivery::{InvoiceNote, kept_note, own_named_notes, sale_notes, trips_of};
 use super::payroll::ensure_visible;
 use super::purchase_draft::{
     GRAIN, PurchaseDraftDeps, XmlFacts, issuer_partner, kept_xml, labels_of,
@@ -19,8 +22,10 @@ use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::invoice_repository::{InvoiceRepository, NoteTicket};
 use crate::application::usecases::import::confirm::duplicatas_of;
+use crate::application::usecases::link_suggestion::read_permission;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::OperationKind;
 use crate::enterprise::value_objects::ncm::Ncm;
 use crate::enterprise::value_objects::unit_price::{StockQuantities, item_cost};
 
@@ -40,6 +45,28 @@ pub struct DraftLine {
     pub cost: Option<i64>,
 }
 
+/// A delivery of the sale that a purchase in force already has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TripInPurchase {
+    pub note_number: String,
+    pub kind: OperationKind,
+    /// `None` without the permission to read its kind.
+    pub purchase_id: Option<Uuid>,
+    pub purchased_on: NaiveDate,
+}
+
+/// What a note says of the sale for future delivery its purchase may be part of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaleOfNote {
+    /// The note of the whole value, itself, or the ones a delivery names: the registers of one sale
+    /// wait for each other by them.
+    pub keys: Vec<AccessKey>,
+    /// The sale's note of a trip.
+    pub sale: Option<AccessKey>,
+    /// The notes that name this one, of the whole value.
+    pub trips: Vec<Uuid>,
+}
+
 /// What a supplier's note fills in the purchase of supplies (#184, AC-3 to AC-5 and AC-8). A field
 /// the note leaves in doubt is empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +77,8 @@ pub struct InputPurchaseDraft {
     pub supplier: Option<PartnerRef>,
     pub lines: Vec<DraftLine>,
     pub installments: Vec<Duplicata>,
+    /// For the note of the whole value of a sale (AC-14).
+    pub trips_in_purchases: Vec<TripInPurchase>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +133,11 @@ impl InputPurchaseDraftUseCase {
         {
             refuse_bought(invoices, finance, company_id, &sale).await?;
         }
+        let trips_in_purchases = if xml.future_delivery == Some(FutureDelivery::Invoice) {
+            self.trips_in_purchases(actor, &invoice).await?
+        } else {
+            Vec::new()
+        };
 
         let labels = labels_of(invoices, &invoice).await?;
         let supplier = issuer_partner(self.deps.partners.as_ref(), &invoice).await?;
@@ -116,8 +150,40 @@ impl InputPurchaseDraftUseCase {
                 supplier,
                 lines,
                 installments,
+                trips_in_purchases,
             },
         })
+    }
+
+    async fn trips_in_purchases(
+        &self,
+        actor: &Actor,
+        sale: &Invoice,
+    ) -> Result<Vec<TripInPurchase>, UseCaseError> {
+        let (invoices, storage) = (self.deps.invoices.as_ref(), self.deps.storage.as_ref());
+        let finance = self.deps.finance.as_ref();
+        let mut found = Vec::new();
+        for trip in trips_of(invoices, storage, sale).await? {
+            let purchases =
+                purchases_of(finance, sale.company_id(), trip.id(), trip.operation()).await?;
+            let grain = purchases
+                .grain
+                .map(|purchase| (OperationKind::Purchase, purchase));
+            let supplies = purchases
+                .supplies
+                .map(|purchase| (OperationKind::InputPurchase, purchase));
+            let holding = grain.into_iter().chain(supplies);
+            for (kind, purchase) in holding.filter(|(_, purchase)| purchase.holds_its_note()) {
+                let shown = read_permission(kind).is_some_and(|permission| actor.has(permission));
+                found.push(TripInPurchase {
+                    note_number: trip.number().to_string(),
+                    kind,
+                    purchase_id: shown.then_some(purchase.id),
+                    purchased_on: purchase.purchased_on,
+                });
+            }
+        }
+        Ok(found)
     }
 
     async fn lines(
@@ -185,7 +251,7 @@ impl InputPurchaseDraftUseCase {
 }
 
 /// What a note refuses, besides its own use, when `finance` registers the purchase of supplies it
-/// opens (AC-12 and AC-14). It reads the file storage.
+/// opens (AC-12 and AC-14), and what it says of its sale. It reads the file storage.
 pub async fn refuse_supplies(
     invoices: &dyn InvoiceRepository,
     storage: &dyn FileStorage,
@@ -193,7 +259,7 @@ pub async fn refuse_supplies(
     tickets: &dyn TicketDirectory,
     actor: &Actor,
     invoice_id: Uuid,
-) -> Result<(), UseCaseError> {
+) -> Result<SaleOfNote, UseCaseError> {
     let company_id = actor.company_id();
     let invoice = invoices
         .find_by_id(company_id, invoice_id)
@@ -202,15 +268,54 @@ pub async fn refuse_supplies(
     ensure_visible(finance, actor, &invoice).await?;
     refuse_tied_note(invoices, tickets, actor, invoice_id).await?;
     let Some((note, xml)) = kept_note(invoices, storage, company_id, invoice_id).await? else {
-        return Ok(());
+        return Ok(SaleOfNote::default());
     };
-    let notes = sale_notes(invoices, storage, company_id, &note, xml).await?;
-    match notes.invoice_note {
-        Some(sale) if notes.kind == Some(FutureDelivery::Trip) => {
-            refuse_bought(invoices, finance, company_id, &sale).await
-        }
-        _ => Ok(()),
+    if note.direction == NoteDirection::Inbound {
+        return Ok(SaleOfNote::default());
     }
+    if note.future_delivery == Some(FutureDelivery::Invoice) {
+        let trips = trips_of(invoices, storage, &invoice).await?;
+        return Ok(SaleOfNote {
+            keys: invoice.access_key().cloned().into_iter().collect(),
+            sale: None,
+            trips: trips.iter().map(Invoice::id).collect(),
+        });
+    }
+    let keys = own_named_notes(&note, xml.clone()).await?;
+    let notes = sale_notes(invoices, storage, company_id, &note, xml).await?;
+    let sale = notes
+        .invoice_note
+        .filter(|_| notes.kind == Some(FutureDelivery::Trip));
+    if let Some(sale) = &sale {
+        refuse_bought(invoices, finance, company_id, sale).await?;
+    }
+    Ok(SaleOfNote {
+        keys,
+        sale: sale.map(|sale| sale.key),
+        trips: Vec::new(),
+    })
+}
+
+/// `refuse_bought` as it is now, for the sale's note of this key, which may have arrived since
+/// `refuse_supplies` was asked.
+pub async fn refuse_bought_sale(
+    invoices: &dyn InvoiceRepository,
+    finance: &dyn FinanceDirectory,
+    company_id: Uuid,
+    sale: AccessKey,
+) -> Result<(), UseCaseError> {
+    let kept = invoices
+        .notes_by_keys(company_id, std::slice::from_ref(&sale))
+        .await?;
+    let sale = InvoiceNote {
+        id: kept
+            .iter()
+            .find(|note| !note.is_removed())
+            .map(|note| note.invoice_id),
+        number: sale.parts().number.to_string(),
+        key: sale,
+    };
+    refuse_bought(invoices, finance, company_id, &sale).await
 }
 
 /// The ticket already puts the load in the stock (AC-12).
@@ -859,7 +964,7 @@ mod tests {
     }
 
     /// What `finance` hears of the note when it registers its purchase.
-    async fn told_to_finance(world: World, granted: &[&str]) -> Result<(), UseCaseError> {
+    async fn told_to_finance(world: World, granted: &[&str]) -> Result<SaleOfNote, UseCaseError> {
         let deps = world.deps;
         refuse_supplies(
             deps.invoices.as_ref(),
@@ -910,6 +1015,94 @@ mod tests {
         ] {
             assert!(told_to_finance(free, &BOTH).await.is_ok());
         }
+    }
+
+    /// The sale's note with the notes of other deliveries: one that names it, linked so, and one that
+    /// names nothing.
+    fn sale_with_trips(link: InvoiceOperation) -> (World, [Invoice; 2]) {
+        let company_id = Uuid::now_v7();
+        let sale = Invoice::received(company_id, data(SALE), None).unwrap();
+        let naming = Invoice::received(company_id, data(NOTE), Some(link)).unwrap();
+        let silent = Invoice::received(company_id, data(NOTE + 1), Some(link)).unwrap();
+        let named = format!(
+            "<finNFe>1</finNFe><NFref><refNFe>{}</refNFe></NFref></ide>",
+            nfe_key(SUPPLIER_CNPJ, SALE).as_str()
+        );
+        let trip = |number| note_xml(number, &supplies().replace("5101", "5117"));
+        let its = String::from_utf8(trip(NOTE))
+            .unwrap()
+            .replace("</ide>", &named);
+        let mut world = World::new(sale.clone(), b"");
+        let whole = note_xml(SALE, &supplies().replace("5101", "5922"));
+        world.deps.invoices = Arc::new(
+            FakeInvoiceRepository::with(vec![sale.clone(), naming.clone(), silent.clone()])
+                .with_file(sale.id(), FileKind::ReceivedXml, &whole)
+                .with_file(naming.id(), FileKind::ReceivedXml, its.as_bytes())
+                .with_file(silent.id(), FileKind::ReceivedXml, &trip(NOTE + 1)),
+        );
+        (world, [naming, silent])
+    }
+
+    #[tokio::test]
+    async fn the_note_of_the_sale_tells_the_purchases_in_force_of_the_trips_that_name_it() {
+        let id = Uuid::now_v7();
+        for (status, granted, expected) in [
+            ("registered", Some("input_purchase:read"), Some(Some(id))),
+            ("registered", None, Some(None)),
+            ("reverted", Some("input_purchase:read"), Some(Some(id))),
+            ("canceled", Some("input_purchase:read"), None),
+        ] {
+            let (world, [naming, _]) = sale_with_trips(InvoiceOperation::InputPurchase(id));
+            let company_id = world.note.company_id();
+            let bought = purchase(id, status, false);
+            let purchased_on = bought.purchased_on;
+            let finance =
+                FakeFinanceDirectory::default().with_input_purchase(company_id, None, bought);
+            let granted: Vec<&str> = BOTH.into_iter().chain(granted).collect();
+            let actor = member(company_id, &granted);
+
+            let draft = world.with_finance(finance).open_as(&actor).await.unwrap();
+
+            let expected: Vec<TripInPurchase> = expected
+                .into_iter()
+                .map(|purchase_id| TripInPurchase {
+                    note_number: naming.number().to_string(),
+                    kind: OperationKind::InputPurchase,
+                    purchase_id,
+                    purchased_on,
+                })
+                .collect();
+            assert_eq!(draft.trips_in_purchases, expected, "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn finance_hears_which_notes_are_of_the_same_sale() {
+        let sale_key = nfe_key(SUPPLIER_CNPJ, SALE);
+        let (world, [naming, _]) = sale_with_trips(InvoiceOperation::InputPurchase(Uuid::now_v7()));
+
+        let whole = told_to_finance(world, &BOTH).await.unwrap();
+        let alone = told_to_finance(trip(None), &BOTH).await.unwrap();
+        let ordinary = World::new(note(None), &note_xml(NOTE, &supplies()));
+        let ordinary = told_to_finance(ordinary, &BOTH).await.unwrap();
+
+        assert_eq!(
+            whole,
+            SaleOfNote {
+                keys: vec![sale_key.clone()],
+                sale: None,
+                trips: vec![naming.id()],
+            }
+        );
+        assert_eq!(
+            alone,
+            SaleOfNote {
+                keys: vec![sale_key.clone()],
+                sale: Some(sale_key),
+                trips: Vec::new(),
+            }
+        );
+        assert_eq!(ordinary, SaleOfNote::default());
     }
 
     #[tokio::test]

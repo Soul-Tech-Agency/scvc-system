@@ -168,11 +168,7 @@ impl RegisterPurchaseUseCase {
         invoice_id: Option<Uuid>,
         reader: Arc<dyn FiscalNoteReader>,
     ) -> Self {
-        self.note = invoice_id.map(|invoice_id| NoteSource {
-            invoice_id,
-            reader,
-            supplies: false,
-        });
+        self.note = invoice_id.map(|invoice_id| NoteSource { invoice_id, reader });
         self
     }
 

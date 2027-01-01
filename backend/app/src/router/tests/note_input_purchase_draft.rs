@@ -105,7 +105,8 @@ async fn a_note_fills_the_purchase_of_supplies_and_nothing_is_written(pool: PgPo
                 { "due_on": "2026-12-12", "amount": 1_250_000 },
                 { "due_on": "2027-01-12", "amount": 1_250_000 }
             ],
-            "future_delivery": null
+            "future_delivery": null,
+            "trips_in_purchases": []
         })
     );
     assert_eq!(after, before);

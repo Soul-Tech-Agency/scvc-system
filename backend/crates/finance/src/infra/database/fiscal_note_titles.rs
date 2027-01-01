@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::nfe::CompanyRole;
+use shared_kernel::nfe::{AccessKey, CompanyRole};
 use shared_kernel::period_lock::share_periods;
 use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -251,11 +251,26 @@ impl FiscalNoteTitleLock for PgFiscalNoteTitleLock {
         live_title_id(&mut self.tx, self.company_id, self.invoice_id).await
     }
 
+    async fn hold_sales(&mut self, keys: &[AccessKey]) -> Result<(), RepositoryError> {
+        let keys: BTreeSet<String> = keys
+            .iter()
+            .map(|key| format!("nfe-sale:{}:{}", self.company_id, key.as_str()))
+            .collect();
+        for key in keys {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(key)
+                .execute(&mut *self.tx)
+                .await?;
+        }
+        Ok(())
+    }
+
     async fn purchase_using(
         &mut self,
+        invoice_id: Uuid,
         linked: Option<NotePurchase>,
     ) -> Result<Option<NotePurchase>, RepositoryError> {
-        purchase_using(&mut self.tx, self.company_id, self.invoice_id, linked).await
+        purchase_using(&mut self.tx, self.company_id, invoice_id, linked).await
     }
 
     async fn create(

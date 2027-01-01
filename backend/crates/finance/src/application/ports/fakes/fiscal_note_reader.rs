@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::nfe::{FutureDelivery, NoteDirection, NoteReading};
+use shared_kernel::nfe::{AccessKey, FutureDelivery, NoteDirection, NoteReading};
 use shared_kernel::{Actor, Detailed, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::ports::fiscal_note_reader::{FiscalNoteReader, NoteForTitle};
+use crate::application::ports::fiscal_note_reader::{FiscalNoteReader, NoteForTitle, NoteSale};
 
 /// Every note is an ordinary exit until a test says otherwise.
 #[derive(Default)]
@@ -15,6 +15,8 @@ pub struct FakeFiscalNoteReader {
     readings: Mutex<HashMap<Uuid, Option<NoteReading>>>,
     refused_supplies: Mutex<HashMap<Uuid, Detailed>>,
     tied: Mutex<HashMap<Uuid, Detailed>>,
+    sales: Mutex<HashMap<Uuid, NoteSale>>,
+    bought: Mutex<HashMap<AccessKey, Detailed>>,
 }
 
 impl FakeFiscalNoteReader {
@@ -54,6 +56,15 @@ impl FakeFiscalNoteReader {
         self.tied.lock().unwrap().insert(invoice_id, refusal);
     }
 
+    pub fn of_sale(&self, invoice_id: Uuid, sale: NoteSale) {
+        self.sales.lock().unwrap().insert(invoice_id, sale);
+    }
+
+    /// The sale's note entered a purchase after `refuse_supplies` was asked.
+    pub fn buy_late(&self, sale: AccessKey, refusal: Detailed) {
+        self.bought.lock().unwrap().insert(sale, refusal);
+    }
+
     pub fn refuse_supplies_of(&self, invoice_id: Uuid, refusal: Detailed) {
         self.refused_supplies
             .lock()
@@ -86,8 +97,20 @@ impl FiscalNoteReader for FakeFiscalNoteReader {
         }
     }
 
-    async fn refuse_supplies(&self, _actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
-        match self.refused_supplies.lock().unwrap().get(&invoice_id) {
+    async fn refuse_supplies(
+        &self,
+        _actor: &Actor,
+        invoice_id: Uuid,
+    ) -> Result<NoteSale, UseCaseError> {
+        if let Some(refusal) = self.refused_supplies.lock().unwrap().get(&invoice_id) {
+            return Err(refusal.clone().into());
+        }
+        let sales = self.sales.lock().unwrap();
+        Ok(sales.get(&invoice_id).cloned().unwrap_or_default())
+    }
+
+    async fn refuse_bought(&self, _company_id: Uuid, sale: &AccessKey) -> Result<(), UseCaseError> {
+        match self.bought.lock().unwrap().get(sale) {
             Some(refusal) => Err(refusal.clone().into()),
             None => Ok(()),
         }

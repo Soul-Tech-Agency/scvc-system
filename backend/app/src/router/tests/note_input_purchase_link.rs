@@ -398,25 +398,223 @@ async fn weighing_hears_of_the_note_of_a_ticket_only_while_its_purchase_is_in_th
     }
 }
 
+fn item(cfop: &str) -> String {
+    format!(r#"<det nItem="1"><prod><CFOP>{cfop}</CFOP></prod></det>"#)
+}
+
+/// The note of the whole value of a sale for future delivery.
+async fn sale_of(world: &World, number: u32, total: &str) -> String {
+    let key = access_key(number);
+    world
+        .import(&key, &note_xml_of(&key, total, &item("5922")))
+        .await
+}
+
+/// The note of one of its deliveries, which names the sale's or none.
+async fn trip_of(world: &World, number: u32, total: &str, sale: Option<u32>) -> String {
+    let key = access_key(number);
+    let named = sale.map_or_else(String::new, |sale| {
+        format!(
+            "<NFref><refNFe>{}</refNFe></NFref>",
+            access_key(sale).as_str()
+        )
+    });
+    let xml = String::from_utf8(note_xml_of(&key, total, &item("5117")))
+        .unwrap()
+        .replace("</ide>", &format!("<finNFe>1</finNFe>{named}</ide>"));
+    world.import(&key, xml.as_bytes()).await
+}
+
+/// The purchase from this note, of this amount in cents.
+fn of_amount(purchase: &Value, note: &str, amount: i64) -> Value {
+    let mut body = from_note(purchase, note);
+    body["items"][0]["cost"] = json!(amount);
+    body["installments"][0]["amount"] = json!(amount);
+    body
+}
+
+#[sqlx::test]
+async fn the_note_of_a_sale_asks_while_a_trip_that_names_it_is_in_a_purchase(pool: PgPool) {
+    let (world, purchase) = start(pool).await;
+    let sale = sale_of(&world, SALE, "30000.00").await;
+    let trip = trip_of(&world, NOTE, "5000.00", Some(SALE)).await;
+    let whole = of_amount(&purchase, &sale, 3_000_000);
+    let draft = format!("/invoices/{sale}/input-purchase-draft");
+    let bought = created(
+        &world,
+        "/input-purchases",
+        of_amount(&purchase, &trip, 500_000),
+    )
+    .await;
+
+    let (_, opened) = world.call("GET", &draft, None).await;
+    let (status, asked) = world
+        .call("POST", "/input-purchases", Some(whole.clone()))
+        .await;
+    mark(&world, &bought, "canceled").await;
+    let (_, freed) = world.call("GET", &draft, None).await;
+
+    assert_eq!(
+        opened["data"]["trips_in_purchases"],
+        json!([{ "note_number": "5120", "purchase_kind": "input_purchase",
+            "purchase_id": bought, "purchased_on": "2026-10-02" }])
+    );
+    assert_eq!(status, StatusCode::CONFLICT, "{asked}");
+    assert_eq!(asked["error"]["code"], "possible_duplicate_title");
+    assert_eq!(
+        asked["error"]["registered"],
+        json!([{ "kind": "input_purchase", "id": bought,
+            "label": "Compra de insumos de 02/10/2026", "date": "2026-10-02",
+            "amount": 500_000 }])
+    );
+    assert_eq!(freed["data"]["trips_in_purchases"], json!([]));
+    created(&world, "/input-purchases", whole).await;
+}
+
+#[sqlx::test]
+async fn a_sale_registers_after_its_trip_once_confirmed(pool: PgPool) {
+    let (world, purchase) = start(pool).await;
+    let sale = sale_of(&world, SALE, "30000.00").await;
+    let trip = trip_of(&world, NOTE, "5000.00", Some(SALE)).await;
+    created(
+        &world,
+        "/input-purchases",
+        of_amount(&purchase, &trip, 500_000),
+    )
+    .await;
+
+    let mut whole = of_amount(&purchase, &sale, 3_000_000);
+    whole["confirm_duplicate"] = json!(true);
+
+    created(&world, "/input-purchases", whole).await;
+}
+
+#[sqlx::test]
+async fn a_trip_that_names_no_note_stays_apart_from_the_sale(pool: PgPool) {
+    let (world, purchase) = start(pool).await;
+    let sale = sale_of(&world, SALE, "30000.00").await;
+    let trip = trip_of(&world, NOTE, "5000.00", None).await;
+    created(
+        &world,
+        "/input-purchases",
+        of_amount(&purchase, &trip, 500_000),
+    )
+    .await;
+
+    let (_, draft) = world
+        .call(
+            "GET",
+            &format!("/invoices/{sale}/input-purchase-draft"),
+            None,
+        )
+        .await;
+
+    assert_eq!(draft["data"]["trips_in_purchases"], json!([]));
+    created(
+        &world,
+        "/input-purchases",
+        of_amount(&purchase, &sale, 3_000_000),
+    )
+    .await;
+}
+
+/// Returns once this many connections wait for a lock.
+async fn waited_by(world: &World, connections: i64) {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM pg_locks
+             WHERE locktype = 'advisory' AND NOT granted
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .fetch_one(&world.api.pool)
+        .await
+        .unwrap()
+            < connections
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("nobody waited for the sale's lock");
+}
+
+/// Both registers past their first checks, waiting for the lock of this sale's note, which goes to
+/// `first` and then to `second`.
+async fn at_once(
+    world: &World,
+    sale: u32,
+    first: Value,
+    second: Value,
+) -> [(StatusCode, Value); 2] {
+    let mut held = world.api.pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "nfe-sale:{}:{}",
+            world.company_id(),
+            access_key(sale).as_str()
+        ))
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let second = async {
+        waited_by(world, 1).await;
+        world.call("POST", "/input-purchases", Some(second)).await
+    };
+    let released = async {
+        waited_by(world, 2).await;
+        held.commit().await.unwrap();
+    };
+    let first = world.call("POST", "/input-purchases", Some(first));
+    let (first, second, ()) = tokio::join!(first, second, released);
+    [first, second]
+}
+
+#[sqlx::test]
+async fn of_a_sale_and_its_trip_registered_at_once_the_second_is_stopped(pool: PgPool) {
+    let (world, purchase) = start(pool).await;
+    for (trip_first, sale_number, totals, amounts, refusal) in [
+        (
+            true,
+            SALE,
+            ["30000.00", "5000.00"],
+            [3_000_000, 500_000],
+            (StatusCode::CONFLICT, "possible_duplicate_title"),
+        ),
+        (
+            false,
+            SALE + 1,
+            ["40000.00", "6000.00"],
+            [4_000_000, 600_000],
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invoice_sale_has_purchase",
+            ),
+        ),
+    ] {
+        let trip_number = sale_number + 1_000;
+        let sale = sale_of(&world, sale_number, totals[0]).await;
+        let trip = trip_of(&world, trip_number, totals[1], Some(sale_number)).await;
+        let sale = of_amount(&purchase, &sale, amounts[0]);
+        let trip = of_amount(&purchase, &trip, amounts[1]);
+        let (first, second) = if trip_first {
+            (trip, sale)
+        } else {
+            (sale, trip)
+        };
+
+        let [(saved, first), (stopped, second)] = at_once(&world, sale_number, first, second).await;
+
+        assert_eq!(saved, StatusCode::CREATED, "{first}");
+        assert_eq!(stopped, refusal.0, "{second}");
+        assert_eq!(second["error"]["code"], refusal.1);
+    }
+}
+
 #[sqlx::test]
 async fn a_trip_registers_no_purchase_while_its_sale_is_in_one(pool: PgPool) {
     let (world, purchase) = start(pool).await;
-    let item = |cfop: &str| format!(r#"<det nItem="1"><prod><CFOP>{cfop}</CFOP></prod></det>"#);
-    let (sale_key, trip_key) = (access_key(SALE), access_key(NOTE));
-    let sale = world
-        .import(
-            &sale_key,
-            &note_xml_of(&sale_key, "30000.00", &item("5922")),
-        )
-        .await;
-    let named = format!(
-        "<finNFe>1</finNFe><NFref><refNFe>{}</refNFe></NFref></ide>",
-        sale_key.as_str()
-    );
-    let trip = String::from_utf8(note_xml_of(&trip_key, "5000.00", &item("5117")))
-        .unwrap()
-        .replace("</ide>", &named);
-    let trip = world.import(&trip_key, trip.as_bytes()).await;
+    let sale = sale_of(&world, SALE, "30000.00").await;
+    let trip = trip_of(&world, NOTE, "5000.00", Some(SALE)).await;
     created(&world, "/input-purchases", from_note(&purchase, &sale)).await;
 
     let [draft, register] = refused(&world, &purchase, &trip).await;

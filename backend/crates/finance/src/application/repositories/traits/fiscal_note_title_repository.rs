@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::nfe::AccessKey;
 use uuid::Uuid;
 
 use super::unit_of_work::Changes;
@@ -63,9 +64,14 @@ pub trait FiscalNoteTitleLock: Send {
     /// The live title of the note, read under the lock.
     async fn live_title(&mut self) -> Result<Option<Uuid>, RepositoryError>;
 
+    /// The locks of a sale's notes, by their keys, because one may not be in the system yet. Taken
+    /// after the note's own and before any row: who holds them waits for no note.
+    async fn hold_sales(&mut self, keys: &[AccessKey]) -> Result<(), RepositoryError>;
+
     /// `FiscalNoteTitleRepository::purchase_using`, read under the lock.
     async fn purchase_using(
         &mut self,
+        invoice_id: Uuid,
         linked: Option<NotePurchase>,
     ) -> Result<Option<NotePurchase>, RepositoryError>;
 
