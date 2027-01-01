@@ -17,14 +17,17 @@ use crate::enterprise::entities::input_purchase::{
     InputPurchase, InputPurchaseItem, InputPurchaseRecord,
 };
 use crate::enterprise::entities::offset::FORGOTTEN_REASON;
+use crate::enterprise::entities::purchase::PurchaseNote;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 
 macro_rules! select_input_purchases {
     () => {
         "SELECT p.id, p.company_id, p.supplier_id, p.invoice_number, p.purchased_on,
                 p.category_id, p.status, p.purchase_request_id, p.freight_value, p.freight_id,
-                p.version, p.created_at, p.awaits_delivery, p.undone_at, p.undone_by, p.undo_reason
-         FROM finance.input_purchases p"
+                p.version, p.created_at, p.awaits_delivery, p.undone_at, p.undone_by, p.undo_reason,
+                fn.invoice_id AS note_invoice_id, fn.number AS note_number
+         FROM finance.input_purchases p
+         LEFT JOIN finance.input_purchase_fiscal_notes fn ON fn.input_purchase_id = p.id"
     };
 }
 
@@ -84,6 +87,8 @@ struct InputPurchaseRow {
     undone_at: Option<DateTime<Utc>>,
     undone_by: Option<Uuid>,
     undo_reason: Option<String>,
+    note_invoice_id: Option<Uuid>,
+    note_number: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -144,6 +149,10 @@ async fn assemble(
     }
     rows.into_iter()
         .map(|row| {
+            let fiscal_note = row
+                .note_invoice_id
+                .zip(row.note_number)
+                .map(|(invoice_id, number)| PurchaseNote { invoice_id, number });
             InputPurchase::restore(InputPurchaseRecord {
                 id: row.id,
                 company_id: row.company_id,
@@ -165,6 +174,7 @@ async fn assemble(
                 version: row.version,
                 created_at: row.created_at,
             })
+            .map(|purchase| purchase.with_fiscal_note(fiscal_note))
             .map_err(corrupt)
         })
         .collect()

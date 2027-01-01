@@ -125,3 +125,73 @@ async fn a_note_opens_a_purchase_with_a_single_free_connection(pool: PgPool) {
     assert_eq!(status, StatusCode::CREATED, "{saved}");
     assert_eq!(saved["data"]["fiscal_note"]["invoice_id"], note);
 }
+
+/// Supplies of a note enter the stock once, in the answers the purchase tells its note, and grain
+/// and a bill are refused it (#184, AC-9 to AC-11 and AC-13).
+#[sqlx::test]
+async fn a_note_opens_one_purchase_of_supplies_and_no_other_record(pool: PgPool) {
+    let (world, note, grain) = start(pool).await;
+    let product = created(
+        &world,
+        "/products",
+        json!({ "name": "Cimento", "category": "other", "unit": "unit" }),
+    )
+    .await;
+    let category = created(
+        &world,
+        "/categories",
+        json!({ "name": "Obras", "kind": "expense" }),
+    )
+    .await;
+    let supplies = |note: &str| {
+        json!({ "supplier_id": grain["producer_id"], "purchased_on": "2026-10-02",
+            "category_id": category, "fiscal_invoice_id": note,
+            "items": [{ "product_id": product, "quantity": 10, "cost": 3_000_000 }],
+            "installments": [{ "due_on": "2026-11-15", "amount": 3_000_000 }] })
+    };
+
+    let id = created(&world, "/input-purchases", supplies(&note)).await;
+    world.api.dispatcher.deliver_pending().await;
+
+    let (_, read) = world
+        .call("GET", &format!("/input-purchases/{id}"), None)
+        .await;
+    let named = json!({ "invoice_id": note, "number": "4821" });
+    assert_eq!(read["data"]["fiscal_note"], named, "{read}");
+    let entries: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inventory.movements WHERE origin_id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&world.api.pool)
+            .await
+            .unwrap();
+    assert_eq!(entries, 1);
+    for (path, body) in [
+        ("/input-purchases", supplies(&note)),
+        ("/purchases", grain.clone()),
+    ] {
+        let (_, refused) = world.call("POST", path, Some(body)).await;
+        assert_eq!(
+            refused["error"]["code"], "invoice_has_purchase",
+            "{refused}"
+        );
+        assert_eq!(refused["error"]["input_purchase_id"], id);
+    }
+    let bill = format!("/fiscal-notes/{note}/title-draft");
+    let (_, refused) = world.call("GET", &bill, None).await;
+    assert_eq!(refused["error"]["code"], "invoice_operation_has_title");
+
+    let key = access_key(4822);
+    let second = world
+        .import(&key, &note_xml_of(&key, "30000.00", DUPLICATA))
+        .await;
+    let mut body = supplies(&second);
+    let (status, asked) = world
+        .call("POST", "/input-purchases", Some(body.clone()))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{asked}");
+    assert_eq!(asked["error"]["code"], "possible_duplicate_title");
+    assert_eq!(asked["error"]["registered"][0]["kind"], "input_purchase");
+    assert_eq!(asked["error"]["registered"][0]["id"], id);
+    body["confirm_duplicate"] = json!(true);
+    created(&world, "/input-purchases", body).await;
+}

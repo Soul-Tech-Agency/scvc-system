@@ -39,13 +39,13 @@ const BEFORE: &str = "20270311100000";
 const DOWN: &str =
     include_str!("../../../migrations/20270312100000_create_purchase_fiscal_notes.down.sql");
 
-struct Case {
-    docs: Docs,
-    notes: Arc<FakeFiscalNoteReader>,
+pub(super) struct Case {
+    pub(super) docs: Docs,
+    pub(super) notes: Arc<FakeFiscalNoteReader>,
 }
 
 impl Case {
-    async fn new(pool: &PgPool) -> Self {
+    pub(super) async fn new(pool: &PgPool) -> Self {
         let docs = Docs::new(pool).await;
         docs.kit.stock.set(
             docs.company_id(),
@@ -61,7 +61,7 @@ impl Case {
     }
 
     /// A note of the producer, with one duplicata.
-    fn note(&self) -> Uuid {
+    pub(super) fn note(&self) -> Uuid {
         let invoice_id = Uuid::now_v7();
         self.notes.insert(
             self.docs.company_id(),
@@ -127,11 +127,11 @@ impl Case {
             .map(|response| response.data)
     }
 
-    async fn buy(&self, invoice_id: Option<Uuid>) -> Result<Purchase, UseCaseError> {
+    pub(super) async fn buy(&self, invoice_id: Option<Uuid>) -> Result<Purchase, UseCaseError> {
         self.buy_as(&self.docs.owner(), invoice_id, None).await
     }
 
-    async fn bill(
+    pub(super) async fn bill(
         &self,
         invoice_id: Uuid,
     ) -> Result<CreateTitleFromFiscalNoteResponse, UseCaseError> {
@@ -165,7 +165,7 @@ impl Case {
     }
 
     /// The key fiscal's link holds while it reads finance.
-    async fn hold(&self, invoice_id: Uuid) -> Transaction<'static, Postgres> {
+    pub(super) async fn hold(&self, invoice_id: Uuid) -> Transaction<'static, Postgres> {
         let mut holder = self.docs.pool.begin().await.unwrap();
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('nfe-title:' || $1::text, 0))")
             .bind(invoice_id)
@@ -175,7 +175,7 @@ impl Case {
         holder
     }
 
-    async fn waiting(&self, count: i64) {
+    pub(super) async fn waiting(&self, count: i64) {
         tokio::time::timeout(WAIT, async {
             loop {
                 let waiting: i64 = sqlx::query_scalar(
@@ -197,7 +197,7 @@ impl Case {
         .expect("the requests never waited on the note's key");
     }
 
-    async fn release(&self, holder: Transaction<'static, Postgres>, count: i64) {
+    pub(super) async fn release(&self, holder: Transaction<'static, Postgres>, count: i64) {
         self.waiting(count).await;
         holder.commit().await.unwrap();
     }

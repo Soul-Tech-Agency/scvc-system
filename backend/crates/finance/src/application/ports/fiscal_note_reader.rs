@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use shared_kernel::UseCaseError;
 use shared_kernel::nfe::{CompanyRole, Duplicata, NoteReading};
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 /// The finance operation a note is linked to in `fiscal.invoice_operations`.
@@ -14,6 +14,9 @@ pub enum NoteOperationKind {
     /// A manual account (`operation = 'title'`).
     Title,
 }
+
+/// A purchase, of grain (`Purchase`) or of supplies (`InputPurchase`).
+pub type NotePurchase = (NoteOperationKind, Uuid);
 
 /// The note's mark shown next to the installments (ADR 0018 Amendment 1, L6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,17 +75,20 @@ impl NoteForTitle {
     }
 
     /// The purchase the note is linked to, whatever its status.
-    pub fn linked_purchase(&self) -> Option<Uuid> {
-        self.operation
-            .filter(|(kind, _)| *kind == NoteOperationKind::Purchase)
-            .map(|(_, id)| id)
+    pub fn linked_purchase(&self) -> Option<NotePurchase> {
+        self.operation.filter(|(kind, _)| {
+            matches!(
+                kind,
+                NoteOperationKind::Purchase | NoteOperationKind::InputPurchase
+            )
+        })
     }
 
     /// With `purchase`, the one that uses the note, in place of the link: the link may be to a
     /// canceled purchase, or not have arrived yet.
-    pub fn used_by(mut self, purchase: Option<Uuid>) -> Self {
+    pub fn used_by(mut self, purchase: Option<NotePurchase>) -> Self {
         if self.operation.is_none() || self.linked_purchase().is_some() {
-            self.operation = purchase.map(|id| (NoteOperationKind::Purchase, id));
+            self.operation = purchase;
         }
         self
     }
@@ -108,4 +114,12 @@ pub trait FiscalNoteReader: Send + Sync {
         company_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Option<NoteReading>, UseCaseError>;
+
+    /// What `fiscal` refuses of a note that opens a purchase of supplies, with its own code and text:
+    /// one tied to a scale ticket (`invoice_has_ticket`), and one trip of a sale whose note is
+    /// already in a purchase (`invoice_sale_has_purchase`). It reads the file storage, so never call
+    /// it under a lock. Nothing is refused until `app` answers it from `fiscal` (#184, slice 4).
+    async fn refuse_supplies(&self, _actor: &Actor, _invoice_id: Uuid) -> Result<(), UseCaseError> {
+        Ok(())
+    }
 }

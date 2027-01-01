@@ -7,15 +7,16 @@ use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use super::{FakeFinance, State};
+use crate::application::ports::fiscal_note_reader::{NoteOperationKind, NotePurchase};
 use crate::application::queries::fiscal_note::{MatchQuery, MatchVisibility, OperationMatch};
 use crate::application::repositories::traits::fiscal_note_title_repository::{
     FiscalNoteTitleLock, FiscalNoteTitleRepository, TitleFromNote,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
 use crate::application::usecases::period_lock::refusal_of;
-use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -51,42 +52,68 @@ fn live(store: &FakeFinance, company_id: Uuid, invoice_id: Uuid) -> Option<Title
     })
 }
 
-fn lets_its_note_go(state: &State, purchase: &Purchase) -> bool {
-    match purchase.status() {
-        CommercialStatus::Canceled => true,
-        CommercialStatus::Reverted => !state.titles.iter().any(|title| {
-            title.origin() == TitleOrigin::Purchase(purchase.id())
-                && !title.is_removed()
-                && !title.is_reversed()
-        }),
-        _ => false,
-    }
+fn has_bill(state: &State, origin: TitleOrigin) -> bool {
+    state
+        .titles
+        .iter()
+        .any(|title| title.origin() == origin && !title.is_removed() && !title.is_reversed())
+}
+
+/// Each purchase of the company, the note it was opened from, and whether it still uses its note.
+fn purchases(state: &State, company_id: Uuid) -> Vec<(NotePurchase, Option<Uuid>, bool)> {
+    let grain = state
+        .purchases
+        .iter()
+        .filter(|purchase| purchase.company_id() == company_id)
+        .map(|purchase| {
+            let uses = match purchase.status() {
+                CommercialStatus::Canceled => false,
+                CommercialStatus::Reverted => has_bill(state, TitleOrigin::Purchase(purchase.id())),
+                _ => true,
+            };
+            let note = purchase.fiscal_note().map(|note| note.invoice_id);
+            ((NoteOperationKind::Purchase, purchase.id()), note, uses)
+        });
+    let supplies = state
+        .input_purchases
+        .iter()
+        .filter(|purchase| purchase.company_id() == company_id)
+        .map(|purchase| {
+            let uses = match purchase.status() {
+                InputPurchaseStatus::Registered => true,
+                InputPurchaseStatus::Canceled => false,
+                InputPurchaseStatus::Reverted => {
+                    has_bill(state, TitleOrigin::InputPurchase(purchase.id()))
+                }
+            };
+            let note = purchase.fiscal_note().map(|note| note.invoice_id);
+            (
+                (NoteOperationKind::InputPurchase, purchase.id()),
+                note,
+                uses,
+            )
+        });
+    grain.chain(supplies).collect()
 }
 
 fn using(
     store: &FakeFinance,
     company_id: Uuid,
     invoice_id: Uuid,
-    linked: Option<Uuid>,
-) -> Option<Uuid> {
-    let state = store.state();
-    let opened = state.purchases.iter().find(|purchase| {
-        purchase.company_id() == company_id
-            && !lets_its_note_go(&state, purchase)
-            && purchase
-                .fiscal_note()
-                .is_some_and(|note| note.invoice_id == invoice_id)
-    });
-    let free = |id: &Uuid| {
-        state.purchases.iter().any(|purchase| {
-            purchase.company_id() == company_id
-                && purchase.id() == *id
-                && lets_its_note_go(&state, purchase)
+    linked: Option<NotePurchase>,
+) -> Option<NotePurchase> {
+    let purchases = purchases(&store.state(), company_id);
+    purchases
+        .iter()
+        .find(|(_, note, uses)| *uses && *note == Some(invoice_id))
+        .map(|(purchase, _, _)| *purchase)
+        .or_else(|| {
+            linked.filter(|linked| {
+                !purchases
+                    .iter()
+                    .any(|(purchase, _, uses)| purchase == linked && !uses)
+            })
         })
-    };
-    opened
-        .map(|purchase| purchase.id())
-        .or_else(|| linked.filter(|id| !free(id)))
 }
 
 #[async_trait]
@@ -128,8 +155,8 @@ impl FiscalNoteTitleRepository for FakeFiscalNoteTitles {
         &self,
         company_id: Uuid,
         invoice_id: Uuid,
-        linked: Option<Uuid>,
-    ) -> Result<Option<Uuid>, RepositoryError> {
+        linked: Option<NotePurchase>,
+    ) -> Result<Option<NotePurchase>, RepositoryError> {
         Ok(using(&self.store, company_id, invoice_id, linked))
     }
 
@@ -170,8 +197,8 @@ impl FiscalNoteTitleLock for FakeLock {
 
     async fn purchase_using(
         &mut self,
-        linked: Option<Uuid>,
-    ) -> Result<Option<Uuid>, RepositoryError> {
+        linked: Option<NotePurchase>,
+    ) -> Result<Option<NotePurchase>, RepositoryError> {
         Ok(using(&self.store, self.company_id, self.invoice_id, linked))
     }
 

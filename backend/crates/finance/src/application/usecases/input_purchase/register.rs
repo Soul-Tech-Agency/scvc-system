@@ -1,26 +1,33 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use shared_kernel::events::{
-    ActionPerformed, EventEnvelope, InputPurchaseItem as EventItem, InputPurchaseRegistered,
+    ActionPerformed, EventEnvelope, InputPurchaseItem as EventItem, InputPurchaseOpenedFromNote,
+    InputPurchaseRegistered,
 };
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, ErrorRegistered, UseCaseError};
 use uuid::Uuid;
 
 use super::{INPUT_RECEIPT_ACTIVE, input_purchase_json, label_ids, with_deliveries};
+use crate::application::ports::fiscal_note_reader::{FiscalNoteReader, NoteForTitle};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::with_card;
 pub use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
 use crate::application::usecases::freight::{freight_json, freight_title};
 use crate::application::usecases::period_lock;
+use crate::application::usecases::purchase::from_note::{NoteSource, note_of};
 use crate::application::usecases::purchase_request_expense::{
     has_expense_refusal, input_purchase_changed, refuse_payroll, require_bought,
 };
 use crate::application::usecases::settlement::card_race;
+use crate::application::usecases::title::from_fiscal_note::{
+    ALREADY_REGISTERED, INVOICE_READ, registered_near,
+};
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, invalid, load_labels, named_category, record_removed,
@@ -31,6 +38,7 @@ use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::{
     InputPurchase, InputPurchaseDraft, InputPurchaseItem,
 };
+use crate::enterprise::entities::purchase::PurchaseNote;
 use crate::enterprise::entities::title::InstallmentDraft;
 use crate::enterprise::value_objects::calendar::{format_date, start_of};
 use crate::enterprise::value_objects::freight_method::FreightMethod;
@@ -76,6 +84,7 @@ pub struct RegisterInputPurchaseResponse {
     pub labels: Labels,
     /// What came of it since, when `replayed`.
     pub deliveries: Deliveries,
+    pub fiscal_note: Option<PurchaseNote>,
     /// The input purchase an earlier request with the same key saved; this one saved nothing.
     pub replayed: bool,
 }
@@ -84,6 +93,8 @@ pub struct RegisterInputPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
     receipts: bool,
+    note: Option<NoteSource>,
+    confirm_duplicate: bool,
 }
 
 fn describe(purchase: &InputPurchase) -> String {
@@ -135,6 +146,24 @@ impl RegisterInputPurchaseUseCase {
             repositories,
             ports,
             receipts: INPUT_RECEIPT_ACTIVE,
+            note: None,
+            confirm_duplicate: false,
+        }
+    }
+
+    /// The received note the person opened the purchase from (#184).
+    pub fn opened_from(self, invoice_id: Option<Uuid>, reader: Arc<dyn FiscalNoteReader>) -> Self {
+        Self {
+            note: invoice_id.map(|invoice_id| NoteSource { invoice_id, reader }),
+            ..self
+        }
+    }
+
+    /// The person saw what the supplier already has with the note's amount, or the purchase's.
+    pub fn confirming_duplicate(self, confirm_duplicate: bool) -> Self {
+        Self {
+            confirm_duplicate,
+            ..self
         }
     }
 
@@ -149,6 +178,9 @@ impl RegisterInputPurchaseUseCase {
             .is_some_and(|freight| freight.carrier_id.is_some())
         {
             actor.require("freight:create")?;
+        }
+        if self.note.is_some() {
+            actor.require(INVOICE_READ)?;
         }
         let attempt = attempt_of(actor, request.retry.as_ref())?;
 
@@ -173,7 +205,63 @@ impl RegisterInputPurchaseUseCase {
         }
     }
 
+    /// What the note itself refuses by now goes before any other refusal.
     async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterInputPurchaseRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
+        let refused = match self.register(actor, request, attempt).await {
+            Err(refused) => refused,
+            saved => return saved,
+        };
+        let by_the_note = match &self.note {
+            Some(note) => note.refusal(&self.repositories, actor).await,
+            None => None,
+        };
+        Err(by_the_note.unwrap_or(refused))
+    }
+
+    /// Something of the supplier already registered with the note's amount or the purchase's, near
+    /// the note's date (#184, AC-13): the person looks at it before saving.
+    async fn ask_about_registered(
+        &self,
+        actor: &Actor,
+        note: &NoteForTitle,
+        purchase: &InputPurchase,
+    ) -> Result<(), UseCaseError> {
+        let registered = registered_near(
+            self.repositories.fiscal_note_titles.as_ref(),
+            actor,
+            note,
+            purchase.supplier_id(),
+            [note.total, purchase.total()],
+        )
+        .await?;
+        if registered.is_empty() {
+            return Ok(());
+        }
+        let registered = registered
+            .into_iter()
+            .map(|found| ErrorRegistered {
+                kind: found.kind.as_str().to_string(),
+                id: found.id,
+                label: found.label,
+                date: found.date,
+                amount: found.amount,
+            })
+            .collect();
+        Err(Detailed::new(
+            DetailedStatus::Conflict,
+            "possible_duplicate_title",
+            ALREADY_REGISTERED,
+        )
+        .with_registered(registered)
+        .into())
+    }
+
+    async fn register(
         &self,
         actor: &Actor,
         request: &RegisterInputPurchaseRequest,
@@ -189,6 +277,17 @@ impl RegisterInputPurchaseUseCase {
             capped_money("items", item.cost)?;
         }
         capped_installments(request.installments.as_deref().unwrap_or_default())?;
+        let note = match &self.note {
+            Some(source) => {
+                let note = source.read(actor.company_id()).await?;
+                source
+                    .reader
+                    .refuse_supplies(actor, source.invoice_id)
+                    .await?;
+                Some(note)
+            }
+            None => None,
+        };
 
         let items = request
             .items
@@ -202,7 +301,11 @@ impl RegisterInputPurchaseUseCase {
             purchased_on: request.purchased_on,
             category_id: request.category_id,
             items,
-        })?;
+        })?
+        .with_fiscal_note(note.as_ref().map(|note| PurchaseNote {
+            invoice_id: note.invoice_id,
+            number: note.number.clone(),
+        }));
         purchase.name_purchase_request(request.purchase_request_id);
         if request.awaits_delivery {
             purchase.wait_for_delivery();
@@ -357,6 +460,19 @@ impl RegisterInputPurchaseUseCase {
                 },
             ));
         }
+        if let Some(note) = &note {
+            changes.events.push(EventEnvelope::new(
+                actor,
+                &InputPurchaseOpenedFromNote {
+                    input_purchase_id: purchase.id(),
+                    company_id: actor.company_id(),
+                    fiscal_invoice_id: note.invoice_id,
+                },
+            ));
+            changes
+                .periods
+                .push(PeriodTouch::month(actor.company_id(), note.month()));
+        }
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), purchase.id()));
         changes
             .events
@@ -387,9 +503,14 @@ impl RegisterInputPurchaseUseCase {
         ));
         changes.periods.extend(period_lock::due_months(&title));
         changes.titles.push(Stored::New(title));
-        period_lock::commit(&self.repositories, changes)
-            .await
-            .map_err(|error| has_expense_refusal(purchase_request.as_ref(), card_race(error)))?;
+        if let Some(note) = note.as_ref().filter(|_| !self.confirm_duplicate) {
+            self.ask_about_registered(actor, note, &purchase).await?;
+        }
+        let saved = match &self.note {
+            Some(source) => source.commit(&self.repositories, actor, changes).await,
+            None => period_lock::commit(&self.repositories, changes).await,
+        };
+        saved.map_err(|error| has_expense_refusal(purchase_request.as_ref(), card_race(error)))?;
 
         self.respond(actor, purchase, false).await
     }
@@ -411,7 +532,12 @@ impl RegisterInputPurchaseUseCase {
             (HashMap::new(), label_ids(std::iter::once(&purchase)))
         };
         let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
+        let fiscal_note = match &self.note {
+            Some(note) => note_of(note.reader.as_ref(), actor, purchase.fiscal_note()).await?,
+            None => None,
+        };
         Ok(RegisterInputPurchaseResponse {
+            fiscal_note,
             deliveries: deliveries.remove(&purchase.id()).unwrap_or_default(),
             data: purchase,
             labels,

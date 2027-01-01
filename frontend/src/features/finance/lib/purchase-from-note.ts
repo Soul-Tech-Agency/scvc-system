@@ -12,9 +12,10 @@ type DraftNote = PurchaseDraft["note"];
 type DraftItem = PurchaseDraft["items"][number];
 
 export const NOTE_HAS_PURCHASE = "invoice_has_purchase";
+export const NOTE_HAS_TITLE = "invoice_has_title";
 export const NOTE_IN_USE_CODES: readonly string[] = [
   NOTE_HAS_PURCHASE,
-  "invoice_has_title",
+  NOTE_HAS_TITLE,
   "invoice_linked_to_title",
   "invoice_operation_has_title",
 ];

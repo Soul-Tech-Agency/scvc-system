@@ -83,6 +83,7 @@ use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodCheck, PeriodTouch};
 use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -2471,7 +2472,7 @@ async fn insert_purchase_note(
          FROM finance.purchases p
          WHERE p.id = n.purchase_id AND n.company_id = $1 AND n.invoice_id = $2
            AND n.released_at IS NULL AND ",
-        lets_its_note_go!(),
+        lets_its_note_go!("purchase"),
     ))
     .bind(purchase.company_id())
     .bind(note.invoice_id)
@@ -2996,6 +2997,38 @@ async fn write_advance_parts(
     Ok(())
 }
 
+/// `insert_purchase_note`, for a purchase of supplies.
+async fn insert_input_purchase_note(
+    conn: &mut PgConnection,
+    purchase: &InputPurchase,
+    note: &PurchaseNote,
+) -> Result<(), RepositoryError> {
+    sqlx::query(concat!(
+        "UPDATE finance.input_purchase_fiscal_notes n SET released_at = now()
+         FROM finance.input_purchases p
+         WHERE p.id = n.input_purchase_id AND n.company_id = $1 AND n.invoice_id = $2
+           AND n.released_at IS NULL AND ",
+        lets_its_note_go!("input_purchase"),
+    ))
+    .bind(purchase.company_id())
+    .bind(note.invoice_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO finance.input_purchase_fiscal_notes
+           (input_purchase_id, company_id, invoice_id, number)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(purchase.id())
+    .bind(purchase.company_id())
+    .bind(note.invoice_id)
+    .bind(&note.number)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
 async fn write_input_purchase(
     conn: &mut PgConnection,
     change: &Stored<InputPurchase>,
@@ -3047,6 +3080,9 @@ async fn write_input_purchase(
             .bind(&packages)
             .execute(&mut *conn)
             .await?;
+            if let Some(note) = purchase.fiscal_note() {
+                insert_input_purchase_note(conn, purchase, note).await?;
+            }
         }
         Stored::Changed(purchase) => {
             let updated = sqlx::query(
@@ -3069,6 +3105,15 @@ async fn write_input_purchase(
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "input_purchases")?;
+            if purchase.status() == InputPurchaseStatus::Canceled {
+                sqlx::query(
+                    "UPDATE finance.input_purchase_fiscal_notes SET released_at = now()
+                     WHERE input_purchase_id = $1 AND released_at IS NULL",
+                )
+                .bind(purchase.id())
+                .execute(&mut *conn)
+                .await?;
+            }
         }
     }
     Ok(())

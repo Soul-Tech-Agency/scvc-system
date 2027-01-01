@@ -26,7 +26,6 @@ use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::purchase_request_directory::PurchaseRequestDirectory;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
-use crate::application::queries::operation::OperationKind;
 use crate::application::usecases::Ports;
 use crate::application::usecases::title::from_fiscal_note::{
     CreateTitleFromFiscalNoteRequest, CreateTitleFromFiscalNoteUseCase, ExistingTitle,
@@ -117,14 +116,7 @@ pub struct DraftRegisteredData {
 impl DraftRegisteredData {
     fn of(found: &Registered) -> Self {
         Self {
-            kind: match found.kind {
-                OperationKind::Purchase => "purchase",
-                OperationKind::Sale => "sale",
-                OperationKind::InputPurchase => "input_purchase",
-                OperationKind::Freight => "freight",
-                OperationKind::Title => "title",
-            }
-            .to_string(),
+            kind: found.kind.as_str().to_string(),
             id: found.id,
             label: found.label.clone(),
             date: found.date,
