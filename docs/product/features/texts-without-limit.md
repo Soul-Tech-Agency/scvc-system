@@ -47,7 +47,7 @@ All go to 10.000. It only widens: every row that passes still passes, and none c
 - **AC-1** Given a reason of 3.000 characters when undoing a movement, then it is saved whole and read whole on the movement, in the audit and in the export.
 - **AC-2** Given 10.001 characters, then 422 `invalid` on the field, "O motivo deve ter no máximo 10.000 caracteres." ("As observações devem…", "A descrição deve…"), nothing is saved, and the text stays on the screen. Part 4 stops at 5.000 with its patch's text, "O motivo é grande demais para guardar.".
 - **AC-3** No field of these shows a counter or a number, and none stops or cuts what is typed or pasted.
-- **AC-4** Where a text is shown in a line (a list, a card of the bell, a toast), it is cut with "…" (in the bell, after 3 lines); the record's page shows it whole.
+- **AC-4** Where a text is shown in a line (a list, a card of the bell, a toast), it is cut with "…" (in the bell, after 200 characters or 3 lines); the record's page shows it whole.
 - **AC-5** Texts that exist don't change. An account's name with 201 characters and a reason with 9 are still refused.
 - **AC-6** An integration key and the assistant have the same ceiling.
 - **AC-7** Given the version before is put back, then it opens every record, also those with a long text.
