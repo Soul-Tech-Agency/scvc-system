@@ -452,7 +452,9 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const opensInputPurchase = canStartInputPurchase(invoice, readablePurchases);
   const isFree = isGrainMerchant ? canStartPurchase(invoice, readablePurchases) : opensInputPurchase;
   const newPurchaseHref =
-    isGrainMerchant && isFree && canCreatePurchase ? `/comercial/compras/nova?nota=${invoice.id}` : null;
+    isGrainMerchant && isFree && canCreatePurchase && !noteImportFields(invoice).isEntry
+      ? `/comercial/compras/nova?nota=${invoice.id}`
+      : null;
   const newInputPurchaseHref =
     opensInputPurchase && canCreateInputPurchase ? `/financeiro/compras-de-insumos/nova?nota=${invoice.id}` : null;
   const newContractHref =

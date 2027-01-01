@@ -41,6 +41,7 @@ export type NoteImportFields = {
   purchase: NotePurchase | null | undefined;
   inputPurchase: NotePurchase | null | undefined;
   companyRole: string | null;
+  isEntry: boolean;
   linkSuggestion: ImportLinkSuggestion | null;
   duplicatas: NoteDuplicatas;
 };
@@ -138,6 +139,7 @@ export function noteImportFields(invoice: Invoice): NoteImportFields {
     purchase: purchaseOf("purchase", raw.purchase),
     inputPurchase: purchaseOf("input_purchase", raw.input_purchase),
     companyRole: text(raw.company_role),
+    isEntry: raw.is_entry === true,
     linkSuggestion: suggestionOf(raw.link_suggestion),
     duplicatas: duplicatasOf(raw.duplicatas),
   };

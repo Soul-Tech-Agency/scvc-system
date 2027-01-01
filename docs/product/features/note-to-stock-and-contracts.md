@@ -56,7 +56,7 @@ New pt-BR texts are proposed; the designer may adjust them.
 
 ### A. The purchase of supplies, filled in
 
-- **AC-1** Given S without a link, then its page offers "Registrar compra de insumos a partir da nota", beside what it offers today. Opening it and leaving writes nothing. It isn't offered for a CT-e, a note the company issued, an entry note, a removed note, one already used (AC-10), or to who lacks the permissions of AC-19.
+- **AC-1** Given S without a link, then its page offers "Registrar compra de insumos a partir da nota", beside what it offers today. Opening it and leaving writes nothing. It isn't offered for a CT-e, a note the company issued, an entry note (`is_entry`; when its XML can't be read, the form refuses it), one tied to a scale ticket (AC-12), a removed note, one already used (AC-10), or to who lacks the permissions of AC-19.
 - **AC-2** When it is opened, then "Registrar compra de insumos" says "Preenchido pela nota 5120. Confira antes de registrar: nada foi salvo ainda." and has:
 
 | Field | Filled with |
