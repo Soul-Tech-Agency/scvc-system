@@ -20,6 +20,8 @@ export const AWAITING_ENTRIES_TEXT =
 
 const CARRIER_FREIGHT_UNDONE = "O frete é removido e a conta dele também fica “Estornada”.";
 
+const noteFreed = (number: string) => `A nota ${number} fica livre para outra compra ou conta.`;
+
 export function reversibleEntry(movements: readonly Movement[] | undefined): Movement | null {
   return movements?.find((movement) => reversibleRecord(movement) === "input_purchase") ?? null;
 }
@@ -32,7 +34,7 @@ export function InputPurchaseReverse({
 }: {
   purchase: Pick<
     InputPurchase,
-    "id" | "title_id" | "title_has_settlements" | "purchase_request_number" | "freight_id"
+    "id" | "title_id" | "title_has_settlements" | "purchase_request_number" | "freight_id" | "fiscal_note"
   > | null;
   onClose: () => void;
   onReversed?: () => void;
@@ -61,6 +63,7 @@ export function InputPurchaseReverse({
       : [
           ...(INPUT_PURCHASE_UNDO_ASKS_REASON && purchase.freight_id !== null ? [CARRIER_FREIGHT_UNDONE] : []),
           ...(purchase.purchase_request_number ? [PURCHASE_REQUEST_TEXTS.undone(purchase.purchase_request_number)] : []),
+          ...(purchase.fiscal_note ? [noteFreed(purchase.fiscal_note.number)] : []),
         ];
   const missing =
     purchase !== null &&

@@ -13,7 +13,7 @@ import type { DetailedInvoice } from "../api/invoices";
 import { CHOOSE_ENTRY_TICKET, useNoteOfTicket, useTieTicket } from "../api/note-ticket";
 import { useOperation } from "../api/operations";
 import { invoiceHref, noteSummary } from "../lib/invoice-view";
-import { operationHref } from "../lib/labels";
+import { OPERATION_SEE_LABELS, operationHref } from "../lib/labels";
 import { hasCode, isNotFound } from "../lib/page-errors";
 import { TICKET_VALUE_ID } from "./invoice-details";
 import { InfoNotice, REFRESH_LABEL } from "./page-parts";
@@ -60,6 +60,14 @@ export function PurchaseNotice({ purchaseId }: { purchaseId: string }) {
       </p>
     </InfoNotice>
   );
+}
+
+export function inputPurchaseOfRefusal(problem: unknown) {
+  if (!isApiError(problem) || problem.code !== "invoice_has_purchase") return null;
+  const { input_purchase_id: id } = problem.details;
+  return typeof id === "string" ? (
+    <TextLink href={operationHref("input_purchase", id)}>{OPERATION_SEE_LABELS.purchase}</TextLink>
+  ) : null;
 }
 
 function TieTicketContent({
@@ -130,7 +138,13 @@ function TieTicketContent({
       <TicketWindowEnd
         missing={missing}
         problem={problem}
-        problemHelp={other ? <TextLink href={invoiceHref(other)}>{`Ver a nota ${other.number}`}</TextLink> : null}
+        problemHelp={
+          other ? (
+            <TextLink href={invoiceHref(other)}>{`Ver a nota ${other.number}`}</TextLink>
+          ) : (
+            inputPurchaseOfRefusal(problem)
+          )
+        }
         pending={tie.isPending}
         onLink={link}
         onClose={onClose}

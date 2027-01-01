@@ -22,7 +22,7 @@ type Note = ReturnType<typeof anInvoice>;
 
 const ID = "01960000-0000-7000-8000-0000000000e1";
 const PURCHASE_ID = "01960000-0000-7000-8000-0000000000f1";
-const REGISTER = "Registrar compra a partir da nota";
+const REGISTER = "Registrar compra de grão a partir da nota";
 const OPEN = "Abrir contrato com os dados da nota";
 const IF_GRAIN =
   "Se for grão, confira se esta venda ainda não tem contrato e crie um novo agora. Registre a compra de cada carga quando ela chegar.";

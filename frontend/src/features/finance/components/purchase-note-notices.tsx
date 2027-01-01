@@ -45,6 +45,10 @@ const TEXTS = {
   unverified: "Assinatura não verificada",
   weighedLoad:
     "Se esta carga passou na balança e o ticket já entrou no estoque, tire o ticket do estoque antes: senão ela entra duas vezes.",
+  askToUntie: "Você não pode desligar a nota do ticket: peça a quem pode editar notas e ver tickets.",
+  link: "Na página da nota, use “Vincular” ou, se ele não aparecer, “Editar”.",
+  linkOrAsk: "Na página da nota, use “Vincular”. Se ele não aparecer, peça a quem pode editar notas e ver compras.",
+  askToLink: "Para ligar a nota, peça a quem pode editar notas e ver compras.",
   onlyContract: "Salvar cria só o contrato. A compra de cada carga é registrada depois, quando ela chegar.",
 };
 
@@ -68,6 +72,18 @@ function useRefusedPurchasePath(error: unknown): string | null {
   return typeof id === "string" ? inputPurchasePath(id) : null;
 }
 
+function useRefusalAdvice(error: unknown): string | null {
+  const canEditNotes = useCan("invoice:update");
+  const canReadTickets = useCan("ticket:read");
+  const canReadPurchases = useCan("purchase:read");
+  const canReadInputPurchases = useCan("input_purchase:read");
+  if (!isApiError(error)) return null;
+  if (error.code === NOTE_HAS_TICKET) return canEditNotes && canReadTickets ? null : TEXTS.askToUntie;
+  if (error.code !== NOTE_SALE_HAS_PURCHASE) return null;
+  if (!canEditNotes) return TEXTS.askToLink;
+  return canReadPurchases && canReadInputPurchases ? TEXTS.link : TEXTS.linkOrAsk;
+}
+
 export function NoteNotOpened({
   noteId,
   error,
@@ -86,6 +102,7 @@ export function NoteNotOpened({
   onRetry: () => void;
 }) {
   const purchaseHref = useRefusedPurchasePath(error);
+  const advice = useRefusalAdvice(error);
   const missing = isNotFound(error);
   if (!missing && !(isApiError(error) && error.status === 422)) {
     return <ErrorAlert message={reading ? TEXTS.reading : TEXTS.unreadable} onRetry={onRetry} />;
@@ -96,6 +113,7 @@ export function NoteNotOpened({
       <TriangleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
         <span>{missing ? TEXTS.notFound : message}</span>
+        {advice ? <span>{advice}</span> : null}
         <span className="flex flex-wrap gap-2 max-md:w-full">
           <Button asChild variant="outline" className={button}>
             <Link href={missing ? INVOICES_PATH : invoicePath(noteId)}>{missing ? TEXTS.list : TEXTS.back}</Link>
@@ -256,11 +274,15 @@ const NOTE_REFUSALS: readonly string[] = [
 export function RefusedNoteLinks({ noteId, refusal }: { noteId: string; refusal: unknown }) {
   const { errors } = useFormState();
   const purchaseHref = useRefusedPurchasePath(refusal);
+  const advice = useRefusalAdvice(refusal);
   if (!isApiError(refusal) || !NOTE_REFUSALS.includes(refusal.code) || errors.root?.api?.type !== refusal.code) return null;
   return (
-    <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-      <OtherTabLink href={invoicePath(noteId)}>{TEXTS.back}</OtherTabLink>
-      {purchaseHref ? <OtherTabLink href={purchaseHref}>{TEXTS.seePurchase}</OtherTabLink> : null}
-    </p>
+    <div className="flex flex-col gap-1 text-sm">
+      {advice ? <p>{advice}</p> : null}
+      <p className="flex flex-wrap gap-x-4 gap-y-1">
+        <OtherTabLink href={invoicePath(noteId)}>{TEXTS.back}</OtherTabLink>
+        {purchaseHref ? <OtherTabLink href={purchaseHref}>{TEXTS.seePurchase}</OtherTabLink> : null}
+      </p>
+    </div>
   );
 }

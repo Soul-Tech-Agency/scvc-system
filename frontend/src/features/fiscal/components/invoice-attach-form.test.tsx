@@ -537,6 +537,33 @@ describe("InvoiceEditPage", () => {
       await waitFor(() => expect(bodies).toEqual([{ number: "4822" }]));
     });
 
+    it.each<[string, string[], string]>([
+      ["undo it", ["input_purchase:read", "movement:read", "movement:create"], HAS_PURCHASE],
+      [
+        "only see it",
+        ["input_purchase:read"],
+        "Esta nota já tem uma compra. Para usar a nota de novo, peça a quem pode estornar a compra.",
+      ],
+    ])("keeps and links only the purchase of supplies opened from the note, for who can %s (#184, AC-16)", async (_who, permissions, text) => {
+      const bodies = serveNote(noteWith({ ...free, input_purchase: { ...fromNote, id: "ip1", status: "registered" } }));
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId="p-other" />, {
+        membership: restrictedTo("invoice:read", "invoice:update", ...permissions),
+      });
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.getByText("Compra de insumos de 28/10/2026")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Ver a compra" })).toHaveAttribute(
+        "href",
+        "/financeiro/compras-de-insumos/ip1",
+      );
+      expect(linkField()).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() =>
+        expect(bodies).toEqual([{ operation: "input_purchase", operation_id: "ip1", expected_operation_id: null }]),
+      );
+    });
+
     it("links a note imported again only to its own purchase, whatever the address says", async () => {
       const bodies = serveNote(noteWith({ ...free, purchase: fromNote }));
       renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId="p-other" />);
