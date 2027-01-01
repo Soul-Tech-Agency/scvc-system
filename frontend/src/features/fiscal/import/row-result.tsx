@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { TextLink } from "@/components/shared/text-link";
+import { shortText } from "@/lib/short-text";
 
 import type { ImportRowData } from "./api-types";
 import { IMPORT_TEXTS } from "./import-texts";
@@ -51,7 +52,7 @@ function attachedLine(row: ImportRowData, ctx: ResultContext, prefix: string): R
     return (
       <>
         {prefix} a conta{" "}
-        <TextLink href={titleHref(list[0].title_id)}>{list[0].description}</TextLink>
+        <TextLink href={titleHref(list[0].title_id)}>{shortText(list[0].description ?? "")}</TextLink>
       </>
     );
   }
@@ -61,7 +62,7 @@ function attachedLine(row: ImportRowData, ctx: ResultContext, prefix: string): R
       {list.map((item, index) => (
         <span key={item.title_id}>
           {index > 0 ? ", " : ""}
-          <TextLink href={titleHref(item.title_id)}>{item.description}</TextLink>
+          <TextLink href={titleHref(item.title_id)}>{shortText(item.description ?? "")}</TextLink>
         </span>
       ))}
     </>

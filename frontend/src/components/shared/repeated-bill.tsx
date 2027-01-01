@@ -2,6 +2,7 @@ import type { NegativeBalanceContent } from "@/components/shared/negative-balanc
 import { isApiError } from "@/lib/api/api-error";
 import type { components } from "@/lib/api/schema";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { shortText } from "@/lib/short-text";
 
 type RepeatedBill = components["schemas"]["ErrorDuplicateTitle"];
 
@@ -23,7 +24,7 @@ export function repeatedBillContent(refusal: unknown): NegativeBalanceContent {
         <span className="block">Já existe conta do mesmo parceiro, com o mesmo valor e o mesmo vencimento:</span>
         {bills.map((bill, index) => (
           <span key={bill.id ?? index} className="mt-2 block break-words font-medium text-foreground">
-            {`${bill.description ?? HIDDEN_BILL}: ${formatMoney(bill.amount)}, vencimento em ${formatCalendarDate(bill.due_on)}`}
+            {`${shortText(bill.description ?? HIDDEN_BILL)}: ${formatMoney(bill.amount)}, vencimento em ${formatCalendarDate(bill.due_on)}`}
           </span>
         ))}
         <span className="mt-2 block">Se for outra conta, salve assim mesmo.</span>
