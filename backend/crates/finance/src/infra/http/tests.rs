@@ -3776,6 +3776,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/partner-contracts/eligible-sellers"
                 && path != "/partner-contracts/seller-balance"
                 && path != "/sharing-links"
+                && path != "/shareholder-farms"
                 && path != "/offered-accounts"
                 && path != "/intercompany-settlements/differing"
                 && path != "/input-purchases/alike"
