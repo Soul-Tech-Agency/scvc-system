@@ -23,6 +23,7 @@ export type NoteDuplicatasTitle = {
 };
 
 export type NotePurchase = {
+  operation: "purchase" | "input_purchase";
   id: string | null;
   purchasedOn: string | null;
   status: string | null;
@@ -38,7 +39,9 @@ export type NoteImportFields = {
   protocol: string | null;
   title: NoteDuplicatasTitle | null;
   purchase: NotePurchase | null | undefined;
+  inputPurchase: NotePurchase | null | undefined;
   companyRole: string | null;
+  isEntry: boolean;
   linkSuggestion: ImportLinkSuggestion | null;
   duplicatas: NoteDuplicatas;
 };
@@ -91,12 +94,13 @@ function titleOf(value: unknown): NoteDuplicatasTitle | null {
   return null;
 }
 
-function purchaseOf(value: unknown): NotePurchase | null | undefined {
+function purchaseOf(operation: NotePurchase["operation"], value: unknown): NotePurchase | null | undefined {
   if (value === undefined) return undefined;
   const raw = record(value);
   const id = text(raw.id);
   if (id === null && raw.hidden !== true) return null;
   return {
+    operation,
     id,
     purchasedOn: text(raw.purchased_on),
     status: text(raw.status),
@@ -132,8 +136,10 @@ export function noteImportFields(invoice: Invoice): NoteImportFields {
     signatureKeptAt: text(raw.signature_kept_at),
     protocol: protocolOf(raw.protocol),
     title: titleOf(raw.title),
-    purchase: purchaseOf(raw.purchase),
+    purchase: purchaseOf("purchase", raw.purchase),
+    inputPurchase: purchaseOf("input_purchase", raw.input_purchase),
     companyRole: text(raw.company_role),
+    isEntry: raw.is_entry === true,
     linkSuggestion: suggestionOf(raw.link_suggestion),
     duplicatas: duplicatasOf(raw.duplicatas),
   };

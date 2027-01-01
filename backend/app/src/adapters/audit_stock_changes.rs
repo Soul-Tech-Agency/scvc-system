@@ -148,6 +148,12 @@ mod tests {
     ) {
         audit::migrate(&pool).await.unwrap();
         audit::ensure_partitions(pool.clone(), None).await.unwrap();
+        sqlx::query(
+            "CREATE TABLE audit.change_records_older PARTITION OF audit.change_records DEFAULT",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let (company_id, owner, ana) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let by_ana = CallerKind::User(ana);
         let by_key = CallerKind::Integration(Uuid::now_v7());

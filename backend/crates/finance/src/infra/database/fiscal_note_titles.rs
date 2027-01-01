@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::nfe::CompanyRole;
+use shared_kernel::nfe::{AccessKey, CompanyRole};
 use shared_kernel::period_lock::share_periods;
 use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::competence::closed_among;
 use super::title_repository::PgTitleRepository;
 use super::unit_of_work::{PgUnitOfWork, write_title};
+use crate::application::ports::fiscal_note_reader::{NoteOperationKind, NotePurchase};
 use crate::application::queries::fiscal_note::{
     FiscalNotePurchase, FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
 };
@@ -25,22 +26,28 @@ use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 
-/// Whether the purchase `p` no longer uses its note: canceled, or undone and without a bill. One
-/// undone while its bill was being paid stays `reverted`, also after that payment is reversed and
-/// takes the bill with it.
+/// Whether the purchase `p`, of bills of `$origin`, no longer uses its note: canceled, or undone and
+/// without a bill. One undone while its bill was being paid stays `reverted`, also after that
+/// payment is reversed and takes the bill with it.
 macro_rules! lets_its_note_go {
-    () => {
-        "(p.status = 'canceled' OR (p.status = 'reverted' AND NOT EXISTS (
+    ($origin:literal) => {
+        concat!(
+            "(p.status = 'canceled' OR (p.status = 'reverted' AND NOT EXISTS (
             SELECT 1 FROM finance.titles b
-            WHERE b.origin = 'purchase' AND b.origin_id = p.id
+            WHERE b.origin = '",
+            $origin,
+            "' AND b.origin_id = p.id
               AND b.deleted_at IS NULL AND b.reversed_by_offset_id IS NULL)))"
+        )
     };
 }
 
 pub(super) use lets_its_note_go;
+
+/// The status, of grain and of supplies, of a purchase that lets its note go.
+const CANCELED: &str = "canceled";
 
 /// The unique index that keeps one live title per note (M2).
 pub const TITLES_FISCAL_INVOICE_KEY: &str = "titles_fiscal_invoice_key";
@@ -60,34 +67,69 @@ async fn live_title_id(
     .await?)
 }
 
+macro_rules! purchase_of_note {
+    ($purchases:literal, $notes:literal, $id:literal, $origin:literal) => {
+        concat!(
+            "WITH holding AS (
+           SELECT n.",
+            $id,
+            " AS purchase_id FROM finance.",
+            $notes,
+            " n
+           JOIN finance.",
+            $purchases,
+            " p ON p.id = n.",
+            $id,
+            "
+           WHERE n.company_id = $1 AND n.invoice_id = $2 AND n.released_at IS NULL
+             AND NOT ",
+            lets_its_note_go!($origin),
+            ")
+         SELECT p.id, p.purchased_on,
+                CASE WHEN ",
+            lets_its_note_go!($origin),
+            " THEN 'canceled' ELSE p.status END,
+                EXISTS (SELECT 1 FROM finance.",
+            $notes,
+            " n
+                        WHERE n.",
+            $id,
+            " = p.id AND n.invoice_id = $2)
+         FROM finance.",
+            $purchases,
+            " p
+         WHERE p.company_id = $1 AND p.id = COALESCE((SELECT purchase_id FROM holding), $3)"
+        )
+    };
+}
+
+const GRAIN: &str = purchase_of_note!(
+    "purchases",
+    "purchase_fiscal_notes",
+    "purchase_id",
+    "purchase"
+);
+const SUPPLIES: &str = purchase_of_note!(
+    "input_purchases",
+    "input_purchase_fiscal_notes",
+    "input_purchase_id",
+    "input_purchase"
+);
+
+/// `sql` is `GRAIN` or `SUPPLIES`.
 async fn purchase_of_note(
     conn: &mut PgConnection,
+    sql: &'static str,
     company_id: Uuid,
     invoice_id: Uuid,
     linked: Option<Uuid>,
 ) -> Result<Option<FiscalNotePurchase>, RepositoryError> {
-    let row: Option<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(concat!(
-        "WITH holding AS (
-           SELECT n.purchase_id FROM finance.purchase_fiscal_notes n
-           JOIN finance.purchases p ON p.id = n.purchase_id
-           WHERE n.company_id = $1 AND n.invoice_id = $2 AND n.released_at IS NULL
-             AND NOT ",
-        lets_its_note_go!(),
-        ")
-         SELECT p.id, p.purchased_on,
-                CASE WHEN ",
-        lets_its_note_go!(),
-        " THEN 'canceled' ELSE p.status END,
-                EXISTS (SELECT 1 FROM finance.purchase_fiscal_notes n
-                        WHERE n.purchase_id = p.id AND n.invoice_id = $2)
-         FROM finance.purchases p
-         WHERE p.company_id = $1 AND p.id = COALESCE((SELECT purchase_id FROM holding), $3)",
-    ))
-    .bind(company_id)
-    .bind(invoice_id)
-    .bind(linked)
-    .fetch_optional(&mut *conn)
-    .await?;
+    let row: Option<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(sql)
+        .bind(company_id)
+        .bind(invoice_id)
+        .bind(linked)
+        .fetch_optional(&mut *conn)
+        .await?;
     Ok(row.map(
         |(id, purchased_on, status, opened_from_note)| FiscalNotePurchase {
             id,
@@ -102,15 +144,22 @@ async fn purchase_using(
     conn: &mut PgConnection,
     company_id: Uuid,
     invoice_id: Uuid,
-    linked: Option<Uuid>,
-) -> Result<Option<Uuid>, RepositoryError> {
-    Ok(
-        match purchase_of_note(conn, company_id, invoice_id, linked).await? {
-            Some(purchase) if purchase.status == CommercialStatus::Canceled.as_str() => None,
-            Some(purchase) => Some(purchase.id),
-            None => linked,
-        },
-    )
+    linked: Option<NotePurchase>,
+) -> Result<Option<NotePurchase>, RepositoryError> {
+    let mut found = false;
+    for (kind, sql) in [
+        (NoteOperationKind::Purchase, GRAIN),
+        (NoteOperationKind::InputPurchase, SUPPLIES),
+    ] {
+        let linked = linked.filter(|linked| linked.0 == kind).map(|(_, id)| id);
+        if let Some(purchase) = purchase_of_note(conn, sql, company_id, invoice_id, linked).await? {
+            if purchase.status != CANCELED {
+                return Ok(Some((kind, purchase.id)));
+            }
+            found = true;
+        }
+    }
+    Ok(linked.filter(|_| !found))
 }
 
 pub struct PgFiscalNoteTitles {
@@ -156,8 +205,8 @@ impl FiscalNoteTitleRepository for PgFiscalNoteTitles {
         &self,
         company_id: Uuid,
         invoice_id: Uuid,
-        linked: Option<Uuid>,
-    ) -> Result<Option<Uuid>, RepositoryError> {
+        linked: Option<NotePurchase>,
+    ) -> Result<Option<NotePurchase>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
         purchase_using(&mut conn, company_id, invoice_id, linked).await
     }
@@ -202,11 +251,26 @@ impl FiscalNoteTitleLock for PgFiscalNoteTitleLock {
         live_title_id(&mut self.tx, self.company_id, self.invoice_id).await
     }
 
+    async fn hold_sales(&mut self, keys: &[AccessKey]) -> Result<(), RepositoryError> {
+        let keys: BTreeSet<String> = keys
+            .iter()
+            .map(|key| format!("nfe-sale:{}:{}", self.company_id, key.as_str()))
+            .collect();
+        for key in keys {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(key)
+                .execute(&mut *self.tx)
+                .await?;
+        }
+        Ok(())
+    }
+
     async fn purchase_using(
         &mut self,
-        linked: Option<Uuid>,
-    ) -> Result<Option<Uuid>, RepositoryError> {
-        purchase_using(&mut self.tx, self.company_id, self.invoice_id, linked).await
+        invoice_id: Uuid,
+        linked: Option<NotePurchase>,
+    ) -> Result<Option<NotePurchase>, RepositoryError> {
+        purchase_using(&mut self.tx, self.company_id, invoice_id, linked).await
     }
 
     async fn create(
@@ -439,5 +503,16 @@ pub async fn find_purchase_of_note(
     linked: Option<Uuid>,
 ) -> Result<Option<FiscalNotePurchase>, RepositoryError> {
     let mut conn = pool.acquire().await?;
-    purchase_of_note(&mut conn, company_id, invoice_id, linked).await
+    purchase_of_note(&mut conn, GRAIN, company_id, invoice_id, linked).await
+}
+
+/// `find_purchase_of_note`, for the purchases of supplies (#184).
+pub async fn find_input_purchase_of_note(
+    pool: &PgPool,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    linked: Option<Uuid>,
+) -> Result<Option<FiscalNotePurchase>, RepositoryError> {
+    let mut conn = pool.acquire().await?;
+    purchase_of_note(&mut conn, SUPPLIES, company_id, invoice_id, linked).await
 }

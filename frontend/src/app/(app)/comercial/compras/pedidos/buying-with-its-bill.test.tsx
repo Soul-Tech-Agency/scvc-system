@@ -5,8 +5,8 @@ import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskRouteView } from "@/app/(app)/tarefas/[id]/task-route-view";
-import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/test/factories";
-import { serveCategories, servePartners } from "@/features/finance/test/helpers";
+import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle, anInputPurchase, someSettings } from "@/features/finance/test/factories";
+import { serveCategories, servePartners, serveProducts, serveSettings as serveFinanceSettings } from "@/features/finance/test/helpers";
 import type { BuyBody, PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, aMark, aQuote, anApproval, quoting } from "@/features/procurement/test/factories";
 import { BUYER, errorJson, member, renderPage, serveMe, serveNames, serveSettings } from "@/features/procurement/test/helpers";
@@ -15,8 +15,9 @@ import { serveAreas, serveMemberNames, serveSectors } from "@/features/tasks/tes
 import { serveTask } from "@/features/tasks/test/render-page";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { productQueryOptions } from "@/lib/records/products";
 import { seriousAxeViolations } from "@/test/axe";
-import { aCompany, aPartner } from "@/test/factories";
+import { aCompany, aPartner, aProduct } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -55,6 +56,31 @@ const BILL = {
   purchase_request_version: 4,
 };
 
+const STOCK_BLOCK = "Compra de insumos (opcional)";
+const STOCK_FILL_IN = "Preencha, ou deixe tudo em branco.";
+const STOCK_CLEAR = "Deixar tudo em branco";
+const STOCK_PERMISSIONS = [...PERMISSIONS, "input_purchase:create", "input_purchase:read", "product:read"];
+const MARIA = member(STOCK_PERMISSIONS);
+const FERTILIZER = aProduct({ id: "product-1", name: "Adubo Exemplo", category: "fertilizer", subcategory: null });
+const ofStock = (order: PurchaseRequest): PurchaseRequest => ({
+  ...order,
+  item: "Adubo Exemplo",
+  quantity: "2000",
+  unit: "kilogram",
+  product_id: FERTILIZER.id,
+  product_name: FERTILIZER.name,
+});
+const inputPurchase = (awaits_delivery: boolean) => ({
+  supplier_id: PARTNER_ID,
+  purchased_on: todayInBrasilia(),
+  category_id: EXPENSE_ID,
+  items: [{ product_id: FERTILIZER.id, quantity: 2_000_000, cost: 41_000 }],
+  awaits_delivery,
+  installments: [{ due_on: "2026-11-10", amount: 41_000 }],
+  purchase_request_id: "request-12",
+  purchase_request_version: 4,
+});
+
 const gloves = (overrides: Partial<PurchaseRequest> = {}) =>
   quoting({
     item: "Luva de raspa",
@@ -84,8 +110,8 @@ function bought(order: PurchaseRequest, body: Partial<BuyBody> = {}): PurchaseRe
   };
 }
 
-function launched(order: PurchaseRequest): PurchaseRequest {
-  const expense = { origin: "title", origin_id: "title-1", amount: order.choice?.amount ?? 0, recorded: true, payment: "open" } as const;
+function launched(order: PurchaseRequest, origin: "title" | "input_purchase" = "title"): PurchaseRequest {
+  const expense = { origin, origin_id: "title-1", amount: order.choice?.amount ?? 0, recorded: true, payment: "open" as const };
   return { ...order, pending_expense: false, expense };
 }
 
@@ -109,6 +135,7 @@ function serveOrder(order: PurchaseRequest, answers: { buy?: Answer; bill?: Answ
     log: [] as string[],
     buys: [] as unknown[],
     bills: [] as unknown[],
+    inputs: [] as unknown[],
     keys: [] as (string | null)[],
   };
   server.use(
@@ -137,6 +164,15 @@ function serveOrder(order: PurchaseRequest, answers: { buy?: Answer; bill?: Answ
       return reply(answers.bill ?? "saves", () => {
         world.order = launched(world.order);
         return aTitle();
+      });
+    }),
+    mswHttp.post(`${API_URL}/input-purchases`, async ({ request }) => {
+      world.log.push("bill");
+      world.inputs.push(await request.json());
+      world.keys.push(request.headers.get("Idempotency-Key"));
+      return reply(answers.bill ?? "saves", () => {
+        world.order = launched(world.order, "input_purchase");
+        return anInputPurchase();
       });
     }),
   );
@@ -194,6 +230,13 @@ async function fill(dialog: Opened, { supplier = true, category = true, due = "1
     await userEvent.click(await screen.findByRole("option", { name: /^Energia/ }));
   }
   if (due) await userEvent.type(dialog.getByRole("textbox", { name: "Vencimento" }), due);
+}
+
+async function fillStock(dialog: Opened, arrival = "Já chegou", quantity = "2000") {
+  await dialog.findByRole("group", { name: STOCK_BLOCK });
+  await fill(dialog);
+  await userEvent.type(dialog.getByRole("textbox", { name: "Quantidade" }), quantity);
+  await userEvent.click(dialog.getByRole("radio", { name: arrival }));
 }
 
 const mark = (dialog: Opened) => userEvent.click(dialog.getByRole("button", { name: "Marcar compra" }));
@@ -647,10 +690,215 @@ describe("marking a purchase with its bill", () => {
     expect(dialog.queryByRole("group", { name: BLOCK })).not.toBeInTheDocument();
   });
 
-  it("leaves the order of a stock product as today", async () => {
-    serveOrder(gloves({ product_id: "product-1", product_name: "Adubo Exemplo" }));
-    showOrder();
-    const dialog = await fromOrder();
-    expect(dialog.queryByRole("group", { name: BLOCK })).not.toBeInTheDocument();
+  describe("of a stock product", () => {
+    beforeEach(() => {
+      serveFinanceSettings(someSettings({ input_receipts_active: true }));
+      serveProducts([FERTILIZER]);
+    });
+
+    const expectTodaysWindow = async (dialog: Opened, world: ReturnType<typeof serveOrder>) => {
+      expect(dialog.queryByRole("group", { name: STOCK_BLOCK })).not.toBeInTheDocument();
+      expect(dialog.queryByRole("group", { name: BLOCK })).not.toBeInTheDocument();
+      expect(dialog.queryByText("O insumo já chegou?")).not.toBeInTheDocument();
+      expect(dialog.getByText(AS_TODAY)).not.toHaveAttribute("role");
+      await mark(dialog);
+      await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada."));
+      expect([world.bills, world.inputs]).toEqual([[], []]);
+    };
+
+    it("asks the quantity in the product's unit and whether it came, with nothing marked (AC-10)", async () => {
+      serveOrder(ofStock(gloves()));
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      const block = within(await dialog.findByRole("group", { name: STOCK_BLOCK }));
+      expect(dialog.getByRole("group", { name: STOCK_BLOCK })).toHaveAccessibleDescription(/como um combustível posto direto em um carro/);
+      const quantity = block.getByRole("textbox", { name: "Quantidade" });
+      expect(quantity).toHaveValue("");
+      expect(quantity).toHaveAccessibleDescription(
+        /^O pedido foi de 2\.000\squilos\. Digite a quantidade na unidade do estoque: quilos\.$/,
+      );
+      expect(block.getByRole("group", { name: "O insumo já chegou?" })).toBeInTheDocument();
+      for (const radio of block.getAllByRole("radio")) expect(radio).not.toBeChecked();
+      expect(block.queryByRole("button", { name: STOCK_CLEAR })).not.toBeInTheDocument();
+      expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+    });
+
+    it.each([
+      ["Já chegou", false, "O insumo entra no estoque com a data da compra."],
+      ["Ainda não chegou", true, "O estoque só aumenta quando a chegada for registrada em “Receber”."],
+    ])("registers the purchase of inputs with “%s” (AC-10)", async (arrival, awaits, effect) => {
+      const world = serveOrder(ofStock(gloves()));
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      await fillStock(dialog, arrival);
+      expect(dialog.getByText(`${withBill("R$ 410,00")} ${effect}`)).toHaveAttribute("role", "status");
+      await mark(dialog);
+      expect(await screen.findByRole("link", { name: "Ver a compra de insumos" })).toBeInTheDocument();
+      expect(world.buys).toEqual([{ quote_id: "quote-a", bought_by: "Ana", version: 3 }]);
+      expect(world.inputs).toEqual([inputPurchase(awaits)]);
+      expect(world.keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(world.bills).toEqual([]);
+      expect(vi.mocked(notify.success).mock.calls).toEqual([["Compra marcada e compra de insumos registrada."]]);
+    });
+
+    it.each(PLACES)("works the same from %s (AC-10)", async (_name, ui, order, open) => {
+      const world = serveOrder(ofStock(order));
+      renderPage(ui, { membership: MARIA });
+      const dialog = await open();
+      await fillStock(dialog, "Ainda não chegou");
+      await mark(dialog);
+      await waitFor(() => expect(world.inputs).toEqual([inputPurchase(true)]));
+    });
+
+    it("is today's purchase with everything empty (AC-10)", async () => {
+      const world = serveOrder(ofStock(gloves()));
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      await dialog.findByRole("group", { name: STOCK_BLOCK });
+      await mark(dialog);
+      expect(await screen.findByRole("heading", { name: "Falta lançar" })).toBeInTheDocument();
+      expect([world.bills, world.inputs]).toEqual([[], []]);
+      expect(vi.mocked(notify.success).mock.calls).toEqual([["Compra marcada."]]);
+    });
+
+    it("asks for the rest and saves nothing with only the arrival, and empties all together", async () => {
+      const world = serveOrder(ofStock(gloves()));
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      await userEvent.click(await dialog.findByRole("radio", { name: "Já chegou" }));
+      await mark(dialog);
+      expect(await dialog.findAllByText(STOCK_FILL_IN)).toHaveLength(4);
+      expect(world.buys).toEqual([]);
+      await userEvent.click(dialog.getByRole("button", { name: STOCK_CLEAR }));
+      expect(dialog.queryByText(STOCK_FILL_IN)).not.toBeInTheDocument();
+      expect(dialog.getByRole("radio", { name: "Já chegou" })).not.toBeChecked();
+      await mark(dialog);
+      await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada."));
+      expect(world.inputs).toEqual([]);
+    });
+
+    it("refuses a quantity of zero, the purchase included", async () => {
+      const world = serveOrder(ofStock(gloves()));
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      await fillStock(dialog, "Já chegou", "0");
+      await mark(dialog);
+      expect(await dialog.findByText("A quantidade deve ser maior que zero.")).toBeInTheDocument();
+      expect([world.buys, world.inputs]).toEqual([[], []]);
+    });
+
+    it("keeps the purchase when the purchase of inputs is refused, and offers its form (AC-10)", async () => {
+      const message = "Ainda não é possível registrar uma compra que não chegou.";
+      const world = serveOrder(ofStock(gloves()), { bill: () => refuse(422, "input_receipt_unavailable", message) });
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      await fillStock(dialog, "Ainda não chegou");
+      await mark(dialog);
+      await waitFor(() =>
+        expect(notify.error).toHaveBeenCalledWith(
+          `A compra foi marcada, mas a compra de insumos não foi registrada: ${message}`,
+          LAUNCH,
+        ),
+      );
+      expect(world.order.status).toBe("bought");
+      vi.mocked(notify.error).mock.calls[0][1]?.action?.onClick();
+      expect(router.push).toHaveBeenCalledWith("/financeiro/compras-de-insumos/nova?pedido=request-12");
+    });
+
+    it("rereads the order when only the answer of the purchase of inputs fell, and sends no second one (AC-10)", async () => {
+      const world = serveOrder(ofStock(gloves()), { bill: "saves and is lost" });
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      await fillStock(dialog);
+      await mark(dialog);
+      await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada e compra de insumos registrada."));
+      expect(world.inputs).toHaveLength(1);
+      expect(notify.error).not.toHaveBeenCalled();
+    });
+
+    it("registers nothing for the purchase of another store made meanwhile", async () => {
+      const world = serveOrder(ofStock(gloves()));
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      await fillStock(dialog);
+      world.order = bought(ofStock(gloves()), { quote_id: "quote-a", store_name: "Loja Dois" });
+      await mark(dialog);
+      await waitFor(() =>
+        expect(notify.error).toHaveBeenCalledWith(
+          "A compra de insumos não foi registrada, porque a compra marcada no pedido é outra: Loja Dois, cotação de R$\u00a0410,00.",
+          LAUNCH,
+        ),
+      );
+      expect(world.inputs).toEqual([]);
+    });
+
+    it.each(["input_purchase:create", "partner:read", "category:read", "product:read"])(
+      "is today's window without %s (AC-11)",
+      async (permission) => {
+        const world = serveOrder(ofStock(gloves()));
+        showOrder(member(STOCK_PERMISSIONS.filter((each) => each !== permission)));
+        await expectTodaysWindow(await fromOrder(), world);
+      },
+    );
+
+    it("is today's window when the product can't be read", async () => {
+      serveProducts([]);
+      const world = serveOrder(ofStock(gloves()));
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      await waitFor(() => expect(dialog.queryByText("Carregando…")).not.toBeInTheDocument());
+      await expectTodaysWindow(dialog, world);
+    });
+
+    it("is today's window for grain, which no purchase of inputs accepts", async () => {
+      serveProducts([{ ...FERTILIZER, category: "grain", subcategory: "soybean" }]);
+      const world = serveOrder(ofStock(gloves()));
+      const { queryClient } = showOrder(MARIA);
+      const dialog = await fromOrder();
+      await waitFor(() => expect(queryClient.getQueryData(productQueryOptions(FERTILIZER.id).queryKey)).toBeDefined());
+      await waitFor(() => expect(dialog.queryByText("Carregando…")).not.toBeInTheDocument());
+      await expectTodaysWindow(dialog, world);
+    });
+
+    it("shows no loading while the receiving is off, even with the product being read elsewhere", async () => {
+      serveFinanceSettings(someSettings({ input_receipts_active: false }));
+      server.use(
+        mswHttp.get(`${API_URL}/products/${FERTILIZER.id}`, async () => {
+          await delay("infinite");
+        }),
+      );
+      const world = serveOrder(ofStock(gloves()));
+      const { queryClient } = showOrder(MARIA);
+      void queryClient.prefetchQuery(productQueryOptions(FERTILIZER.id));
+      const dialog = await fromOrder();
+      expect(dialog.queryByText("Carregando…")).not.toBeInTheDocument();
+      await expectTodaysWindow(dialog, world);
+    });
+
+    it.each(PLACES)("is today's window from %s while the receiving is off", async (_name, ui, order, open) => {
+      serveFinanceSettings(someSettings({ input_receipts_active: false }));
+      const world = serveOrder(ofStock(order));
+      renderPage(ui, { membership: MARIA });
+      await expectTodaysWindow(await open(), world);
+    });
+
+    it("is today's window while the server doesn't tell about the receiving", async () => {
+      serveFinanceSettings(someSettings());
+      const world = serveOrder(ofStock(gloves()));
+      showOrder(MARIA);
+      await expectTodaysWindow(await fromOrder(), world);
+    });
+
+    it("keeps the bill of an order without a stock product as it was, with the receiving on", async () => {
+      const world = serveOrder(gloves());
+      showOrder(MARIA);
+      const dialog = await fromOrder();
+      expect(dialog.getByRole("group", { name: BLOCK })).toBeInTheDocument();
+      expect(dialog.queryByText("O insumo já chegou?")).not.toBeInTheDocument();
+      await fill(dialog);
+      await mark(dialog);
+      await waitFor(() => expect(world.bills).toEqual([BILL]));
+      expect(world.inputs).toEqual([]);
+    });
   });
 });

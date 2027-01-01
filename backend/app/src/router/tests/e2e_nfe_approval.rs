@@ -209,9 +209,14 @@ pub(super) async fn journey_in(
     ] {
         patch(path, body).await;
     }
-    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
-        .await
-        .unwrap();
+    weighing::request_ticket_stock(
+        api.pool.clone(),
+        closed_months(&api.pool),
+        note_supplies(&api.pool),
+        None,
+    )
+    .await
+    .unwrap();
     api.dispatcher.deliver_pending().await;
     let purchase = post("/purchases", json!({ "producer_id": producer, "product_id": soy, "quantity": 30_000_000, "purchased_on": today.to_string(), "harvest_id": harvest })).await;
     api.dispatcher.deliver_pending().await;
@@ -261,9 +266,14 @@ pub(super) async fn journey_in(
     ] {
         patch(path, body).await;
     }
-    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
-        .await
-        .unwrap();
+    weighing::request_ticket_stock(
+        api.pool.clone(),
+        closed_months(&api.pool),
+        note_supplies(&api.pool),
+        None,
+    )
+    .await
+    .unwrap();
     api.dispatcher.deliver_pending().await;
     let (_, _, sales) = api
         .call(

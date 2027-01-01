@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
+use shared_kernel::nfe::Duplicata;
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 
 use super::import_repository::{KeyedNote, NoteOutcome, NoteWrite, TitleGuard};
@@ -65,6 +66,8 @@ pub struct InvoiceFilter {
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
     pub ticket_id: Option<Uuid>,
+    /// The removed notes too.
+    pub with_removed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -273,6 +276,13 @@ pub trait InvoiceRepository: Send + Sync {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, ReceivedDetails>, RepositoryError>;
 
+    /// The duplicatas kept with a received note, in the order it printed them.
+    async fn duplicatas(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Vec<Duplicata>, RepositoryError>;
+
     async fn linked_operations(
         &self,
         company_id: Uuid,
@@ -351,8 +361,8 @@ pub trait InvoiceRepository: Send + Sync {
     ) -> Result<(), RepositoryError>;
 
     /// Saves what a person changed in a received note: its data when `typed`, and its link when it
-    /// comes with the `guard`, asked under the note's lock. `expected` is the operation the person
-    /// saw (`check_expected_link`).
+    /// comes with the `guard`, asked under the locks of the note and of its ticket. `expected` is the
+    /// operation the person saw (`check_expected_link`).
     async fn save_received(
         &self,
         invoice: &Invoice,
@@ -380,12 +390,14 @@ pub trait InvoiceRepository: Send + Sync {
     ) -> Result<Option<NoteTicket>, RepositoryError>;
 
     /// Ties a received note to `ticket`, or unties it; a conflict when its ticket is no longer
-    /// `previous`, and refused when another note has `ticket` (`ticket_has_invoice`).
+    /// `previous`, and refused when another note has `ticket` (`ticket_has_invoice`). `guard` is
+    /// asked about a tie under the locks of the note and of the ticket.
     async fn save_ticket(
         &self,
         invoice: &Invoice,
         previous: Option<Uuid>,
         ticket: Option<&NoteTicket>,
+        guard: Option<&dyn TitleGuard>,
         action: &ActionPerformed,
     ) -> Result<(), UseCaseError>;
 

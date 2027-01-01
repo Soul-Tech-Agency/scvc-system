@@ -6,11 +6,13 @@ use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
+use shared_kernel::nfe::Duplicata;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
+use crate::application::repositories::traits::import_repository::TitleGuard;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
     NoteTicket, RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile, check_expected_link,
@@ -58,6 +60,7 @@ pub struct FakeInvoiceRepository {
     corrections: Mutex<Vec<(InvoiceCorrection, Option<String>)>>,
     voidings: Mutex<Vec<(NumberVoiding, Option<String>)>>,
     tickets: Mutex<HashMap<Uuid, NoteTicket>>,
+    duplicatas: Mutex<HashMap<Uuid, Vec<Duplicata>>>,
 }
 
 fn in_range(note: &Invoice, company_id: Uuid, range: &NumberRange) -> bool {
@@ -92,6 +95,14 @@ impl FakeInvoiceRepository {
 
     pub fn with_details(self, invoice_id: Uuid, details: ReceivedDetails) -> Self {
         self.details.lock().unwrap().insert(invoice_id, details);
+        self
+    }
+
+    pub fn with_duplicatas(self, invoice_id: Uuid, duplicatas: Vec<Duplicata>) -> Self {
+        self.duplicatas
+            .lock()
+            .unwrap()
+            .insert(invoice_id, duplicatas);
         self
     }
 
@@ -298,7 +309,8 @@ impl InvoiceRepository for FakeInvoiceRepository {
         let mut invoices: Vec<Invoice> = self
             .all()
             .into_iter()
-            .filter(|invoice| invoice.company_id() == company_id && !invoice.is_removed())
+            .filter(|invoice| invoice.company_id() == company_id)
+            .filter(|invoice| filter.with_removed || !invoice.is_removed())
             .filter(|invoice| {
                 filter
                     .direction
@@ -1073,7 +1085,10 @@ impl InvoiceRepository for FakeInvoiceRepository {
         action: &ActionPerformed,
     ) -> Result<(), shared_kernel::UseCaseError> {
         if let Some(guard) = guard {
-            guard.check_link(invoice.id(), invoice.operation()).await?;
+            let tied = self.ticket(invoice.company_id(), invoice.id()).await?;
+            guard
+                .check_link(invoice.id(), invoice.operation(), tied.as_ref())
+                .await?;
         }
         let stored = self
             .stored(invoice.id())
@@ -1105,6 +1120,20 @@ impl InvoiceRepository for FakeInvoiceRepository {
         Ok(true)
     }
 
+    async fn duplicatas(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Vec<Duplicata>, RepositoryError> {
+        let kept = self.duplicatas.lock().unwrap().get(&invoice_id).cloned();
+        Ok(kept
+            .filter(|_| {
+                self.stored(invoice_id)
+                    .is_some_and(|invoice| invoice.company_id() == company_id)
+            })
+            .unwrap_or_default())
+    }
+
     async fn ticket(
         &self,
         company_id: Uuid,
@@ -1122,8 +1151,18 @@ impl InvoiceRepository for FakeInvoiceRepository {
         invoice: &Invoice,
         previous: Option<Uuid>,
         ticket: Option<&NoteTicket>,
+        guard: Option<&dyn TitleGuard>,
         action: &ActionPerformed,
     ) -> Result<(), shared_kernel::UseCaseError> {
+        if let (Some(ticket), Some(guard)) = (ticket, guard) {
+            let linked = self
+                .stored(invoice.id())
+                .and_then(|note| match note.operation() {
+                    Some(InvoiceOperation::InputPurchase(id)) => Some(id),
+                    _ => None,
+                });
+            guard.check_tie(invoice.id(), ticket.id, linked).await?;
+        }
         let notes: Vec<Invoice> = self
             .all()
             .into_iter()

@@ -1,25 +1,41 @@
 use std::slice;
 use std::sync::Arc;
+use std::time::Duration;
 
-use shared_kernel::nfe::{self, CompanyRole, FutureDelivery, NfeData, NoteDirection};
+use futures_util::future::try_join_all;
+use shared_kernel::nfe::{self, AccessKey, CompanyRole, FutureDelivery, NfeData, NoteDirection};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::detail::purchase_of;
+use super::detail::holding_purchase;
 use super::file_content::file_bytes;
 use super::payroll::{ensure_visible, hidden_by_payroll};
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::ports::finance_directory::{FinanceDirectory, PurchaseRef};
-use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::repositories::traits::invoice_repository::{
+    InvoiceFilter, InvoiceRepository,
+};
 use crate::application::usecases::link_suggestion::read_permission;
 use crate::enterprise::entities::invoice::Invoice;
-use crate::enterprise::value_objects::invoice::{FileKind, InvoiceOperation};
+use crate::enterprise::value_objects::invoice::{
+    FileKind, InvoiceDirection, InvoiceKind, InvoiceOperation,
+};
 
 /// How many of the notes that a note names are looked for: each one kept costs reading its file.
 /// A note that names more is a trip only by its own codes.
 const MAX_LOOKED_FOR: usize = 20;
+
+/// shortcut: the last notes of the issuer since the sale, each costing the read of its file; a
+/// company with more of them from one supplier needs the named keys kept in a table.
+const MAX_LATER_NOTES: u32 = 100;
+
+/// As many as the connections `finance` asks through (`connections_apart`, in `app`).
+const READS_AT_ONCE: usize = 4;
+
+/// For all of them, well inside the time a request has.
+const READ_AT_MOST: Duration = Duration::from_secs(10);
 
 /// The note of the whole value of a sale for future delivery; without `id` when the company doesn't
 /// have it.
@@ -27,6 +43,7 @@ const MAX_LOOKED_FOR: usize = 20;
 pub struct InvoiceNote {
     pub id: Option<Uuid>,
     pub number: String,
+    pub key: AccessKey,
 }
 
 /// Which note of a sale for future delivery a note is, and the invoice note of a trip.
@@ -66,6 +83,81 @@ pub async fn kept_note(
     blocking(move || nfe::read(&xml).ok().map(|note| (note, xml))).await
 }
 
+/// The notes of its own issuer that `note`, read from `xml`, names.
+pub async fn own_named_notes(note: &NfeData, xml: Vec<u8>) -> Result<Vec<AccessKey>, UseCaseError> {
+    let mut named = blocking(move || nfe::named_notes(&xml)).await?;
+    named.retain(|key| {
+        let issuer = key.parts().issuer_document();
+        issuer.names(&note.issuer.document)
+    });
+    Ok(named)
+}
+
+/// The received notes that name `sale`, the note of the whole value, as its trips (#184, AC-14),
+/// whatever their own codes, and the removed ones too: a purchase outlives its note. One that names
+/// no note can't be told. When they can't all be read in time it is an error, as an outage of the
+/// storage is, never fewer trips.
+pub async fn trips_of(
+    invoices: &dyn InvoiceRepository,
+    storage: &dyn FileStorage,
+    sale: &Invoice,
+) -> Result<Vec<Invoice>, UseCaseError> {
+    tokio::time::timeout(READ_AT_MOST, read_trips(invoices, storage, sale))
+        .await
+        .map_err(|late| UseCaseError::Gateway {
+            service: "file_storage",
+            source: Box::new(late),
+        })?
+}
+
+async fn read_trips(
+    invoices: &dyn InvoiceRepository,
+    storage: &dyn FileStorage,
+    sale: &Invoice,
+) -> Result<Vec<Invoice>, UseCaseError> {
+    let Some(key) = sale.access_key() else {
+        return Ok(Vec::new());
+    };
+    let company_id = sale.company_id();
+    let filter = InvoiceFilter {
+        direction: Some(InvoiceDirection::Received),
+        kind: Some(InvoiceKind::Nfe),
+        document: Some(sale.issuer_document().as_str().to_string()),
+        from: Some(sale.issued_on()),
+        with_removed: true,
+        ..InvoiceFilter::default()
+    };
+    let page = PageRequest::new(None, Some(MAX_LATER_NOTES))?;
+    let later = invoices.list(company_id, &filter, &page).await?.items;
+    let mut named = Vec::with_capacity(later.len());
+    for notes in later.chunks(READS_AT_ONCE) {
+        let mut reads = Vec::with_capacity(notes.len());
+        for note in notes {
+            reads.push(is_trip_of(invoices, storage, note, key));
+        }
+        named.extend(try_join_all(reads).await?);
+    }
+    let trips = later.into_iter().zip(named);
+    Ok(trips
+        .filter_map(|(note, named)| named.then_some(note))
+        .collect())
+}
+
+async fn is_trip_of(
+    invoices: &dyn InvoiceRepository,
+    storage: &dyn FileStorage,
+    note: &Invoice,
+    sale: &AccessKey,
+) -> Result<bool, UseCaseError> {
+    let kept = kept_note(invoices, storage, note.company_id(), note.id()).await?;
+    let Some((read, xml)) = kept else {
+        return Ok(false);
+    };
+    Ok(read.direction == NoteDirection::Outbound
+        && read.future_delivery != Some(FutureDelivery::Invoice)
+        && own_named_notes(&read, xml).await?.contains(sale))
+}
+
 /// Which note `note`, read from `xml`, is: by the codes of its items, or, for a normal note with
 /// other codes, a trip note when it names an invoice note of its issuer that the company has (#109,
 /// AC-10). A trip's invoice note is the one it names; of several, the first that the company has.
@@ -83,11 +175,7 @@ pub async fn sale_notes(
             invoice_note: None,
         });
     }
-    let mut named = blocking(move || nfe::named_notes(&xml)).await?;
-    named.retain(|key| {
-        let issuer = key.parts().issuer_document();
-        issuer.names(&note.issuer.document)
-    });
+    let mut named = own_named_notes(note, xml).await?;
     if kind.is_none() && named.len() > MAX_LOOKED_FOR {
         return Ok(SaleNotes::default());
     }
@@ -102,6 +190,7 @@ pub async fn sale_notes(
         let found = InvoiceNote {
             id,
             number: key.parts().number.to_string(),
+            key,
         };
         let Some(id) = id else {
             missing.get_or_insert(found);
@@ -245,18 +334,18 @@ impl FutureDeliveryUseCase {
         Ok(purchase.filter(|_| title.is_none()))
     }
 
-    /// Of inputs, or of grain while it holds the note.
+    /// The one that holds the note.
     async fn purchase_with(
         &self,
         note: &Invoice,
     ) -> Result<Option<InvoiceOperation>, UseCaseError> {
-        if let Some(inputs @ InvoiceOperation::InputPurchase(_)) = note.operation() {
-            return Ok(Some(inputs));
-        }
-        Ok(purchase_of(self.finance.as_ref(), note)
-            .await?
-            .filter(PurchaseRef::holds_its_note)
-            .map(|purchase| InvoiceOperation::Purchase(purchase.id)))
+        holding_purchase(
+            self.finance.as_ref(),
+            note.company_id(),
+            note.id(),
+            note.operation(),
+        )
+        .await
     }
 }
 
@@ -273,8 +362,8 @@ fn in_other_inputs(note: &Invoice, named: &Invoice) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::nfe::AccessKey;
-    use shared_kernel::storage::InMemoryFileStorage;
+    use async_trait::async_trait;
+    use shared_kernel::storage::{ByteStream, InMemoryFileStorage, StoredFile};
     use shared_kernel::value_objects::PAYROLL_READ;
 
     use super::*;
@@ -361,15 +450,25 @@ mod tests {
             }
         }
 
-        /// T, a trip note by its code that names N, with these links.
+        /// T, a trip note by its code that names N, with these links; the purchases of supplies
+        /// among them are in force.
         fn linked(own: Option<InvoiceOperation>, its: Option<InvoiceOperation>) -> (Self, Uuid) {
             let company_id = Uuid::now_v7();
             let invoice_note = note(company_id, N, its);
-            let world = Self::new(
+            let mut world = Self::new(
                 note(company_id, T, own),
                 &file(T, "5117", &[key(N)]),
                 &[(&invoice_note, Some(file(N, "5922", &[])))],
             );
+            for link in [own, its].into_iter().flatten() {
+                if let InvoiceOperation::InputPurchase(id) = link {
+                    world.finance = world.finance.with_input_purchase(
+                        company_id,
+                        None,
+                        purchase(id, "registered", false),
+                    );
+                }
+            }
             (world, invoice_note.id())
         }
 
@@ -397,6 +496,7 @@ mod tests {
         Some(InvoiceNote {
             id,
             number: N.to_string(),
+            key: key(N),
         })
     }
 
@@ -634,6 +734,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_purchase_of_supplies_is_suggested_before_its_link_arrives_and_not_once_canceled() {
+        let id = Uuid::now_v7();
+        let inputs = InvoiceOperation::InputPurchase(id);
+        for (its, status, suggested) in [
+            (None, "registered", Some(inputs)),
+            (Some(inputs), "reverted", Some(inputs)),
+            (Some(inputs), "canceled", None),
+        ] {
+            let (mut world, invoice_note) = World::linked(None, its);
+            world.finance = FakeFinanceDirectory::default().with_input_purchase(
+                world.trip.company_id(),
+                Some(invoice_note),
+                purchase(id, status, true),
+            );
+
+            assert_eq!(world.seen().await.link_suggestion, suggested, "{status}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_trip_note_with_a_link_a_purchase_or_a_bill_of_its_own_gets_no_suggestion() {
         let inputs = InvoiceOperation::InputPurchase(Uuid::now_v7());
         let (with_link, _) =
@@ -827,5 +947,78 @@ mod tests {
         }
         assert_eq!(read.notes.kind, TRIP);
         assert!(matches!(outage, Err(UseCaseError::Gateway { .. })));
+    }
+    struct StalledStorage(InMemoryFileStorage);
+
+    #[async_trait]
+    impl FileStorage for StalledStorage {
+        async fn put(&self, key: &str, body: ByteStream) -> Result<(), UseCaseError> {
+            self.0.put(key, body).await
+        }
+
+        async fn get(&self, _key: &str) -> Result<Option<StoredFile>, UseCaseError> {
+            std::future::pending().await
+        }
+
+        async fn delete(&self, key: &str) -> Result<(), UseCaseError> {
+            self.0.delete(key).await
+        }
+
+        async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
+            self.0.delete_prefix(prefix).await
+        }
+    }
+
+    #[tokio::test]
+    async fn every_note_that_names_the_sale_is_its_trip_also_a_removed_one() {
+        let company_id = Uuid::now_v7();
+        let sale = note(company_id, N, None);
+        let mut notes: Vec<Invoice> = (T..)
+            .take(READS_AT_ONCE * 2 + 1)
+            .map(|number| note(company_id, number, None))
+            .collect();
+        notes[0].remove().unwrap();
+        let silent = notes[1].id();
+        let invoices = notes.iter().zip(T..).fold(
+            FakeInvoiceRepository::with([&notes[..], slice::from_ref(&sale)].concat()),
+            |invoices, (kept, number)| {
+                let named = if kept.id() == silent { N + 1 } else { N };
+                let xml = file(number, "5117", &[key(named)]);
+                invoices.with_file(kept.id(), FileKind::ReceivedXml, &xml)
+            },
+        );
+
+        let trips = trips_of(&invoices, &InMemoryFileStorage::default(), &sale)
+            .await
+            .unwrap();
+
+        let mut found: Vec<Uuid> = trips.iter().map(Invoice::id).collect();
+        let mut expected: Vec<Uuid> = notes.iter().map(Invoice::id).collect();
+        expected.retain(|id| *id != silent);
+        found.sort();
+        expected.sort();
+        assert_eq!(found, expected);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn trips_that_cannot_all_be_read_are_an_error_and_never_fewer_trips() {
+        let company_id = Uuid::now_v7();
+        let (sale, trip) = (note(company_id, N, None), note(company_id, T, None));
+        let invoices = FakeInvoiceRepository::with(vec![sale.clone(), trip.clone()])
+            .with_stored_file(
+                trip.id(),
+                FileKind::ReceivedXml,
+                "trip",
+                &file(T, "5117", &[key(N)]),
+            );
+        let down = InMemoryFileStorage::default();
+        down.fail_gets(true);
+        let stalled = StalledStorage(InMemoryFileStorage::default());
+
+        for storage in [&down as &dyn FileStorage, &stalled] {
+            let unread = trips_of(&invoices, storage, &sale).await;
+
+            assert!(matches!(unread, Err(UseCaseError::Gateway { .. })));
+        }
     }
 }

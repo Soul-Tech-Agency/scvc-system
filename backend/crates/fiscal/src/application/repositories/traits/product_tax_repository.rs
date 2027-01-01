@@ -20,11 +20,12 @@ pub trait ProductTaxRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<ProductTax>, RepositoryError>;
 
-    async fn products_with_ncm(
+    /// Each product of the company with one of `ncms`, and which one it has.
+    async fn products_with_ncms(
         &self,
         company_id: Uuid,
-        ncm: &Ncm,
-    ) -> Result<Vec<Uuid>, RepositoryError>;
+        ncms: &[Ncm],
+    ) -> Result<Vec<(Uuid, Ncm)>, RepositoryError>;
 
     async fn save(&self, tax: &ProductTax, action: &ActionPerformed)
     -> Result<(), RepositoryError>;

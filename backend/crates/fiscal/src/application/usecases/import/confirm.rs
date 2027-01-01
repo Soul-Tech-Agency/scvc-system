@@ -30,7 +30,7 @@ use crate::enterprise::entities::invoice_import::{
 use crate::enterprise::value_objects::import::{
     Creator, ImportMedia, ImportStatus, ResultCode, RowStatus,
 };
-use crate::enterprise::value_objects::invoice::{FileKind, InvoiceKind, InvoiceOperation};
+use crate::enterprise::value_objects::invoice::{FileKind, InvoiceKind};
 
 pub struct ConfirmItem {
     pub file_id: Uuid,
@@ -373,6 +373,7 @@ async fn commit(
     let mut action = plan.action;
     let guard = FinanceTitleGuard {
         finance: deps.finance.clone(),
+        tickets: None,
         actor,
     };
     for _ in 0..2 {
@@ -584,7 +585,7 @@ async fn plan_xml(
             });
             let action = ActionPerformed::new(actor, "fiscal.invoice.restore", "invoice", note.invoice_id)
                 .before(json!({ "deleted": true, "operation": note.purchase_id.map(|_| "purchase"), "operation_id": note.purchase_id }))
-                .after(json!({ "deleted": false, "operation": purchase.map(|_| "purchase"), "operation_id": purchase, "import_id": batch.id, "batch_source": batch.source(), "xml_added": !has_xml, "signature": details.signature }));
+                .after(json!({ "deleted": false, "operation": purchase.map(|link| link.kind().as_str()), "operation_id": purchase.map(|link| link.id()), "import_id": batch.id, "batch_source": batch.source(), "xml_added": !has_xml, "signature": details.signature }));
             finish(&mut fresh, RowStatus::Restored, None);
             Ok(Plan {
                 row: fresh,
@@ -594,7 +595,7 @@ async fn plan_xml(
                     xml,
                     details: None,
                     pdf: None,
-                    link: purchase.map(InvoiceOperation::Purchase),
+                    link: purchase,
                 }),
                 action: Some(action),
                 on_taken: RowStatus::AlreadyImported,
@@ -787,7 +788,7 @@ async fn plan_pdf(
                 note.invoice_id,
             )
             .before(json!({ "deleted": true, "operation": note.purchase_id.map(|_| "purchase"), "operation_id": note.purchase_id }))
-            .after(json!({ "deleted": false, "operation": purchase.map(|_| "purchase"), "operation_id": purchase, "import_id": batch.id, "batch_source": batch.source(), "pdf_offered": true }));
+            .after(json!({ "deleted": false, "operation": purchase.map(|link| link.kind().as_str()), "operation_id": purchase.map(|link| link.id()), "import_id": batch.id, "batch_source": batch.source(), "pdf_offered": true }));
             finish(&mut fresh, RowStatus::Restored, None);
             Ok(Plan {
                 row: fresh,
@@ -797,7 +798,7 @@ async fn plan_pdf(
                     xml: None,
                     details: None,
                     pdf: Some(file),
-                    link: purchase.map(InvoiceOperation::Purchase),
+                    link: purchase,
                 }),
                 action: Some(action),
                 on_taken: RowStatus::AlreadyImported,

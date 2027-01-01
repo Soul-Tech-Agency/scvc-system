@@ -85,7 +85,7 @@ pub(super) fn decimal(amount: i64, places: u32) -> String {
         (status = 403, description = "Missing `invoice:update` or `ticket:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note or ticket in the company, or it was removed (`not_found`); always in a farm", body = ErrorBody),
         (status = 409, description = "The note or its ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An outbound ticket, a CT-e or a note the company itself issued (`invalid`, with `field`), a ticket of another note (`ticket_has_invoice`), or a note of a closed month (`period_closed`)", body = ErrorBody),
+        (status = 422, description = "An outbound ticket, a CT-e or a note the company itself issued (`invalid`, with `field`), a ticket of another note (`ticket_has_invoice`), a note whose purchase of supplies puts the goods in the stock (`invoice_has_purchase`, with `input_purchase_id` for who may read it), or a note of a closed month (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -7,6 +7,7 @@ import {
   optionalMoneySchema,
   type DecimalFieldValue,
   type DecimalQuantityValue,
+  type NumberFieldValue,
 } from "@/lib/form-schemas";
 import { parseExternalUrl } from "@/lib/external-url";
 import { DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
@@ -31,11 +32,18 @@ export const MESSAGES = {
   reason: "Informe por que não escolheu o menor preço.",
   cancelReason: "Informe o motivo do cancelamento.",
   bill: "Preencha, ou deixe os três em branco.",
+  stockBill: "Preencha, ou deixe tudo em branco.",
 };
 
 export const BILL_FIELDS = ["partner_id", "category_id", "due_on"] as const;
 
-export type BillValues = Record<(typeof BILL_FIELDS)[number], string>;
+export const STOCK_BILL_FIELDS = [...BILL_FIELDS, "quantity", "arrival"] as const;
+
+export type BillField = (typeof STOCK_BILL_FIELDS)[number];
+
+export type BillValues = Record<Exclude<BillField, "quantity">, string> & { quantity: NumberFieldValue };
+
+export const isBlank = (value: NumberFieldValue | string) => value === "" || value === null;
 
 const length = (text: string) => [...text.trim()].length;
 

@@ -251,7 +251,13 @@ function PersonFilter({ value, onChange, me }: { value: string | null; onChange:
   );
 }
 
-function RequestsList({ renderCategory }: { renderCategory: RenderCategory | undefined }) {
+function RequestsList({
+  renderCategory,
+  receiptsActive,
+}: {
+  renderCategory: RenderCategory | undefined;
+  receiptsActive: boolean;
+}) {
   const canCreate = useCan("purchase_request:create");
   const canSeePrices = useCan("quote:read");
   const canProduct = useCan("product:read");
@@ -611,12 +617,27 @@ function RequestsList({ renderCategory }: { renderCategory: RenderCategory | und
           }}
         />
       )}
-      <RowDialogs action={action} renderCategory={renderCategory} onClose={() => setAction(null)} />
+      <RowDialogs
+        action={action}
+        renderCategory={renderCategory}
+        receiptsActive={receiptsActive}
+        onClose={() => setAction(null)}
+      />
     </div>
   );
 }
 
-export function PurchaseRequestsPage({ renderCategory }: { renderCategory?: RenderCategory }) {
+export function PurchaseRequestsPage({
+  renderCategory,
+  receiptsActive = false,
+}: {
+  renderCategory?: RenderCategory;
+  receiptsActive?: boolean;
+}) {
   const canRead = useCan("purchase_request:read");
-  return canRead ? <RequestsList renderCategory={renderCategory} /> : <ForbiddenState />;
+  return canRead ? (
+    <RequestsList renderCategory={renderCategory} receiptsActive={receiptsActive} />
+  ) : (
+    <ForbiddenState />
+  );
 }

@@ -13,8 +13,8 @@ use super::check_weight::weight_check_json;
 use super::register_manual::MANUAL_APPROVAL_ACTIVE;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, ensure_harvest_open,
-    ensure_old_one_reviewed, manual_ticket_discounts, personal_fields, stock_requested,
-    ticket_json,
+    ensure_note_without_supplies, ensure_old_one_reviewed, manual_ticket_discounts,
+    personal_fields, stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     ManualChoices, TicketAliases, TicketRepository,
@@ -155,6 +155,7 @@ impl UpdateTicketUseCase {
         if (moves_stock || ticket.waits_as_possible_duplicate())
             && let Some(request) = ticket.restock(&aliases.links(&ticket))
         {
+            ensure_note_without_supplies(self.ticket_repository.as_ref(), actor, &ticket).await?;
             events.push(stock_requested(actor, &ticket, request));
         }
         let action = ActionPerformed::new(actor, "weighing.ticket.update", "ticket", ticket.id())

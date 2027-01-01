@@ -134,7 +134,7 @@ What the page shows by situation:
 | Situation | The `Alert` at the top | The fields that move the stock |
 |---|---|---|
 | Fora do estoque, Aguardando vínculo | none | free |
-| Recusado pelo estoque | `info`, "O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket." plus the cause in words (as in `ticket.md`, from `stock_rejection`) | free |
+| Recusado pelo estoque | `info`, "O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket." plus the cause in words (as in `ticket.md`, from `stock_rejection`); for `ticket_note_has_purchase`, only the cause, because no correction solves it | free |
 | Lançamento desfeito | `info`, "O lançamento foi desfeito. Corrija o que estiver errado e relance o ticket." No cause: `stock_rejection` may still hold the code of an older refused reversal, and it is ignored here as in `ticket.md` | free |
 | No estoque | `warning`, title "Este ticket está no estoque", the sentence of the wireframe, and the button "Desfazer lançamento" (`outline`) that opens the confirmation of `ticket.md` | locked |
 | Aguardando o estoque, Desfazendo no estoque | `info`, title "O estoque está respondendo", "Os campos que mexem no estoque abrem quando ele responder. Costuma levar poucos segundos." plus 6.13 | locked |
@@ -214,6 +214,7 @@ The page does not offer "Salvar e cadastrar outro".
 | Submitting | "Salvando…" with `Spinner` on the primary button (on the secondary one, "Salvando e relançando…"); the form `disabled` |
 | 422 `invalid` | the API's message under the field in `field` (`reason`, `gross_weight_kg`, `tare_weight_kg`, `first_weighing_at`, `second_weighing_at`, `discounts`, `trailer_plates`, `tractor_plate`); the first invalid control takes focus. A field that is not in the form goes to an `Alert` at the top |
 | 422 `ticket_unchanged` | `Alert` (info) in the summary: the API's message ("A correção não altera nenhum campo do ticket."); nothing was recorded |
+| 422 `ticket_note_has_purchase` (an entry whose note has a purchase of supplies) | `Alert` at the top with the API's message; what was typed stays |
 | 422 `ticket_in_stock` | `Alert` (warning) at the top with the API's message ("Desfaça o lançamento do ticket no estoque antes de corrigir este campo.") and the button "Atualizar o ticket": it asks the ticket again, locks the fields that move the stock, and puts them back to the ticket's values; what was typed in the free fields stays. It happens when a job or the stock moved the ticket while the form was open |
 | 404 `not_found` (no `field`) | the API answers 404 for a code that does not exist in the ticket's scale, for a code of another role, and for a ticket that was removed, and does not say which. The page does not guess (section 9): an `Alert` (destructive) at the top with the API's message and the line "Confira o produto, os participantes e os descontos: algum código pode ter deixado de existir.", the pickers are fetched again, and the ticket is read again; if the ticket itself is gone, the page shows the not-found state (6.7), "Voltar para tickets". What was typed stays |
 | 409 `conflict` | `Alert` (destructive) at the top with the API's message (the ticket was changed at the same time) and the button "Atualizar o ticket", which reads it again like the `ticket_in_stock` row |

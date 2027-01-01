@@ -35,10 +35,10 @@ use uuid::Uuid;
 
 use crate::adapters::{
     FarmingPlantingDirectory, FinanceClosedMonths, FinanceHarvestClosingDirectory,
-    FinanceOperationDirectory, FinanceSalaryDirectory, FinanceUndoGuard, InventoryHarvestCatalog,
-    InventoryProductCatalog, InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory,
-    PartyPartnerDirectory, PartyRecipientDirectory, ProcurementPurchaseRequestDirectory,
-    StaffEmployeeLinks, WeighingTicketDirectory,
+    FinanceOperationDirectory, FinanceSalaryDirectory, FinanceUndoGuard, FiscalNoteSupplies,
+    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyPartnerDirectory, PartyRecipientDirectory,
+    ProcurementPurchaseRequestDirectory, StaffEmployeeLinks, WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -353,6 +353,7 @@ fn subscribers(
     subscribers.extend(weighing::subscribers(
         pool.clone(),
         Arc::new(FinanceClosedMonths::new(pool.clone())),
+        Arc::new(FiscalNoteSupplies::new(pool)),
     ));
     subscribers.extend(finance::subscribers(
         pool.clone(),

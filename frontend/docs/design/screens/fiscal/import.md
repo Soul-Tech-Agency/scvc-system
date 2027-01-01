@@ -294,7 +294,7 @@ A failure is a toast with the API's message and the row stays. `invoice_import_c
 
 | Case | Checkbox | Help under it |
 |---|---|---|
-| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, volta ligada a ela. Outro vínculo não volta." (AC-36, and AC-47 of `docs/product/features/note-to-purchase.md`) |
+| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, ou uma compra de insumos registrada a partir dela, volta ligada a essa compra. Outro vínculo não volta." (AC-36, and AC-47 of `docs/product/features/note-to-purchase.md`) |
 | Stronger XML (Amendment 1 M8) | "Usar este XML na nota" | "Os dados passam a vir do XML e não mudam mais. O arquivo antigo fica guardado." |
 
 Both start unchecked. Unchecked means "not imported", so the button's count only rises when a person checks it.
@@ -453,7 +453,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 |---|---|---|
 | `imported` | `success` "Importada" | "Ver a nota"; marks "Sem XML" or "Assinatura não verificada" when they apply; the suggestion of 8.2 |
 | `imported`, `attached_to` not empty | `success` "Importada" | "Importada; já era anexo da conta {descrição}" (link); several: "Importada; já era anexo de {n} contas" and the list; a member who may not see them: "Importada; já era anexo de uma conta", with no description, count or link (AC-33) |
-| `restored` | `success` "Restaurada" | "Ver a nota"; "Se tinha uma compra de grão que ainda vale, voltou ligada a ela. Outro vínculo não volta." (AC-36, AC-38). No suggestion is assumed: the member links it again |
+| `restored` | `success` "Restaurada" | "Ver a nota"; "Se tinha uma compra de grão que ainda vale, ou uma compra de insumos registrada a partir dela, voltou ligada a essa compra. Outro vínculo não volta." (AC-36, AC-38). No suggestion is assumed: the member links it again |
 | `upgraded` | `success` "Confirmada pelo XML" | "Ver a nota" |
 | `already_imported` | `secondary` "Já importada" | "Ver a nota" |
 | `already_imported`, a note the system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37) |
@@ -631,7 +631,7 @@ Linking moves no stock (AC-34) and changes no amount (AC-18); the alert does not
 | `none`, or `not_checked` (an older note) | no section, no menu item (AC-25) |
 | `unreadable` | the line "As duplicatas desta nota não puderam ser lidas." and no action |
 | `read`, may create | `count` and `total`, and the action |
-| `read`, no permission | `count` and `total`, no action |
+| `read`, no permission, or an entry note (`is_entry: true`), its issuer's purchase or return | `count` and `total`, no action |
 | `title` set | "Esta nota gerou a conta {descrição}" (link), with `title.kind` choosing the route. No action |
 | `title.hidden` | "Esta nota gerou uma conta." No description, no link (Amendment 1 M3). No action |
 
@@ -707,7 +707,9 @@ The sentence of the stock ("Se o item entra no estoque…") shows only on a cont
 |---|---|
 | Period still running | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo." |
 | Period still running, with a purchase that isn't canceled (AC-47) | "Ela sai da lista. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, ligada à compra, se a compra ainda valer." |
-| Period still running, not an NF-e, with an `access_key` (a CT-e, which the import refuses) | the two texts above with "Até lá, anexar a nota de novo a traz de volta…" |
+| Period still running, with a purchase of supplies linked by hand (#184, AC-17) | the first text: the note comes back without it. When the purchase comes as `hidden`, or the note couldn't be read, the page can't tell how it was linked: the text above, ending "…ligada à compra, se ela foi registrada a partir desta nota e não for cancelada." (*proposed*) |
+| Period still running, with a purchase left `reverted` (undone with a payment on its bill) | the text with a purchase, ending "…ligada à compra, se a conta dela ainda tiver baixa." (*proposed*). Of supplies and linked by hand, the first text |
+| Period still running, not an NF-e, with an `access_key` (a CT-e, which the import refuses) | the texts above with "Até lá, anexar a nota de novo a traz de volta…" |
 | Period still running, `access_key` null (kind "Outra") | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes." |
 | Period already over, `purge_on_removal` true | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
 | Period already over, `purge_on_removal` false | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}; os arquivos continuam guardados." |

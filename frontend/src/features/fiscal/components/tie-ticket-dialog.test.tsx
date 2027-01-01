@@ -334,6 +334,30 @@ describe("The entry ticket of a received note (#154 AC-21 to AC-24, AC-27; #176 
     expect(button).toBeEnabled();
   });
 
+  it("leads to the purchase of supplies that somebody registered meanwhile (#184, AC-12)", async () => {
+    const message = "Esta nota já tem uma compra de insumos, que dá entrada no estoque.";
+    serve();
+    server.use(
+      http.put("/invoices/{id}/ticket", ({ response }) =>
+        response.untyped(
+          Response.json(
+            { error: { ...errorBody("invoice_has_purchase", message).error, input_purchase_id: PURCHASE_ID } },
+            { status: 422 },
+          ),
+        ),
+      ),
+    );
+    renderPage(<InvoicePage id={NOTE_ID} />);
+    const dialog = await openWindow();
+    await tie(dialog, /48213/);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("link", { name: "Ver a compra" })).toHaveAttribute(
+      "href",
+      `/financeiro/compras-de-insumos/${PURCHASE_ID}`,
+    );
+  });
+
   it("reads the note again before saying that the ticket is the one that is gone", async () => {
     const { state } = serve();
     renderPage(<InvoicePage id={NOTE_ID} />);

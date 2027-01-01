@@ -14,6 +14,7 @@ A user corrects a ticket the scale sent wrong (a weight, a time, a plate, the pr
 - After a change to a field that moves the stock:
   - a ticket marked `third_party` becomes `Skipped`, and `stock_rejection` is cleared;
   - any other `Skipped` or `AwaitingLinks` ticket goes through `register`'s check again: `Skipped`, `Requested` (publishing `TicketStockRequested` in the same transaction), or `AwaitingLinks`. So unmarking `third_party` sends the ticket to the stock like a new one;
+  - an entry whose note has a purchase of supplies in the stock isn't sent there: 422 `ticket_note_has_purchase`, or held when the scale resends (`docs/stock.md`);
   - any other `Rejected` or `Reverted` ticket keeps its status, and the user sends it to the stock with `repost`.
 - So a posted ticket is fixed with `revert`, then `update` once it is `Reverted`, then `repost`; `finance` undoes what the old movement created and follows the new one.
 - **A gross weight of 60.000 kg or more** (#117) typed in a scale ticket needs `weight_confirmed: true` (422 `weight_confirmation_required` on `gross_weight_kg` without it), as on a manual ticket; a correction that leaves the gross weight alone is never asked. The confirmation of a person counts as the check of the weight (see Ticket in `docs/tickets.md`); one sent through the assistant leaves the ticket waiting. Above 100.000 kg the new weight is `invalid` ("O peso bruto não pode passar de 100.000 kg."), confirmed or not; a ticket already above it takes every other correction.

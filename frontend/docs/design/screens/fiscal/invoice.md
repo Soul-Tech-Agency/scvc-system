@@ -86,7 +86,7 @@ Desktop, an issued note, authorized, in homologation:
 | Badges | the direction (Emitida, Recebida), the situation (an issued note), "Homologação" when it applies, and on a received note "Sem XML" and "Assinatura não verificada" when they apply |
 | Description | "{cliente ou fornecedor} · {data}", and "Série {s}" first when there is one |
 | Primary button | by situation: **Reenviar nota** (`default`) on a Rejeitada note, owner or `invoice:create`; **Baixar DANFE (PDF)** (`default`) on an Autorizada one; **Atualizar** (`outline`) while Processando; nothing on a Denegada or Cancelada note. On a received note: **Baixar XML** or **Baixar PDF** (`outline`). "Reenviar nota" and "Atualizar" are also in the status block, next to the words that explain them, and the header shows them only on phones (as in `screens/finance/sale.md`) |
-| Menu "Mais ações" | on a free received note, "Registrar compra a partir da nota" ("O que fazer com esta nota", below); "Baixar XML" and "Baixar DANFE (PDF)" (when the primary is something else); "Ver a venda" (or "a compra…", when the member may read it); "Ver histórico" (owner or `change_record:read`); a `Separator`; for an issued Autorizada note, "Cancelar nota" (owner or `invoice:update`, `text-destructive`); for a received note, "Criar conta a pagar a partir das duplicatas" ("a receber" on an own note; `import.md` 11.3, before the `Separator`), "Editar" (owner or `invoice:update`) and "Remover nota" (owner or `invoice:delete`, `text-destructive`) |
+| Menu "Mais ações" | on a free received note, "Registrar compra de grão a partir da nota" and "Registrar compra de insumos a partir da nota" ("O que fazer com esta nota", below); "Baixar XML" and "Baixar DANFE (PDF)" (when the primary is something else); "Ver a venda" (or "a compra…", when the member may read it); "Ver histórico" (owner or `change_record:read`); a `Separator`; for an issued Autorizada note, "Cancelar nota" (owner or `invoice:update`, `text-destructive`); for a received note, "Criar conta a pagar a partir das duplicatas" ("a receber" on an own note; `import.md` 11.3, before the `Separator`), "Editar" (owner or `invoice:update`) and "Remover nota" (owner or `invoice:delete`, `text-destructive`) |
 
 ## The status block (issued notes)
 
@@ -154,7 +154,7 @@ Spec: `docs/product/features/note-to-purchase.md` (#154), AC-6, AC-7, AC-42, AC-
 
 | Button | Permission | What it does |
 |---|---|---|
-| "Registrar compra a partir da nota" (`default`; also the first item of "Mais ações") | `purchase:create` | goes to `/comercial/compras/nova?nota={id}`, where the form reads the note itself |
+| "Registrar compra de grão a partir da nota" (`default`; also the first item of "Mais ações") | `purchase:create` | goes to `/comercial/compras/nova?nota={id}`, where the form reads the note itself |
 | "Criar conta a pagar a partir das duplicatas" (`outline`) | as in `import.md` 11.3 | its window; "Duplicatas" keeps the count and has no button |
 | "Ligar a uma compra já registrada" (`outline`) | `invoice:update` and `purchase:read` | goes to `/fiscal/notas/{id}/editar?operacao=purchase` |
 
@@ -169,6 +169,43 @@ Spec: `docs/product/features/note-to-purchase.md` (#154), AC-6, AC-7, AC-42, AC-
 | canceled, without `purchase:read` | the badge "Sem operação" ("—" in the read-only "Editar"), never "Compra de grão": the note is free, and the page doesn't say that there was a purchase |
 
 Texts that the drawing doesn't have, **proposed**: "Esta nota já tem uma compra.", "· Desfeita" and "· Cancelada" (as in the picker of "Editar"), and the ones of the link on its way.
+
+### The contract and the supplies, from the note (#184)
+
+Spec: `docs/product/features/note-to-stock-and-contracts.md`, AC-1, AC-12, AC-14, AC-16, AC-17, AC-19, AC-21 and AC-24. It adds to "O que fazer com esta nota", with the same meaning of a free note and the same place.
+
+**Slice 1: the contract.** On a free note for future delivery (`kind: "invoice"` of `GET /invoices/{id}/future-delivery`) that the company didn't issue, in a grain merchant, for who has `contract:create`, `purchase:create` and `invoice:read`:
+
+| Button | What it does |
+|---|---|
+| "Abrir contrato com os dados da nota" (`outline`, the last of the section; also in "Mais ações", after the purchase) | goes to `/comercial/contratos/novo?nota={id}` (`finance/contract-form.md`) |
+
+Above the buttons, only while this one shows: "Se for grão, confira se esta venda ainda não tem contrato e crie um novo agora. Registre a compra de cada carga quando ela chegar." The button and the sentence wait for that answer and, being the last, move no other button when they come; while it is read, or when it fails, neither shows and nothing is said. They don't show on a farm, an ordinary note, the note of a trip, or a used note. The page can't tell grain from supplies here, so a supplier's note for future delivery has the button too.
+
+**Slice 6: the supplies.** "Registrar compra de insumos a partir da nota" (also in "Mais ações", after the grain's) goes to `/financeiro/compras-de-insumos/nova?nota={id}` (`finance/input-purchase-form.md`), for who has `input_purchase:create` and `invoice:read`, on a free note that isn't a CT-e or issued by the company. It isn't shown while the note is tied to a ticket, nor on an entry its issuer issued (`is_entry: true`), which also hides the grain's button, "Abrir contrato com os dados da nota" and "Criar conta a pagar a partir das duplicatas": the server refuses all of them (`fiscal_note_is_entry`). "Ligar a uma compra já registrada" stays, and "Duplicatas" keeps the count. With a ticket, the other buttons stay. When the page doesn't know (`is_entry` `null`, or a ticket that who has no `ticket:read` isn't told about), the button shows, and the form says why it doesn't open, as to who arrives by the address.
+
+| Company | The section |
+|---|---|
+| Grain merchant | the button (`outline`) right after the grain's. So that the two aren't taken for each other, the grain's reads "Registrar compra de grão a partir da nota" from this slice on, also in "Mais ações" |
+| Farm | the section starts to exist, with this button (`default`) and, after it, "Criar conta a pagar a partir das duplicatas", which leaves "Duplicatas" as in a grain merchant. No grain purchase, no "Ligar a uma compra já registrada" ("Editar" links it), no contract |
+
+On a phone the buttons stack, full width, in the same order, which is also the order of Tab. With the supplies' button, the sentence of slice 1 goes on: "Se for insumo, registre a compra de insumos."
+
+**A note with a purchase of supplies** has neither the section nor the action for the bill, until that purchase is canceled. The row "Vínculo" is the grain's, with these words:
+
+| The purchase | The row |
+|---|---|
+| linked | "Compra de insumos de 12/11/2026" and "Ver a compra" (`input_purchase:read`), also in "Mais ações"; "· Desfeita" when undone with a payment on its bill |
+| without `input_purchase:read` | "Esta nota já tem uma compra." |
+| the link on its way | the same and "Ligando a nota…", with the wait, the end of the wait and "Atualizar" of the grain's |
+| canceled | "Compra de insumos de 12/11/2026 · Cancelada" and "Ver a compra"; the note is free again. Without the permission, "Sem operação" |
+
+- **"Editar"** (AC-16): while the purchase opened from the note is in force, its link is text, as in `invoice-attach-form.md`, "A note with a purchase opened from it", with "Compra de insumos de 12/11/2026". Who can't undo it (`input_purchase:read`, `movement:read` and `movement:create`) reads "Para usar a nota de novo, peça a quem pode estornar a compra." One linked by hand stays editable.
+- **The ticket** (AC-12): with a purchase of supplies in force the row "Ticket" has no "Ligar a um ticket", and "Mais ações" no "Trocar ticket"; "Desligar do ticket" stays. The same when the purchase comes as `hidden`, whose state the page can't know. One left `reverted` puts nothing in the stock, so both are back. From the ticket's page, or when the purchase was registered meanwhile, the window's `Alert` shows the API's "Esta nota já tem uma compra de insumos, que dá entrada no estoque.", with "Ver a compra" for who may read it, and nothing is tied. When "Vincular" is refused because the note is tied to a ticket, the API's text stays on the page.
+- **"Remover nota"** (AC-17): the question adds "A compra desta nota continua valendo: o estoque e a conta não mudam. Se ela não vale mais, estorne a compra." and "Ver a compra" (`input_purchase:read`). Who can't undo it reads "peça a quem pode estornar a compra" in the place of "estorne a compra". With a purchase left `reverted`, of supplies or of grain, the question says instead "A compra desta nota já foi desfeita, mas a conta dela ainda tem baixa. Remover a nota não muda o estoque nem a conta.", with the same link (*proposed*). The focus starts on "Cancelar".
+- **API field:** `input_purchase` of `GET /invoices/{id}`, the twin of `purchase`. While it isn't sent, nothing of slice 6 shows.
+
+**Proposed texts:** the two sentences above the buttons, "Registrar compra de grão a partir da nota", and "Compra de insumos de {dia}".
 
 ### Duplicatas (received notes)
 

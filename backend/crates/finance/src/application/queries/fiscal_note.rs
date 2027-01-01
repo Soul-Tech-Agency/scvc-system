@@ -48,12 +48,12 @@ pub struct FiscalNoteTitle {
     pub payroll: bool,
 }
 
-/// The purchase a received note has.
+/// The purchase, of grain or of supplies, a received note has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FiscalNotePurchase {
     pub id: Uuid,
     pub purchased_on: NaiveDate,
-    /// `pending`, `priced`, `canceled` or `reverted`.
+    /// `pending`, `priced` (of supplies, `registered`), `canceled` or `reverted`.
     pub status: String,
     pub opened_from_note: bool,
 }

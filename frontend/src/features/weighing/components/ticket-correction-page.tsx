@@ -99,7 +99,8 @@ import {
   type Situation,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { rejectionCause, reversalRejection } from "../lib/ticket-view";
+import { NOTE_HAS_PURCHASE, rejectionCause, reversalRejection } from "../lib/ticket-view";
+import { useCanUntieNote } from "../lib/use-can-untie-note";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
 import {
   brasiliaParts,
@@ -166,6 +167,7 @@ const API_ERRORS: ApiErrorOptions<CorrectionInput> = {
     not_found: "none",
     conflict: "none",
     [WEIGHT_NOT_CONFIRMED]: "none",
+    [NOTE_HAS_PURCHASE]: "alert",
   },
 };
 
@@ -215,6 +217,7 @@ function SituationNotice({
   onRevert: () => void;
 }) {
   const canRegister = useCanAny(REGISTER_MOVEMENT);
+  const canUntieNote = useCanUntieNote();
   const situation = situationOf(ticket);
   switch (situation) {
     case "conferir_duplicado": {
@@ -250,12 +253,14 @@ function SituationNotice({
       );
     }
     case "rejected": {
-      const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
+      const cause = rejectionCause(ticket.stock_rejection ?? "", ticket, canUntieNote);
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
           <AlertDescription className="flex flex-col gap-1 [&_p:not(:last-child)]:mb-0">
-            <p>O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket.</p>
+            {cause.fix === "note" ? null : (
+              <p>O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket.</p>
+            )}
             <p>{cause.text}</p>
             {cause.code ? <p>{`Código: ${cause.code}`}</p> : null}
           </AlertDescription>

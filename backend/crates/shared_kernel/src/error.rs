@@ -43,6 +43,34 @@ pub struct ErrorDuplicateTitle {
     pub due_on: chrono::NaiveDate,
 }
 
+/// Something already registered with the partner and the amount of what is being saved, in
+/// `possible_duplicate_title`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "http", derive(utoipa::ToSchema))]
+pub struct ErrorRegistered {
+    /// `purchase`, `input_purchase`, `freight`, or `title` for an account typed by hand
+    #[cfg_attr(feature = "http", schema(example = "input_purchase"))]
+    pub kind: String,
+    /// `null` without the permission to read its kind
+    #[cfg_attr(feature = "http", schema(required = true))]
+    pub id: Option<uuid::Uuid>,
+    /// `null` without the permission to read its kind
+    #[cfg_attr(
+        feature = "http",
+        schema(required = true, example = "Compra de insumos de 10/12/2026")
+    )]
+    pub label: Option<String>,
+    pub date: chrono::NaiveDate,
+    /// The total, in cents; of a `sale_trip`, `null` without the permission to read its kind or
+    /// while the purchase has no price
+    #[cfg_attr(feature = "http", schema(required = true))]
+    pub amount: Option<i64>,
+    /// `same_amount`, or `sale_trip` for the purchase of a delivery of the note's sale
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "http", schema(example = "same_amount"))]
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockShortfall {
     pub index: usize,
@@ -113,9 +141,12 @@ pub struct Detailed {
     pub conflicting_template_id: Option<uuid::Uuid>,
     pub page_count: Option<u32>,
     pub duplicates: Vec<ErrorDuplicateTitle>,
+    pub registered: Vec<ErrorRegistered>,
     pub title_id: Option<uuid::Uuid>,
     pub contract_id: Option<uuid::Uuid>,
     pub purchase_id: Option<uuid::Uuid>,
+    pub input_purchase_id: Option<uuid::Uuid>,
+    pub ticket_id: Option<uuid::Uuid>,
     pub over_contract: Vec<ErrorOverContract>,
 }
 
@@ -133,9 +164,12 @@ impl Detailed {
             conflicting_template_id: None,
             page_count: None,
             duplicates: Vec::new(),
+            registered: Vec::new(),
             title_id: None,
             contract_id: None,
             purchase_id: None,
+            input_purchase_id: None,
+            ticket_id: None,
             over_contract: Vec::new(),
         }
     }
@@ -167,6 +201,21 @@ impl Detailed {
 
     pub fn with_purchase(mut self, purchase_id: uuid::Uuid) -> Self {
         self.purchase_id = Some(purchase_id);
+        self
+    }
+
+    pub fn with_input_purchase(mut self, input_purchase_id: uuid::Uuid) -> Self {
+        self.input_purchase_id = Some(input_purchase_id);
+        self
+    }
+
+    pub fn with_ticket(mut self, ticket_id: uuid::Uuid) -> Self {
+        self.ticket_id = Some(ticket_id);
+        self
+    }
+
+    pub fn with_registered(mut self, registered: Vec<ErrorRegistered>) -> Self {
+        self.registered = registered;
         self
     }
 

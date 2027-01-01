@@ -129,7 +129,10 @@ describe("the sale for future delivery on the note's page (#109, AC-9)", () => {
     const { queryClient } = renderPage(<InvoicePage id={ID} />);
 
     await screen.findByRole("heading", { level: 1, name: "Nota 12" });
-    expect(queryClient.getQueryState([...invoiceKeys.detail(ID), "future-delivery"])).toBeUndefined();
+    expect(queryClient.getQueryState([...invoiceKeys.detail(ID), "future-delivery"])).toMatchObject({
+      fetchStatus: "idle",
+      dataUpdateCount: 0,
+    });
   });
 });
 
@@ -159,6 +162,18 @@ describe("the purchase of the sale (#109, AC-11 and AC-12)", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: label })).toHaveFocus());
     expect(screen.queryByText("Sugestão de vínculo")).toBeNull();
     expect(screen.getByRole("link", { name: "nota 1234" })).toBeInTheDocument();
+  });
+
+  it("keeps on the page why the note of a ticket can't be linked (#184, AC-12)", async () => {
+    const message = "Esta nota está ligada ao ticket 48250, que já dá entrada da carga no estoque.";
+    serve(received(), bought);
+    server.use(
+      http.patch("/invoices/{id}", ({ response }) => response(422).json(errorBody("invoice_has_ticket", message))),
+    );
+    renderPage(<InvoicePage id={ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
 
   it("waits for the sale before suggesting by value, so that one never takes the place of the other", async () => {

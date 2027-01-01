@@ -39,6 +39,8 @@ pub const INVOICE_READ: &str = "invoice:read";
 /// How many days from the note's date something already registered may be the same bill.
 const SAME_BILL_DAYS: i64 = 30;
 
+pub const ALREADY_REGISTERED: &str = "Este parceiro já tem um registro com este valor, perto da data da nota. Confira antes de salvar.";
+
 /// Owner, or both `title:create` and `invoice:read`.
 fn authorize(actor: &Actor) -> Result<(), UseCaseError> {
     actor.require("title:create")?;
@@ -248,6 +250,8 @@ fn refuse_future_delivery(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registered {
     pub kind: OperationKind,
+    /// Which one it is, for the server alone: what the person sees is `id`.
+    pub operation_id: Uuid,
     /// `None`, as the label, without the permission to read its kind.
     pub id: Option<Uuid>,
     pub label: Option<String>,
@@ -255,7 +259,7 @@ pub struct Registered {
     pub amount: i64,
 }
 
-fn read_permission(kind: OperationKind) -> &'static str {
+pub fn read_permission(kind: OperationKind) -> &'static str {
     match kind {
         OperationKind::Purchase => "purchase:read",
         OperationKind::Sale => "sale:read",
@@ -276,7 +280,19 @@ async fn registered(
     let Some(partner_id) = draft.partner_id else {
         return Ok(Vec::new());
     };
-    let mut totals = vec![draft.note_total, draft.total];
+    let totals = [draft.note_total, draft.total];
+    registered_near(deps.titles.as_ref(), actor, note, partner_id, totals).await
+}
+
+/// What the partner already has for exactly one of `totals`, near the note's date.
+pub async fn registered_near(
+    titles: &dyn FiscalNoteTitleRepository,
+    actor: &Actor,
+    note: &NoteForTitle,
+    partner_id: Uuid,
+    totals: [i64; 2],
+) -> Result<Vec<Registered>, UseCaseError> {
+    let mut totals = totals.to_vec();
     totals.dedup();
     let queries: Vec<MatchQuery> = totals
         .into_iter()
@@ -291,8 +307,7 @@ async fn registered(
         titles: true,
         payroll: sees_payroll(actor),
     };
-    let found = deps
-        .titles
+    let found = titles
         .matching(actor.company_id(), &queries, visibility)
         .await?;
     Ok(found
@@ -303,6 +318,7 @@ async fn registered(
             let shown = actor.has(read_permission(found.kind));
             Some(Registered {
                 kind: found.kind,
+                operation_id: found.id,
                 id: shown.then_some(found.id),
                 label: shown.then_some(found.label),
                 date: found.date,
@@ -343,9 +359,20 @@ pub async fn hide_payroll_note(
     actor: &Actor,
     note: &NoteForTitle,
 ) -> Result<(), UseCaseError> {
-    let Some((NoteOperationKind::Title, title_id)) = note.operation else {
-        return Ok(());
-    };
+    match note.operation {
+        Some((NoteOperationKind::Title, title_id)) => {
+            hide_note_of_payroll(repositories, actor, title_id).await
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `hide_payroll_note`, for a note whose bill is `title_id`, linked to it or made from it.
+pub async fn hide_note_of_payroll(
+    repositories: &Repositories,
+    actor: &Actor,
+    title_id: Uuid,
+) -> Result<(), UseCaseError> {
     if sees_payroll(actor) {
         return Ok(());
     }
@@ -563,7 +590,9 @@ impl CreateTitleFromFiscalNoteUseCase {
             .lock(company_id, request.invoice_id, &[])
             .await?;
         let note = note(&self.deps, actor, request.invoice_id).await?;
-        let purchase = lock.purchase_using(note.linked_purchase()).await?;
+        let purchase = lock
+            .purchase_using(request.invoice_id, note.linked_purchase())
+            .await?;
         let note = note.used_by(purchase);
         if let Some(existing) = lock.live_title().await? {
             drop(lock);
@@ -738,7 +767,7 @@ impl CreateTitleFromFiscalNoteUseCase {
         if !registered(&self.deps, actor, note, draft).await?.is_empty() {
             return Ok(Some(conflict(
                 "possible_duplicate_title",
-                "Este parceiro já tem um registro com este valor, perto da data da nota. Confira antes de salvar.",
+                ALREADY_REGISTERED,
             )));
         }
         Ok(unread.then(|| {
@@ -2064,6 +2093,7 @@ mod tests {
                     draft.registered,
                     [Registered {
                         kind,
+                        operation_id: id,
                         id: shown,
                         label: shown.map(|_| "Registro de 2026-11-03".to_string()),
                         date: date("2026-11-03"),

@@ -192,3 +192,115 @@ While the settings are being read, a submit waits for them; if the question appe
   - "Ainda não chegou": "A conta a pagar é criada agora. O estoque só aumenta quando a chegada for registrada em “Receber”."
 - 422 `input_receipt_unavailable` (turned off meanwhile): the API's message in the alert; nothing is saved, what was typed stays, and the settings are read again. The question stays while "Ainda não chegou" is marked, so nobody enters the stock without choosing it.
 - "Ainda não chegou" and an answer without `awaits_delivery: true` (an older server): no success text, no other page, nothing cleared, and the buttons that register are off, so it isn't registered twice. A `warning` alert takes the focus: "Esta compra entrou no estoque agora. Se o insumo ainda não chegou, estorne a compra e registre de novo depois.", with "Ver compra". Who already left reads the same text in a notice.
+
+## Opened from a received note (#184, slice 5)
+
+`docs/product/features/note-to-stock-and-contracts.md`, AC-2 to AC-8, AC-11 to AC-14, AC-18 and AC-19. "Registrar compra de insumos a partir da nota" on the note's page (`screens/fiscal/invoice.md`) opens `/financeiro/compras-de-insumos/nova?nota={id}`, in a farm and in a grain merchant. It needs `input_purchase:create` and `invoice:read` (without one of them, `ForbiddenState` and no request). It reads `GET /invoices/{id}/input-purchase-draft` once, and not again after the purchase is saved. Nothing is saved before "Registrar compra de insumos", whose request also carries `fiscal_invoice_id`. Everything that isn't here is as in `purchase-form.md`, "Opened from a received note". With `pedido` in the same address, the note wins and the pedido isn't read.
+
+```
+| Registrar compra de insumos                                      |
+| (i) Preenchido pela nota 5120. Confira antes de registrar:       |
+|     nada foi salvo ainda.                                        |
+|     [Assinatura não verificada]                                  |
+|     Se esta carga passou na balança e o ticket já entrou no      |
+|     estoque, tire o ticket do estoque antes: senão ela entra     |
+|     duas vezes.                          (grain merchant only)   |
+| Fornecedor [ Fornecedor Exemplo  v ]  Data [ 12/11/2026 ]        |
+| Nota       5120                       Categoria [ Escolha    v ] |
+| Itens                                                            |
+| | [ Fertilizante 04-14-08 v ] [   10.000 ] kg  [ R$ 25.000,00 ]| |
+| | Na nota: FERTILIZANTE 04-14-08, 10 TON a R$ 2.500,00.        | |
+| | [ Escolha o produto     v ] [          ]     [ R$ 6.000,00 ] | |
+| | Na nota: OLEO DIESEL S10, 1.000 L a R$ 6,00.                 | |
+| [ + Adicionar item ]           Total da compra: R$ 31.000,00     |
+| Frete  (•) Sem frete ( ) Na mesma nota ( ) De uma transportadora |
+| /!\ O total da nota é R$ 31.500,00: R$ 500,00 a mais que esta    |
+|     compra. Confira frete, desconto e impostos.                  |
+| Como foi pago (•) A pagar ( ) Já foi pago                        |
+| Parcelas  12/12/2026 R$ 15.750,00 · 12/01/2027 R$ 15.750,00      |
+|           [ Cancelar ] [ Registrar compra de insumos ]           |
+```
+
+| Field | Comes from |
+|---|---|
+| Fornecedor | the partner with the issuer's document. Not registered: empty, with "O emitente da nota não está cadastrado: Fornecedor Exemplo." and "Cadastrar parceiro" in another tab, as in the grain purchase. Another one chosen: "Na nota: Fornecedor Exemplo." |
+| Data da compra | the note's day. A late note (its month was closed before it arrived) brings today, with "A nota é de 12/11/2026. O mês 11/2026 está fechado: a compra sai com a data de hoje." |
+| Nota | the number, as text, the only answer that can't be changed |
+| Categoria | empty, always |
+| Itens | one line for each item of the note, in its order |
+| Frete | "Sem frete" |
+| Parcelas | the note's duplicatas, or one parcela, as on any purchase |
+| O insumo já chegou? | while it is on, nothing marked, as on any purchase |
+
+**The notice** doesn't repeat the items, which are in the lines. It has the natureza and the marks "Sem XML" and "Assinatura não verificada". The sentence about the scale is for a grain merchant, always.
+
+**Each item**
+
+- "Na nota: …" stays under the line, also after the person changes it, tied to its fields by `aria-describedby`. A line added by hand has none.
+- **Produto:** filled only when one product outside grain has the item's NCM. Otherwise empty, and the "Na nota:" line ends with the NCM: "…, NCM 3105.20.00." An item that is grain: empty, with "É grão: use a compra de grão." under it.
+- **Quantidade:** filled when the server can convert it to the product's unit (AC-4), as soon as the product is chosen and while the person hasn't typed one. Changing the product works it out again by the same rule. When it can't be converted: empty, with "A nota traz 40 SC. Digite a quantidade em kg." ("em L", "em unidades"). A quantity from the note counts as typed kilos for "Embalagens de 20 kg".
+- **Custo total:** the item's; empty when the note's is zero, for the person to type.
+- **Many items:** every item has its line, with no limit and no pages; the server has none either. Each line draws again only for its own item, and the totals only when what they add changes, so that typing stays light in a note of 300 items.
+- **An item that isn't for the stock** leaves with "Remover", as today; a polite status says "Item 2 removido." and the focus goes to the next line's product, or to the one before. The last line can't be removed: who has nothing for the stock cancels.
+
+**The difference** is one sentence, right under "Frete" and above "Como foi pago", because both the items and the freight change it: "O total da nota é R$ 31.500,00: R$ 500,00 a mais que esta compra. Confira frete, desconto e impostos." ("a menos"), with `TriangleAlert`. "Esta compra" is the items plus the freight of the same nota. It updates politely, at most once per second, never blocks, and leaves when the two are equal. It waits until every line has a cost.
+
+**Parcelas from the duplicatas** don't follow the total by themselves: they are what the supplier will charge. While their sum isn't the purchase's total, the sum line of 6.14 says so and the register is refused, as today. In the drawing, marking "Na mesma nota" with R$ 500,00 solves both.
+
+**A note for future delivery:** a second `Alert` (`warning`) under the notice. The note of the whole value: "A mercadoria desta nota vem depois, em outras notas." and, while "O insumo já chegou?" is off, "Registrada agora, ela entra inteira no estoque." The note of a trip that may still open a purchase: the text of `future-delivery-note.md`, AC-2.
+
+**A whole sale with a delivery already in a purchase** (`trips_in_purchases` not empty): one more `Alert` (`warning`) under it, before anything is filled. It never blocks (*proposed* texts):
+
+- "Esta é a nota da venda inteira, e parte dela já está em uma compra. Se você registrar a venda inteira, essa parte conta duas vezes."
+- one line for each delivery, "Nota 1301: compra de insumos de 02/10/2026" ("compra de…" for grain), a link in another tab when `purchase_id` comes;
+- "Não ligue esta nota a uma compra de entrega: ela é só uma parte da venda. Para nada entrar duas vezes, registre cada entrega que falta pela nota dela, ou registre a venda inteira só depois que as compras de entrega forem estornadas. Se uma delas já foi desfeita e a conta continua, estorne também a baixa dessa conta."
+
+**Items that can't be read, or no XML:** one empty line, and the notice says "Os itens desta nota não puderam ser lidos. Total da nota: R$ 31.500,00." (and, when there is an XML that can't be read, "Confira se é uma venda para você antes de registrar.", as in the grain purchase). The difference shows once the line has a cost.
+
+- The focus starts on "Fornecedor" when it is empty, else on "Categoria".
+- "Registrar e adicionar outra" is absent. "Cancelar" goes back to the note; it asks "Descartar as alterações?" only when the person changed something, and what the note filled isn't a change.
+- Once saved, the toast is the usual one and the purchase's page takes the place of the form in the history; without `input_purchase:read`, the note's page does.
+
+### The same value already registered (AC-13)
+
+The server answers the register with the question and saves nothing. Dialog "Esta compra parece repetida", over the form, the one of `title-form.md` with other words:
+
+```
+| Esta compra parece repetida                                      |
+| Este parceiro já tem um registro com este valor, perto da data   |
+| da nota. Confira antes de salvar.                                |
+| · Compra de insumos de 10/11/2026: R$ 31.500,00                  |
+| · Um registro que você não pode ver                              |
+| Se for a mesma compra, não registre de novo: volte para a nota   |
+| e use Editar para ligá-la a esse registro.                       |
+|                        [ Voltar ] [ Registrar mesmo assim ]      |
+```
+
+A record the person may read is a link, in another tab; any other is "Um registro que você não pode ver". Without `invoice:update`, the last sentence is "Se for a mesma compra, não registre de novo: peça a quem edita as notas para ligar esta a esse registro." The focus starts on "Voltar", and so does `Esc`: the form is as it was, with the focus on "Fornecedor". "Registrar mesmo assim" sends the same form with the yes. It is asked again when anything of the form changed since.
+
+**When `registered` has a `sale_trip`** (AC-14), the note is of the whole sale and the purchase is of one delivery, so linking them would leave the rest without a bill and out of the stock (*proposed* texts):
+
+- The title is "Parte desta venda já está em uma compra". The API's message says that the delivery would count twice.
+- Under the deliveries comes the last sentence of the notice on opening ("Não ligue esta nota a uma compra de entrega…"), in the place of "Se for a mesma compra…".
+- With records of the same amount too (`same_amount`), they come after it, under "Este parceiro também tem um registro com o valor da nota ou desta compra, perto da data da nota:", and keep "Se for a mesma compra…".
+- A delivery's purchase the person may not read is "Compra de uma entrega, de 02/10/2026". A record with `amount` `null` shows its name without a value, never "R$ 0,00".
+
+### States
+
+| State | What the user sees |
+|---|---|
+| Reading the note | the page's skeleton; no field is drawn before the answer |
+| `invoice_has_purchase` on opening | no form: "Esta nota já tem uma compra, por isso não abre outra. Se for uma compra diferente, abra uma em branco: a que já existe não muda.", "Voltar para a nota", "Ver a compra", of supplies or of grain, for who may read it, and "Registrar uma compra em branco" |
+| 422 on opening: the note has a bill or another operation (`invoice_has_title`, `invoice_linked_to_title`, `invoice_operation_has_title`), its month is closed (`period_closed`), it opens no purchase (`invalid`, `fiscal_note_is_entry`) | no form: the API's message and "Voltar para a nota". No blank form for a note with a bill: the debt would be there twice |
+| The note is tied to a scale ticket | no form: the API's message (AC-12) and "Voltar para a nota" and, when the refusal brings `ticket_id` and the person has `ticket:read`, "Ver o ticket". Without `invoice:update` or `ticket:read`, also "Você não pode desligar a nota do ticket: peça a quem pode editar notas e ver tickets." |
+| `invoice_sale_has_purchase`: a trip whose sale is already on a purchase | no form: "O valor desta nota já está na compra da nota 1234. Ligue esta nota à mesma compra.", "Voltar para a nota", where "Sugestão de vínculo" has "Vincular", and the way this person has: "Na página da nota, use “Vincular” ou, se ele não aparecer, “Editar”." (a purchase left Desfeita isn't suggested there); without `purchase:read` or `input_purchase:read`, "Na página da nota, use “Vincular”. Se ele não aparecer, peça a quem pode editar notas e ver compras."; without `invoice:update`, "Para ligar a nota, peça a quem pode editar notas e ver compras." |
+| 404 | "Nota não encontrada." and "Ver as notas" |
+| The note can't be read | "Não foi possível carregar a nota." and "Tentar de novo"; never a half-filled form |
+| Any of these on "Registrar compra de insumos" (somebody was faster, or a ticket was tied meanwhile) | the form's `Alert`, focused, with the API's message; under it, the way this person has, as above, and, in another tab, "Voltar para a nota", "Ver a compra" and "Ver o ticket"; everything typed stays, and the notes are read again |
+| A date typed in a closed month | under "Data da compra", the API's message; the closed month of a parcela or of the note, in the form's `Alert` |
+| Lost answer, sent again | as in "Sending again" |
+| 502 on "Registrar compra de insumos": the notes of the sale couldn't all be read, and nothing was saved | as a lost answer: everything typed stays, and the same button sends it again with the same key |
+
+**Phone:** one block for each item: product, "Na nota: …", quantity, cost, "Remover" (44 px). The sticky bar has "Cancelar" and the primary button; the difference stays in its place, above "Como foi pago", and isn't repeated in the bar. The dialog comes from the bottom with stacked buttons, "Voltar" last. **Keyboard:** Tab crosses product, quantity, packages and cost, then the next line, as today; the "Na nota" line isn't a stop.
+
+**Proposed texts:** "A nota traz 40 SC. Digite a quantidade em kg.", "Item 2 removido.", the dialog's title and its last sentence, "Um registro que você não pode ver", "Registrar uma compra em branco" and its sentence.

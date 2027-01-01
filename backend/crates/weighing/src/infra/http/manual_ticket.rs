@@ -329,7 +329,7 @@ pub async fn check_duplicates(
         (status = 403, description = "Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket changed since `version` was read, or someone decided at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not waiting (`manual_ticket_not_waiting`), or its date or harvest has a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`)", body = ErrorBody),
+        (status = 422, description = "The ticket is not waiting (`manual_ticket_not_waiting`), its date or harvest has a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`), or it is an entry whose note has a purchase of supplies in the stock (`ticket_note_has_purchase`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

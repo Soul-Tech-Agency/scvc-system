@@ -93,7 +93,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 |---|---|---|
 | Fornecedor | the name as a link to `/parceiros/{supplier_id}` (with `partner:read`); "Fornecedor removido" when `supplier_name` is `null` | `supplier_id`, `supplier_name` |
 | Data | `purchased_on` | `purchased_on` |
-| Nota | the number; "—" when none | `invoice_number` |
+| Nota | the number, a link to the note's page when the purchase was registered from it; "—" when none | `invoice_number`, `fiscal_note` |
 | Categoria | the category's name | `category_id`, `category_name` |
 | Frete | only with a freight: "{valor}, na mesma nota", or "{valor}, de uma transportadora" and the link "Ver o frete" (with `freight:read`) | `freight_value`, `freight_id` |
 | Pedido de compra | only when the purchase is the expense of a purchase request (slice 2 of `purchase-requests-and-quotes.md`): "Pedido 012/2026" as a link to `/comercial/compras/pedidos/{purchase_request_id}` (with `purchase_request:read`; plain text otherwise); "Pedido não encontrado" when `purchase_request_number` is `null` and the id is not | `purchase_request_id`, `purchase_request_number` |
@@ -179,3 +179,12 @@ None (no feature spec). Derived from `InputPurchase` and the stock: the purchase
 - The nota's XML or PDF is attached in `fiscal` (#11): the block "Notas fiscais" above lists them and opens the attach form. The "Nota" row of "A compra" is still the number typed in the purchase (`invoice_number`).
 
 **Troca por insumos (barter, #60 slice 1):** the line "Troca" (the contract that pays this purchase in sacas) is specified in `contract-barter.md`.
+
+## Registered from a note (#184, slice 6)
+
+`docs/product/features/note-to-stock-and-contracts.md`, AC-9, AC-15 and AC-19, as on the grain purchase (`purchase.md`, "Notas fiscais"). For who has `invoice:read`:
+
+- **"Notas fiscais":** until the list brings the note, the block says "Ligando a nota 5120…" (`role="status"`), never that there is none. A canceled purchase doesn't say it.
+- **"Nota"** in "A compra" is the number, as a link to the note's page, also while its link is on the way. Without `invoice:read`, or once the note was removed, the number as text.
+- **"Estornar compra":** the dialog adds "A nota 5120 fica livre para outra compra ou conta." (**proposed**), only when the purchase will be canceled, since one left Desfeita keeps its note.
+- **API field:** `fiscal_note` (`invoice_id`, `number`) of `GET /input-purchases/{id}`.

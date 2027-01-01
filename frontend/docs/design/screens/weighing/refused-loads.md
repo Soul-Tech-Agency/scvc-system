@@ -79,6 +79,7 @@ The first line that applies shows under the reason. With one, there is no button
 | `possible_duplicate` | the line of `ticket-do-not-post.md`: "Possível duplicado do ticket {código}, …" | the same |
 | `product_not_found`, `product_unit_not_kilogram`, `owner_not_found` | the text of the causes table of `ticket.md` | the same |
 | any other, or none with `can_repost` false | "Não dá para relançar agora. Abra o ticket para ver o motivo." | the same |
+| refused because its note has a purchase of supplies (`stock_rejection` `ticket_note_has_purchase`), even with `can_repost` true | "Desligue a nota do ticket (na página da nota, “Mais ações” e “Desligar do ticket”). Com a nota desligada, relance o ticket na página dele." Without `invoice:read` and `invoice:update`, the first sentence is "Peça a quem pode editar notas para desligar a nota do ticket." No "Relançar" nor checkbox here: the list can't tell whether the note is still tied, and the ticket's page has the button | the same |
 | closed month, already refused for it (`period_closed`) | "Este ticket é de {mm/aaaa}, que está fechado. Nada foi lançado no estoque nem na venda. Quando o mês for reaberto, ele entra sozinho." | none |
 | another load of the same product was sent from this page and the stock didn't answer yet | "Esperando a resposta do estoque sobre o ticket {código}." | none |
 | closed month, refused for another reason | "O mês {mm/aaaa} está fechado. Um dono precisa reabrir o mês." in place of the lack of balance, with "Relançar": the stock checks the month first | none |

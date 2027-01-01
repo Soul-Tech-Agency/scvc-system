@@ -275,12 +275,9 @@ impl RegisterPurchaseUseCase {
         Err(contention())
     }
 
-    /// What the note itself refuses by now. It goes before any other refusal, which may be only what
-    /// another purchase of the same note left behind, as the producer's balance.
     async fn note_refusal(&self, actor: &Actor) -> Option<UseCaseError> {
         let note = self.note.as_ref()?;
-        let refused = note.hold(&self.repositories, actor, &[]).await.err()?;
-        (!matches!(refused, UseCaseError::Repository(_))).then_some(refused)
+        note.refusal(&self.repositories, actor).await
     }
 
     async fn register(
@@ -568,7 +565,7 @@ impl RegisterPurchaseUseCase {
         }
         let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         let fiscal_note = match &self.note {
-            Some(note) => note_of(note.reader.as_ref(), actor, &purchase).await?,
+            Some(note) => note_of(note.reader.as_ref(), actor, purchase.fiscal_note()).await?,
             None => None,
         };
         Ok(RegisterPurchaseResponse {

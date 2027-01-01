@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, TitleSummaryData};
+use super::purchase::{PurchaseFiscalNoteData, PurchaseNotes};
 use super::title::{InstallmentBody, inputs};
 use crate::application::usecases::Labels;
 use crate::application::usecases::input_purchase::INPUT_RECEIPT_ACTIVE;
@@ -122,6 +123,10 @@ pub struct RegisterInputPurchaseBody {
     purchase_request_version: Option<i64>,
     /// `true`: the goods didn't come yet; else they enter the stock now
     awaits_delivery: Option<bool>,
+    /// The received note it is opened from; needs `invoice:read`, and is refused to the assistant (403)
+    fiscal_invoice_id: Option<Uuid>,
+    /// With `fiscal_invoice_id`, `true` saves it although the supplier already has something with that amount, or a delivery of this note's sale is already in a purchase (`possible_duplicate_title`)
+    confirm_duplicate: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -287,6 +292,8 @@ pub struct InputPurchaseData {
     /// What will not come, the reopened ones included, by `closed_at`
     #[schema(required = false)]
     closings: Vec<InputPurchaseClosingData>,
+    /// The note it was opened from, only in the answers of `POST /input-purchases` and `GET /input-purchases/{id}`; `null` without `invoice:read` or once the note was removed
+    fiscal_note: Option<PurchaseFiscalNoteData>,
 }
 
 impl InputPurchaseData {
@@ -390,6 +397,7 @@ impl InputPurchaseData {
                     reopened: undone_data(closing.reopened.as_ref(), labels),
                 })
                 .collect(),
+            fiscal_note: None,
         }
     }
 }
@@ -413,6 +421,7 @@ impl InputPurchaseData {
         self.category_name = None;
         self.purchase_request_id = None;
         self.purchase_request_number = None;
+        self.fiscal_note = None;
         self.title = TitleSummaryData::of(None, 0, 0, 0);
         for item in &mut self.items {
             item.cost = None;
@@ -480,20 +489,24 @@ pub struct InputPurchaseListQuery {
         (status = 201, description = "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock, or none yet with `awaits_delivery`", body = InputPurchaseBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier, or `invoice:read` with `fiscal_invoice_id` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The card, or: The supplier, the carrier, a product, the category, the account, the purchase request (`purchase_request_id`), or the received note doesn't exist in the company, or the note is hidden by the payroll rule (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date, or the note is of a whole sale for future delivery and one that names it is already in a purchase (`possible_duplicate_title`, each in `error.registered` with its `reason`): nothing is saved, ask the person", body = ErrorBody),
+        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); a note with a purchase (`invoice_has_purchase`, with `error.input_purchase_id` or `error.purchase_id` for who may read it), with a bill (`invoice_has_title`, `invoice_linked_to_title`), linked to another operation (`invoice_operation_has_title`), of an entry (`fiscal_note_is_entry`), tied to a scale ticket (`invoice_has_ticket`), or of one trip of a sale whose note already has its purchase (`invoice_sale_has_purchase`); a closed month, the purchase's, its note's or the one its payable is due in (`period_closed`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 502, description = "The file storage of the received note could not be read in time (`gateway_error`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
+    Extension(PurchaseNotes(notes)): Extension<PurchaseNotes>,
     IdempotentJson(body, retry): IdempotentJson<RegisterInputPurchaseBody>,
 ) -> Result<(StatusCode, Json<InputPurchaseBody>), UseCaseError> {
     let response =
         RegisterInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .opened_from(body.fiscal_invoice_id, notes)
+            .confirming_duplicate(body.confirm_duplicate.unwrap_or_default())
             .handle(
                 &actor,
                 RegisterInputPurchaseRequest {
@@ -528,12 +541,15 @@ pub async fn register(
     Ok((
         status,
         Json(InputPurchaseBody {
-            data: InputPurchaseData::new(
-                &response.data,
-                &response.labels,
-                None,
-                &response.deliveries,
-            ),
+            data: InputPurchaseData {
+                fiscal_note: response.fiscal_note.map(PurchaseFiscalNoteData::from),
+                ..InputPurchaseData::new(
+                    &response.data,
+                    &response.labels,
+                    None,
+                    &response.deliveries,
+                )
+            },
         }),
     ))
 }
@@ -617,20 +633,25 @@ pub async fn get(
     State(finance): FinanceState,
     switch: Receipts,
     actor: Actor,
+    Extension(PurchaseNotes(notes)): Extension<PurchaseNotes>,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<InputPurchaseBody>, UseCaseError> {
     let response =
         GetInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .with_receipts(receipts_on(switch))
+            .reading_notes(notes)
             .handle(&actor, GetInputPurchaseRequest { id })
             .await?;
     Ok(Json(InputPurchaseBody {
-        data: InputPurchaseData::new(
-            &response.data,
-            &response.labels,
-            response.barter_contract_id,
-            &response.deliveries,
-        )
+        data: InputPurchaseData {
+            fiscal_note: response.fiscal_note.map(PurchaseFiscalNoteData::from),
+            ..InputPurchaseData::new(
+                &response.data,
+                &response.labels,
+                response.barter_contract_id,
+                &response.deliveries,
+            )
+        }
         .seen_by(&actor),
     }))
 }

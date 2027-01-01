@@ -256,6 +256,8 @@ mod grain_debt_tests;
 #[cfg(test)]
 mod input_delivery_tests;
 #[cfg(test)]
+mod input_purchase_note_tests;
+#[cfg(test)]
 mod intercompany_migration_tests;
 #[cfg(test)]
 mod intercompany_refund_migration_tests;
@@ -346,7 +348,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 73] = [
+    const LATEST: [(&str, &str, &str); 74] = [
         (
             "20261202100000",
             include_str!(
@@ -867,6 +869,15 @@ pub(crate) mod testing {
             "20270318100000",
             include_str!("../../../migrations/20270318100000_create_input_receipts.up.sql"),
             include_str!("../../../migrations/20270318100000_create_input_receipts.down.sql"),
+        ),
+        (
+            "20270319100000",
+            include_str!(
+                "../../../migrations/20270319100000_create_input_purchase_fiscal_notes.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270319100000_create_input_purchase_fiscal_notes.down.sql"
+            ),
         ),
     ];
 

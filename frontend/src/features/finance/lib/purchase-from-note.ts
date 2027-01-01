@@ -9,12 +9,14 @@ import { brasiliaParts } from "./moment";
 import type { PurchaseTicket } from "./purchase-from-ticket";
 
 type DraftNote = PurchaseDraft["note"];
-type DraftItem = PurchaseDraft["items"][number];
+type DraftItem = Pick<PurchaseDraft["items"][number], "quantity" | "unit" | "unit_price">;
+type DescribedItem = PurchaseDraft["items"][number];
 
 export const NOTE_HAS_PURCHASE = "invoice_has_purchase";
+export const NOTE_HAS_TITLE = "invoice_has_title";
 export const NOTE_IN_USE_CODES: readonly string[] = [
   NOTE_HAS_PURCHASE,
-  "invoice_has_title",
+  NOTE_HAS_TITLE,
   "invoice_linked_to_title",
   "invoice_operation_has_title",
 ];
@@ -38,26 +40,31 @@ export function noteMoment(note: DraftNote): { date: string | null; time: string
   return { date, time: time ?? (note.issued_at ? LAST_MINUTE : null) };
 }
 
-export function filledByNoteText({ number }: DraftNote, ticket: PurchaseTicket | null, nothingSaved: boolean): string {
+export function filledByNoteText(
+  { number }: DraftNote,
+  ticket: PurchaseTicket | null,
+  nothingSaved: boolean,
+  action: "registrar" | "salvar" = "registrar",
+): string {
   const filled = `Preenchido pela nota ${number}${ticket ? ` e pelo ticket ${ticket.code}` : ""}.`;
-  return nothingSaved ? `${filled} Confira antes de registrar: nada foi salvo ainda.` : filled;
+  return nothingSaved ? `${filled} Confira antes de ${action}: nada foi salvo ainda.` : filled;
 }
 
-function amountText({ quantity, unit, unit_price }: DraftItem): string {
+export function amountText({ quantity, unit, unit_price }: DraftItem): string {
   const price = formatDecimalString(unit_price, { minDecimals: 2, maxDecimals: 10 });
   return `${formatDecimalString(quantity, { maxDecimals: 4 })} ${unit} a R$\u00a0${price}`;
 }
 
-export function noteItemText(item: DraftItem): string {
+export function noteItemText(item: DescribedItem): string {
   return `${item.description} · ${amountText(item)}`;
 }
 
-export function unreadableItemsText({ note, items_state }: PurchaseDraft): string {
+export function unreadableItemsText({ note, items_state }: Pick<PurchaseDraft, "note" | "items_state">): string {
   const text = `Os itens desta nota não puderam ser lidos. Total da nota: ${formatMoney(note.total)}.`;
   return items_state === "unreadable" ? `${text} Confira se é uma venda para você antes de registrar.` : text;
 }
 
-export function futureDeliveryText({ future_delivery }: PurchaseDraft): string | null {
+export function futureDeliveryText({ future_delivery }: Pick<PurchaseDraft, "future_delivery">): string | null {
   return FUTURE_DELIVERY_TEXTS[future_delivery ?? ""] ?? null;
 }
 
@@ -66,7 +73,7 @@ function withTicketText(noted: string | null, onTicket: string | null): string |
 }
 
 export function noteProducerText(
-  { producer, issuer_name }: PurchaseDraft,
+  { producer, issuer_name }: Pick<PurchaseDraft, "producer" | "issuer_name">,
   chosen: string | null,
   ticket: PurchaseTicket | null = null,
 ): string | null {
@@ -125,8 +132,12 @@ export function lateNoteText(note: DraftNote, datedToday: boolean): string | nul
   return datedToday ? `${closed}: a compra sai com a data de hoje.` : `${closed}.`;
 }
 
-export function noteTotalText({ total }: DraftNote, value: number | null): string | null {
+export function noteTotalText(
+  { total }: DraftNote,
+  value: number | null,
+  record: "esta compra" | "este contrato" = "esta compra",
+): string | null {
   if (value === null || value === total) return null;
   const difference = `${formatMoney(Math.abs(total - value))} a ${total > value ? "mais" : "menos"}`;
-  return `O total da nota é ${formatMoney(total)}: ${difference} que esta compra.`;
+  return `O total da nota é ${formatMoney(total)}: ${difference} que ${record}.`;
 }

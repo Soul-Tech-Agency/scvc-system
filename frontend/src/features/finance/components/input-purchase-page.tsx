@@ -51,6 +51,7 @@ import {
   REMOVED_PRODUCT_LABEL,
   REMOVED_SUPPLIER_LABEL,
 } from "../lib/labels";
+import { invoicePath } from "../documents/lib/paths";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   OPERATION_PATHS,
@@ -603,7 +604,16 @@ function InputPurchaseView({
         <LabeledValueList>
           <LabeledValue label="Fornecedor" value={<SupplierValue purchase={purchase} />} />
           <LabeledValue label="Data" value={<DateTime value={purchase.purchased_on} format="date" />} />
-          <LabeledValue label="Nota" value={purchase.invoice_number} />
+          <LabeledValue
+            label="Nota"
+            value={
+              purchase.fiscal_note ? (
+                <TextLink href={invoicePath(purchase.fiscal_note.invoice_id)}>{purchase.fiscal_note.number}</TextLink>
+              ) : (
+                purchase.invoice_number
+              )
+            }
+          />
           {priced ? (
             <LabeledValue label="Categoria" value={purchase.category_name ?? REMOVED_CATEGORY_LABEL} />
           ) : null}
@@ -638,7 +648,13 @@ function InputPurchaseView({
           onCloseAutoFocus={focusStatus}
         />
       ) : null}
-      {priced ? <OperationInvoices operation="input_purchase" operationId={purchase.id} /> : null}
+      {priced ? (
+        <OperationInvoices
+          operation="input_purchase"
+          operationId={purchase.id}
+          expected={purchase.status === "canceled" ? null : purchase.fiscal_note}
+        />
+      ) : null}
       {priced ? (
         <section aria-labelledby="como-corrigir" className="flex flex-col gap-3">
           <h2 id="como-corrigir" className="text-lg font-semibold">

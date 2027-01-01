@@ -23,7 +23,7 @@ import { invoiceHref, invoiceTitle } from "../lib/invoice-view";
 import { hasCode, isNotFound } from "../lib/page-errors";
 import { AlertButton, ErrorNotice, RETRY_LABEL } from "./page-parts";
 import { TicketWindow, TicketWindowEnd, WindowChoices, focusValue } from "./ticket-window";
-import { PurchaseNotice } from "./tie-ticket-dialog";
+import { PurchaseNotice, inputPurchaseOfRefusal } from "./tie-ticket-dialog";
 
 export const TIE_NOTE_TEXTS = {
   title: "Ligar a uma nota",
@@ -131,7 +131,11 @@ function TieNoteContent({
         missing={missing}
         problem={problem}
         problemHelp={
-          otherNote ? <TextLink href={invoiceHref(otherNote)}>{`Ver a nota ${otherNote.number}`}</TextLink> : null
+          otherNote ? (
+            <TextLink href={invoiceHref(otherNote)}>{`Ver a nota ${otherNote.number}`}</TextLink>
+          ) : (
+            inputPurchaseOfRefusal(problem)
+          )
         }
         pending={tie.isPending}
         disabled={note !== null && (chosen.isFetching || !chosen.isSuccess)}

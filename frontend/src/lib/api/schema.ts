@@ -3972,6 +3972,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{id}/input-purchase-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_input_purchase_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}/partner-draft": {
         parameters: {
             query?: never;
@@ -14919,6 +14935,11 @@ export interface components {
              */
             harvest_id?: string | null;
             index?: number | null;
+            /**
+             * Format: uuid
+             * @description The purchase of supplies that holds the note of `invoice_has_purchase`; omitted otherwise.
+             */
+            input_purchase_id?: string | null;
             message: string;
             /**
              * @description ADR 0045 D9: the closed month (`yyyy-MM`) of `period_closed`; omitted otherwise.
@@ -14943,7 +14964,14 @@ export interface components {
              */
             purchase_id?: string | null;
             reason?: string | null;
+            /** @description What `possible_duplicate_title` found for a purchase opened from a note; omitted when empty. */
+            registered?: components["schemas"]["ErrorRegistered"][];
             scope?: components["schemas"]["PeriodScope"] | null;
+            /**
+             * Format: uuid
+             * @description The scale ticket of `invoice_has_ticket`, for who may read it; omitted otherwise.
+             */
+            ticket_id?: string | null;
             /**
              * Format: uuid
              * @description ADR 0037: the title that blocks `title_has_settlements` and `sale_split_locked`; omitted
@@ -14989,6 +15017,40 @@ export interface components {
             excess: number;
             /** @example 015 */
             number: string;
+        };
+        /**
+         * @description Something already registered with the partner and the amount of what is being saved, in
+         *     `possible_duplicate_title`.
+         */
+        ErrorRegistered: {
+            /**
+             * Format: int64
+             * @description The total, in cents; of a `sale_trip`, `null` without the permission to read its kind or
+             *     while the purchase has no price
+             */
+            amount: number | null;
+            /** Format: date */
+            date: string;
+            /**
+             * Format: uuid
+             * @description `null` without the permission to read its kind
+             */
+            id: string | null;
+            /**
+             * @description `purchase`, `input_purchase`, `freight`, or `title` for an account typed by hand
+             * @example input_purchase
+             */
+            kind: string;
+            /**
+             * @description `null` without the permission to read its kind
+             * @example Compra de insumos de 10/12/2026
+             */
+            label: string | null;
+            /**
+             * @description `same_amount`, or `sale_trip` for the purchase of a delivery of the note's sale
+             * @example same_amount
+             */
+            reason?: string | null;
         };
         /** @enum {string} */
         EventActorKindData: "user" | "system" | "integration";
@@ -16425,6 +16487,7 @@ export interface components {
              * @example received
              */
             delivery?: string | null;
+            fiscal_note?: components["schemas"]["PurchaseFiscalNoteData"] | null;
             /**
              * Format: uuid
              * @description The freight paid to a carrier, `null` when it is in the supplier's nota
@@ -16465,6 +16528,118 @@ export interface components {
             undone?: components["schemas"]["InputUndoData"] | null;
             /** Format: int64 */
             version?: number;
+        };
+        InputPurchaseDraftBody: {
+            data: components["schemas"]["InputPurchaseDraftData"];
+        };
+        InputPurchaseDraftData: {
+            /** @description `invoice` (sold now, delivered later) or `trip` (one of its deliveries) */
+            future_delivery: string | null;
+            /** @description The note's duplicatas; empty when it has none or they can't be read */
+            installments: components["schemas"]["InputPurchaseDraftInstallmentData"][];
+            /** @example Fornecedor Exemplo */
+            issuer_name: string;
+            items: components["schemas"]["InputPurchaseDraftItemData"][];
+            /**
+             * @description `read`, `unreadable`, or `none` (no XML)
+             * @example read
+             */
+            items_state: string;
+            note: components["schemas"]["PurchaseDraftNoteData"];
+            supplier: components["schemas"]["PurchaseDraftChoiceData"] | null;
+            /** @description Of an `invoice` note: registering it asks first (`possible_duplicate_title`) */
+            trips_in_purchases?: components["schemas"]["InputPurchaseDraftTripData"][];
+        };
+        InputPurchaseDraftInstallmentData: {
+            /**
+             * Format: int64
+             * @description Cents
+             * @example 1550000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @example 2026-12-12
+             */
+            due_on: string;
+        };
+        InputPurchaseDraftItemData: {
+            /**
+             * Format: int64
+             * @description Cents: the quantity times the price, rounded half up; `null` when it is zero
+             * @example 2500000
+             */
+            cost: number | null;
+            /** @example FERTILIZANTE 04-14-08 */
+            description: string;
+            /** @description Its NCM is only of grain products, which a purchase of supplies doesn't take */
+            is_grain: boolean;
+            /** @example 31052000 */
+            ncm: string | null;
+            product: components["schemas"]["InputPurchaseDraftProductData"] | null;
+            quantities: components["schemas"]["InputPurchaseDraftQuantitiesData"];
+            /**
+             * @description In `unit`, up to 4 decimals
+             * @example 10
+             */
+            quantity: string;
+            /** @example TON */
+            unit: string;
+            /**
+             * @description In reais, up to 10 decimals
+             * @example 2500
+             */
+            unit_price: string;
+        };
+        InputPurchaseDraftProductData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Fertilizante 04-14-08 */
+            name: string;
+            /**
+             * @description `kilogram`, `liter`, or `unit`
+             * @example kilogram
+             */
+            unit: string;
+        };
+        /** @description What the item brings to the stock, by the unit of the product chosen */
+        InputPurchaseDraftQuantitiesData: {
+            /**
+             * Format: int64
+             * @description Grams; `null` when the note doesn't say the kilograms
+             * @example 10000000
+             */
+            kilogram: number | null;
+            /**
+             * Format: int64
+             * @description Milliliters; `null` for an item that isn't in L
+             */
+            liter: number | null;
+            /**
+             * Format: int64
+             * @description `null` for an item that isn't in UN
+             */
+            unit: number | null;
+        };
+        /** @description A delivery of this sale, by the note that names this one, already in a purchase in force */
+        InputPurchaseDraftTripData: {
+            /** @example 1301 */
+            note_number: string;
+            /**
+             * Format: uuid
+             * @description `null` for who can't read its kind
+             */
+            purchase_id: string | null;
+            /**
+             * @description `input_purchase`, or `purchase` of grain
+             * @example input_purchase
+             */
+            purchase_kind: string;
+            /**
+             * Format: date
+             * @example 2026-10-02
+             */
+            purchased_on: string;
         };
         InputPurchaseFreightBody: {
             /**
@@ -17070,6 +17245,9 @@ export interface components {
         InvoiceDetailData: components["schemas"]["InvoiceData"] & {
             corrections: components["schemas"]["InvoiceCorrectionItemData"][];
             duplicatas: components["schemas"]["InvoiceDuplicatasData"] | null;
+            input_purchase?: components["schemas"]["InvoicePurchaseData"] | null;
+            /** @description Whether its XML is of its issuer's own entry (`tpNF` 0), which opens no purchase; `null` when no XML of it can be read */
+            is_entry?: boolean | null;
             link_suggestion: components["schemas"]["LinkSuggestionData"] | null;
             protocol: components["schemas"]["InvoiceProtocolData"] | null;
             purchase?: components["schemas"]["InvoicePurchaseData"] | null;
@@ -22052,6 +22230,13 @@ export interface components {
             awaits_delivery?: boolean | null;
             /** Format: uuid */
             category_id: string;
+            /** @description With `fiscal_invoice_id`, `true` saves it although the supplier already has something with that amount, or a delivery of this note's sale is already in a purchase (`possible_duplicate_title`) */
+            confirm_duplicate?: boolean | null;
+            /**
+             * Format: uuid
+             * @description The received note it is opened from; needs `invoice:read`, and is refused to the assistant (403)
+             */
+            fiscal_invoice_id?: string | null;
             freight?: components["schemas"]["InputPurchaseFreightBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /** @example 4521 */
@@ -53913,7 +54098,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`) */
+            /** @description Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier, or `invoice:read` with `fiscal_invoice_id` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -53922,7 +54107,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
+            /** @description The card, or: The supplier, the carrier, a product, the category, the account, the purchase request (`purchase_request_id`), or the received note doesn't exist in the company, or the note is hidden by the payroll rule (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -53931,7 +54116,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`) */
+            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date, or the note is of a whole sale for future delivery and one that names it is already in a purchase (`possible_duplicate_title`, each in `error.registered` with its `reason`): nothing is saved, ask the person */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -53940,7 +54125,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); a note with a purchase (`invoice_has_purchase`, with `error.input_purchase_id` or `error.purchase_id` for who may read it), with a bill (`invoice_has_title`, `invoice_linked_to_title`), linked to another operation (`invoice_operation_has_title`), of an entry (`fiscal_note_is_entry`), tied to a scale ticket (`invoice_has_ticket`), or of one trip of a sale whose note already has its purchase (`invoice_sale_has_purchase`); a closed month, the purchase's, its note's or the one its payable is due in (`period_closed`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53951,6 +54136,15 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage of the received note could not be read in time (`gateway_error`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -57088,7 +57282,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`); the `Idempotency-Key` already saved another note (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
+            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it); the `Idempotency-Key` already saved another note (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -57637,7 +57831,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), or invalid data (`invalid`, with `field`) */
+            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), a link to a purchase of supplies of a note whose scale ticket puts the load in the stock (`invoice_has_ticket`, with `ticket_id` for who may read it), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58133,6 +58327,96 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    fiscal_invoice_input_purchase_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a supplier's note fills in the purchase of supplies; it writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputPurchaseDraftBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `input_purchase:create` or `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or one that the caller can't see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The note has a purchase in force (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), is tied to a scale ticket (`invoice_has_ticket`, with `ticket_id` for who may read it), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), it is a trip of a sale whose note is in a purchase in force (`invoice_sale_has_purchase`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description party, finance, inventory, or the file storage could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     fiscal_invoice_partner_draft: {
         parameters: {
             query?: never;
@@ -58364,7 +58648,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58756,7 +59040,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An outbound ticket, a CT-e or a note the company itself issued (`invalid`, with `field`), a ticket of another note (`ticket_has_invoice`), or a note of a closed month (`period_closed`) */
+            /** @description An outbound ticket, a CT-e or a note the company itself issued (`invalid`, with `field`), a ticket of another note (`ticket_has_invoice`), a note whose purchase of supplies puts the goods in the stock (`invoice_has_purchase`, with `input_purchase_id` for who may read it), or a note of a closed month (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -59469,7 +59753,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not waiting (`manual_ticket_not_waiting`), or its date or harvest has a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`) */
+            /** @description The ticket is not waiting (`manual_ticket_not_waiting`), its date or harvest has a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`), or it is an entry whose note has a purchase of supplies in the stock (`ticket_note_has_purchase`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -89942,7 +90226,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); the gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
+            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); the gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a change that sends to the stock an entry whose note has a purchase of supplies there (`ticket_note_has_purchase`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -90434,7 +90718,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket waits for approval (`manual_ticket_awaiting_approval`) or was refused in it (`manual_ticket_refused`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket refused because its month is closed that may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it); a `reason` missing or invalid (`invalid`, with `field`) */
+            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket waits for approval (`manual_ticket_awaiting_approval`) or was refused in it (`manual_ticket_refused`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket refused because its month is closed that may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it); an entry whose note has a purchase of supplies in the stock (`ticket_note_has_purchase`); a `reason` missing or invalid (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -90632,7 +90916,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is "Excluído na balança" (`ticket_removed_at_scale`); it waits for its month and may redo a ticket deleted at the scale and not reviewed yet (`old_ticket_in_review`); or `reason` or the stored version is invalid (`invalid`, with `field`) */
+            /** @description The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is "Excluído na balança" (`ticket_removed_at_scale`); it waits for its month and may redo a ticket deleted at the scale and not reviewed yet (`old_ticket_in_review`); it is an entry out of the stock whose note has a purchase of supplies there (`ticket_note_has_purchase`); or `reason` or the stored version is invalid (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

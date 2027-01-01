@@ -1,15 +1,17 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use finance::{NoteForTitle, NoteMark, NoteOperationKind};
-use shared_kernel::nfe::{CompanyRole, Duplicata, NoteReading};
+use finance::{NoteForTitle, NoteMark, NoteOperationKind, NoteSale};
+use shared_kernel::nfe::{AccessKey, CompanyRole, Duplicata, NoteReading};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::closed_months::connections_apart;
+use super::finance_operation_directory::FinanceOperationDirectory;
+use super::weighing_ticket_directory::WeighingTicketDirectory;
 
 /// `finance::FiscalNoteReader` over fiscal's public query and party's partners (ADR 0018
 /// Decision 9): the note "Criar conta a partir das duplicatas" and the purchase opened from a note
@@ -127,6 +129,37 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
             invoice_id,
         )
         .await
+    }
+
+    async fn refuse_supplies(
+        &self,
+        actor: &Actor,
+        invoice_id: Uuid,
+    ) -> Result<NoteSale, UseCaseError> {
+        let found = fiscal::refuse_supplies(
+            &self.pool,
+            self.file_storage.as_ref(),
+            &FinanceOperationDirectory::new(self.pool.clone()),
+            &WeighingTicketDirectory::new(self.pool.clone()),
+            actor,
+            invoice_id,
+        )
+        .await?;
+        Ok(NoteSale {
+            keys: found.keys,
+            sale: found.sale,
+            trips: found.trips,
+        })
+    }
+
+    async fn refuse_bought(&self, company_id: Uuid, sale: &AccessKey) -> Result<(), UseCaseError> {
+        let finance = FinanceOperationDirectory::new(self.pool.clone());
+        fiscal::refuse_bought_sale(&self.pool, &finance, company_id, sale.clone()).await
+    }
+
+    async fn refuse_tied(&self, actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
+        let tickets = WeighingTicketDirectory::new(self.pool.clone());
+        fiscal::refuse_tied_note(&self.pool, &tickets, actor, invoice_id).await
     }
 }
 

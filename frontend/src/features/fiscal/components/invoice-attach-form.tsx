@@ -70,7 +70,7 @@ import {
   type InvoiceNoteValues,
   type TypedInvoiceFields,
 } from "../schemas/invoice-attach-schema";
-import { NotePurchaseText, OperationText, useOperationTarget } from "./operation-link";
+import { NotePurchaseText, OperationText, useCanUndoPurchase, useOperationTarget, useReadablePurchases } from "./operation-link";
 import {
   AlertButton,
   BlocksSkeleton,
@@ -127,6 +127,7 @@ export const ATTACH_TEXTS = {
   downloadPdf: "Baixar PDF",
   operation: "A que a nota se refere",
   hasPurchase: "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
+  hasPurchaseAsk: "Esta nota já tem uma compra. Para usar a nota de novo, peça a quem pode estornar a compra.",
 } as const;
 
 const KIND_OPTIONS = INVOICE_KINDS.map((value) => ({ value, label: INVOICE_KIND_LABELS[value] }));
@@ -181,7 +182,11 @@ function duplicateOf(
 const HANDLED_CODES = ["conflict", "invoice_has_purchase", "not_found", "invoice_read_from_xml", "invoice_issued", "gateway_error"];
 
 const EDIT_API_ERRORS: ApiErrorOptions<InvoiceNoteInput> = {
-  codes: { ...Object.fromEntries(HANDLED_CODES.map((code) => [code, "none" as const])), gateway_error: "toast" },
+  codes: {
+    ...Object.fromEntries(HANDLED_CODES.map((code) => [code, "none" as const])),
+    gateway_error: "toast",
+    invoice_has_ticket: "alert",
+  },
 };
 
 function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
@@ -192,6 +197,7 @@ function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
       conflicting_content: "xml",
       signature_not_verified: "xml",
       invoice_has_purchase: "alert",
+      invoice_has_ticket: "alert",
       not_found: "alert",
       invoice_read_from_xml: "alert",
       invoice_issued: "alert",
@@ -691,7 +697,7 @@ function linkToMake(invoice: Invoice, asked: OperationLink | null): OperationLin
   const purchase = purchaseOpenedFrom(invoice);
   if (!purchase) return invoice.operation_id === null ? asked : null;
   if (!purchase.id || purchase.id === invoice.operation_id) return null;
-  return { operation: "purchase", operation_id: purchase.id };
+  return { operation: purchase.operation, operation_id: purchase.id };
 }
 
 function changesOf(values: InvoiceNoteValues, invoice: Invoice): UpdateInvoiceBody {
@@ -763,12 +769,15 @@ function FilesFixed({ invoice }: { invoice: Invoice }) {
 
 function PurchaseFixed({ purchase }: { purchase: NotePurchase }) {
   const errorId = useId();
+  const canUndo = useCanUndoPurchase();
   const { errors } = useFormState<InvoiceNoteInput>({ name: "operation_id" });
   const refusal = errors.operation_id?.message;
   return (
     <div className="flex flex-col gap-2">
       {purchase.id ? <NotePurchaseText purchase={purchase} /> : null}
-      <p className="text-sm text-muted-foreground">{ATTACH_TEXTS.hasPurchase}</p>
+      <p className="text-sm text-muted-foreground">
+        {canUndo(purchase) ? ATTACH_TEXTS.hasPurchase : ATTACH_TEXTS.hasPurchaseAsk}
+      </p>
       {refusal ? <FieldErrorMessage id={errorId} message={refusal} /> : null}
     </div>
   );
@@ -875,9 +884,9 @@ function EditForm({
 }
 
 function EditReadOnly({ invoice }: { invoice: Invoice }) {
-  const canReadPurchases = useCan("purchase:read");
+  const readablePurchases = useReadablePurchases();
   const operationTarget = useOperationTarget();
-  const target = lostItsPurchase(invoice, canReadPurchases) ? null : operationTarget(invoice);
+  const target = lostItsPurchase(invoice, readablePurchases) ? null : operationTarget(invoice);
   const kind = asInvoiceKind(invoice.kind);
   return (
     <div className="flex flex-col gap-6">

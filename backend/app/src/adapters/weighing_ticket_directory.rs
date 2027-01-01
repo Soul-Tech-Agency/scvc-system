@@ -8,11 +8,21 @@ use uuid::Uuid;
 
 pub struct WeighingTicketDirectory {
     pool: PgPool,
+    lock_pool: PgPool,
 }
 
 impl WeighingTicketDirectory {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            lock_pool: pool.clone(),
+            pool,
+        }
+    }
+
+    /// What `fiscal` asks while a write holds the ticket's lock goes to `lock_pool`; the other
+    /// questions leave its few connections to the writes that wait for them.
+    pub fn asking_under_lock_on(self, lock_pool: PgPool) -> Self {
+        Self { lock_pool, ..self }
     }
 }
 
@@ -239,6 +249,18 @@ impl fiscal::TicketDirectory for WeighingTicketDirectory {
                     final_weight_grams: ticket.final_weight_grams,
                 }),
         )
+    }
+
+    async fn puts_in_stock(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<bool>, UseCaseError> {
+        let found = weighing::find_service_tickets(&self.lock_pool, company_id, &[id]).await?;
+        Ok(found.first().map(|ticket| {
+            ticket.direction != "outbound"
+                && !matches!(ticket.stock_status.as_str(), "skipped" | "reverted")
+        }))
     }
 }
 
@@ -953,6 +975,50 @@ mod tests {
         );
         assert_eq!(theirs, None);
         assert_eq!(removed, None);
+    }
+
+    #[sqlx::test]
+    async fn only_a_ticket_known_to_stay_out_of_the_stock_puts_nothing_in_it_for_fiscal(
+        pool: PgPool,
+    ) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let directory = WeighingTicketDirectory::new(pool.clone());
+        let asked =
+            |company_id, id| fiscal::TicketDirectory::puts_in_stock(&directory, company_id, id);
+
+        for (status, expected) in [
+            ("posted", true),
+            ("requested", true),
+            ("awaiting_links", true),
+            ("skipped", false),
+            ("reverted", false),
+        ] {
+            let id = posted_service_ticket(&pool, company_id, status)
+                .await
+                .ticket_id;
+            let answer = asked(company_id, id).await.unwrap();
+            assert_eq!(answer, Some(expected), "{status}");
+            assert_eq!(asked(Uuid::now_v7(), id).await.unwrap(), None, "{status}");
+
+            for (change, expected) in [
+                ("direction = 'outbound'", Some(false)),
+                ("deleted_at = now()", None),
+            ] {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE weighing.tickets SET {change} WHERE id = $1"
+                )))
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+                assert_eq!(asked(company_id, id).await.unwrap(), expected, "{change}");
+            }
+        }
+
+        assert_eq!(asked(company_id, Uuid::now_v7()).await.unwrap(), None);
+        pool.close().await;
+        assert!(asked(company_id, Uuid::now_v7()).await.is_err());
     }
 
     #[sqlx::test]

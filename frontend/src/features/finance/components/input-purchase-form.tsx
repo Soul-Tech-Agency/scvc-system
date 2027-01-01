@@ -1,11 +1,22 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Plus, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -16,8 +27,10 @@ import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
 import { FieldErrorMessage, FieldLabelText, FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { LoadingState } from "@/components/shared/loading-state";
 import { MoneyInput } from "@/components/shared/money-input";
+import { useNegativeBalanceConfirm } from "@/components/shared/negative-balance-confirm";
 import { NumberTextInput } from "@/components/shared/number-text-input";
 import { WarningNote } from "@/components/shared/warning-note";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
@@ -25,6 +38,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
+import { REPEATED_BILL, isRepeatedBill } from "@/components/shared/repeated-bill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
@@ -37,6 +51,8 @@ import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
   isFirstAnswerLost,
+  isLostAnswer,
+  mayHaveBeenSaved,
   useRegisterKey,
 } from "@/lib/api/register-key";
 import {
@@ -52,28 +68,45 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { invoiceKeys } from "@/lib/records/invoices";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { formatQuantity, parseQuantity, productUnitSymbol, quantityDecimalsMessage, type QuantityUnit } from "@/lib/units";
+import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
 import { payableFrom, useAccounts } from "../api/accounts";
-import { REGISTER_INPUT_PURCHASE_PATH, useRegisterInputPurchase } from "../api/input-purchases";
+import {
+  REGISTER_INPUT_PURCHASE_PATH,
+  useRegisterInputPurchase,
+  type InputPurchaseDraft,
+} from "../api/input-purchases";
 import { cardKeys, categoryKeys, financeAccountKeys, financeSettingsKeys } from "../api/keys";
 import { areInputReceiptsActive, useFinanceSettings } from "../api/settings";
 import { CARD_TEXTS, paidOnCreditText } from "../lib/card-texts";
+import { invoicePath } from "../documents/lib/paths";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
+import {
+  NOTE_HAS_TICKET,
+  NOTE_SALE_HAS_PURCHASE,
+  notConvertedText,
+  notedItemText,
+  notedQuantity,
+  suppliesDifferenceText,
+} from "../lib/input-purchase-from-note";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
-import { OPERATION_PATHS, inputPurchasePath } from "../lib/paths";
+import { OPERATION_PATHS, inputPurchaseFromNotePath, inputPurchasePath } from "../lib/paths";
+import { NOTE_IN_USE_CODES, lateNoteText, noteProducerText } from "../lib/purchase-from-note";
 import { rowBlur } from "../lib/row-blur";
 import { wholePackages } from "../lib/seed-packages";
 import { unitCost } from "../lib/unit-cost";
 import { useFocusOnSubmit } from "../lib/use-focus-on-submit";
 import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
 import { usePoliteText } from "../lib/use-polite-text";
+import { PERIOD_CLOSED, errorMonth } from "../period-close/lib/errors";
 import {
   INPUT_PURCHASE_MESSAGES,
   inputPurchaseFormSchema,
@@ -90,6 +123,8 @@ import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
 import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField } from "./installments-field";
+import { NoteIssuerLine, RefusedNoteLinks, SuppliesNoteNotice } from "./purchase-note-notices";
+import { repeatedSuppliesContent } from "./repeated-supplies";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const INPUT_PURCHASE_FORM_TEXTS = {
@@ -148,6 +183,8 @@ const EMPTY_ITEM: InputPurchaseItemInput = {
   cost: null,
 };
 
+const SUPPLIER_TOTAL_FIELDS = ["items", "freight", "freightValue"] as const;
+
 const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
   codes: {
     category_kind_mismatch: "category",
@@ -181,6 +218,24 @@ const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
   },
 };
 
+const NOTE_API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
+  codes: {
+    ...API_ERRORS.codes,
+    ...Object.fromEntries(NOTE_IN_USE_CODES.map((code) => [code, "alert"] as const)),
+    [NOTE_HAS_TICKET]: "alert",
+    [NOTE_SALE_HAS_PURCHASE]: "alert",
+    fiscal_note_is_entry: "alert",
+    [PERIOD_CLOSED]: "alert",
+    [REPEATED_BILL]: "none",
+  },
+  fields: { ...API_ERRORS.fields, invoice_number: undefined },
+};
+
+function closedMonthOfDate(error: unknown, date: string): ApiError | null {
+  if (!isApiError(error) || errorMonth(error, PERIOD_CLOSED) !== date.slice(0, 7)) return null;
+  return new ApiError({ status: 422, code: "invalid", message: error.message, field: "purchased_on" });
+}
+
 export function titleDescriptionPreview(date: string, invoice: string): string | null {
   if (!isCalendarDate(date)) return null;
   const nota = invoice.trim() ? ` (NF ${invoice.trim()})` : "";
@@ -213,6 +268,34 @@ function defaultsOf(today: string, keep?: { date: string; category: string | nul
     paidAccount: null,
     paidOn: date,
     cardInstallments: "1",
+  };
+}
+
+export type OpeningNote = { draft: InputPurchaseDraft; newPartner: string | null };
+
+function noteDefaults({ draft, newPartner }: OpeningNote, today: string): InputPurchaseFormInput {
+  const { note, supplier, items, installments } = draft;
+  const defaults = defaultsOf(today, { date: note.late ? today : note.issued_on, category: null });
+  const lines = items.map((item, index): InputPurchaseItemInput => {
+    const unit = productUnitSymbol(item.product?.unit);
+    return {
+      product: item.product?.id ?? null,
+      unit,
+      quantity: notedQuantity(item, unit),
+      fromPackages: false,
+      cost: item.cost,
+      noteItem: index,
+    };
+  });
+  return {
+    ...defaults,
+    supplier: newPartner ?? supplier?.id ?? null,
+    invoice: note.number,
+    items: lines.length > 0 ? lines : defaults.items,
+    installments:
+      installments.length > 0
+        ? installments.map(({ due_on, amount }) => ({ due_on, amount }))
+        : [{ due_on: defaults.date, amount: itemsTotal(lines) || null }],
   };
 }
 
@@ -304,213 +387,335 @@ function PackagesField({
   );
 }
 
-function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | null }) {
-  const helpId = useId();
-  const totalId = useId();
-  const totalLine = useRef<HTMLParagraphElement | null>(null);
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" });
-  const items = useWatch({ control: form.control, name: "items" });
-  const { submitCount } = useFormState({ control: form.control });
-  const total = itemsTotal(items ?? []);
-  const totalText = `Total da compra: ${formatMoney(total)}`;
-  const polite = usePoliteText(totalText);
-  const totalInvalid = submitCount > 0 && total <= 0;
-  useFocusOnSubmit(totalLine, totalInvalid, submitCount);
-  const [spoken, setSpoken] = useState("");
-  const quantityStatus = usePoliteText(spoken);
+const describedBy = (base: string | undefined, ...extra: string[]) =>
+  [base, ...extra].filter(Boolean).join(" ") || undefined;
 
-  const live = (index: number) => () => index < form.getValues("items").length;
+const ItemRow = memo(function ItemRow({
+  form,
+  index,
+  preset,
+  draft,
+  notedPackages,
+  isDesktop,
+  isOnly,
+  helpId,
+  totalId,
+  onRemove,
+  onSpeak,
+}: {
+  form: PurchaseForm;
+  index: number;
+  preset: Preset | null;
+  draft: InputPurchaseDraft | null;
+  notedPackages: Readonly<Record<string, number | null>>;
+  isDesktop: boolean;
+  isOnly: boolean;
+  helpId: string;
+  totalId: string;
+  onRemove: (index: number) => void;
+  onSpeak: (text: string) => void;
+}) {
+  const item: InputPurchaseItemInput | undefined = useWatch({ control: form.control, name: `items.${index}` });
+  const packageGramsOf = (each: InputPurchaseItemInput | undefined): number | null =>
+    (each?.packageGrams === undefined ? notedPackages[each?.product ?? ""] : each.packageGrams) ?? null;
+  const notedItemOf = (each: InputPurchaseItemInput | undefined) =>
+    each?.noteItem === undefined ? undefined : draft?.items[each.noteItem];
+  const live = () => index < form.getValues("items").length;
+  const noted = notedItemOf(item);
+  const notedId = `${helpId}-noted-${index}`;
+  const unit = item?.unit ?? null;
+  const quantity = typeof item?.quantity === "number" ? item.quantity : null;
+  const cost = typeof item?.cost === "number" ? item.cost : null;
+  const perUnit = unit ? unitCost(cost, quantity, unit) : null;
+  const perUnitId = `${helpId}-per-${index}`;
+  const packageGrams = packageGramsOf(item);
+  const packages = wholePackages(quantity, packageGrams);
+  const perPackage = unitCost(cost, packages, "un");
+  const packagesId = `${helpId}-packages-${index}`;
+  const perPackageId = `${packagesId}-per`;
+  const ofItem = <span className="sr-only">{`do item ${index + 1}`}</span>;
 
-  const describedBy = (base: string | undefined, ...extra: string[]) =>
-    [base, ...extra].filter(Boolean).join(" ") || undefined;
-
-  const typePackages = (index: number, packageGrams: number, packages: number | null) => {
-    const grams = packages === null ? null : packages * packageGrams;
+  const typePackages = (grams: number | null) => {
     if (grams !== null && !Number.isSafeInteger(grams)) return;
     form.setValue(`items.${index}.fromPackages`, grams !== null);
     form.setValue(`items.${index}.quantity`, grams, { shouldDirty: true, shouldValidate: grams !== null });
-    setSpoken(grams === null ? "" : `Item ${index + 1}: ${formatQuantity(grams, "kg")}`);
+    onSpeak(grams === null ? "" : `Item ${index + 1}: ${formatQuantity(grams, "kg")}`);
   };
 
-  const leavePackages = (index: number) => {
+  const leavePackages = () => {
     const name = `items.${index}.quantity` as const;
     form.setValue(name, form.getValues(name), { shouldTouch: true, shouldValidate: true });
   };
 
-  const productField = (index: number, hideLabel: boolean) => (
+  const productField = (
     <FormField
       control={form.control}
       name={`items.${index}.product`}
-      hideLabel={hideLabel}
-      label={
-        <>
-          Produto{" "}
-          <span className="sr-only">{`do item ${index + 1}`}</span>
-        </>
-      }
+      hideLabel={isDesktop}
+      label={<>Produto {ofItem}</>}
       errorHint={(type) => (type === "product_is_grain" ? INPUT_PURCHASE_FORM_TEXTS.grainHint : null)}
+      note={
+        noted ? (
+          <span id={notedId} className="wrap-anywhere">
+            {notedItemText(noted)}
+            {noted.is_grain && item?.product === null ? (
+              <span className="block">{INPUT_PURCHASE_FORM_TEXTS.grain}</span>
+            ) : null}
+          </span>
+        ) : undefined
+      }
       render={({ field, controlProps }) => (
         <ProductCombobox
           {...controlProps}
           ref={field.ref}
           value={field.value}
+          createInNewTab={draft !== null}
           optionState={(product) =>
             product.category === "grain" ? { disabled: true, note: INPUT_PURCHASE_FORM_TEXTS.grain } : undefined
           }
           onChange={(next, product) => {
-            const item = form.getValues(`items.${index}`);
-            const unit = product ? productUnitSymbol(product.unit) : null;
-            const packageGrams = product?.package_grams ?? null;
-            if (unit !== item.unit || (item.fromPackages && packageGrams !== item.packageGrams)) {
-              form.setValue(`items.${index}.unit`, unit);
-              form.setValue(`items.${index}.quantity`, null);
-              if (item.fromPackages && unit) {
-                setSpoken(`Item ${index + 1}: ${INPUT_PURCHASE_FORM_TEXTS.quantityCleared}`);
+            const current = form.getValues(`items.${index}`);
+            const nextUnit = product ? productUnitSymbol(product.unit) : null;
+            const nextGrams = product?.package_grams ?? null;
+            if (nextUnit !== current.unit || (current.fromPackages && nextGrams !== packageGramsOf(current))) {
+              const converted = notedQuantity(notedItemOf(current), nextUnit);
+              form.setValue(`items.${index}.unit`, nextUnit);
+              form.setValue(`items.${index}.quantity`, converted, { shouldValidate: converted !== null });
+              if (converted !== null && nextUnit) {
+                form.setValue(`items.${index}.fromPackages`, false);
+                onSpeak(`Item ${index + 1}: ${formatQuantity(converted, nextUnit)}`);
+              } else if (current.fromPackages && nextUnit) {
+                onSpeak(`Item ${index + 1}: ${INPUT_PURCHASE_FORM_TEXTS.quantityCleared}`);
               }
             }
-            form.setValue(`items.${index}.packageGrams`, packageGrams);
+            form.setValue(`items.${index}.packageGrams`, nextGrams);
             field.onChange(next);
           }}
-          onBlur={rowBlur(field.onBlur, live(index))}
+          onBlur={rowBlur(field.onBlur, live)}
         />
       )}
     />
   );
 
-  const quantityField = (index: number, hideLabel: boolean) => {
-    const item = items?.[index];
-    const unit = item?.unit ?? null;
-    const quantity = typeof item?.quantity === "number" ? item.quantity : null;
-    const cost = typeof item?.cost === "number" ? item.cost : null;
-    const perUnit = unit ? unitCost(cost, quantity, unit) : null;
-    const perUnitId = `${helpId}-per-${index}`;
-    const packageGrams = item?.packageGrams ?? null;
-    const packages = wholePackages(quantity, packageGrams);
-    const perPackage = unitCost(cost, packages, "un");
-    const packagesId = `${helpId}-packages-${index}`;
-    const perPackageId = `${packagesId}-per`;
-    return (
-      <div className="flex flex-col gap-1">
-        <FormField
-          control={form.control}
-          name={`items.${index}.quantity`}
-          hideLabel={hideLabel}
-          note={
-            unit && item?.fromPackages && quantity === null
-              ? INPUT_PURCHASE_FORM_TEXTS.quantityCleared
-              : item?.fromRequest
-                ? requestQuantityNote(preset, unit)
+  const quantityField = (
+    <div className="flex flex-col gap-1">
+      <FormField
+        control={form.control}
+        name={`items.${index}.quantity`}
+        hideLabel={isDesktop}
+        note={
+          unit && item?.fromPackages && quantity === null
+            ? INPUT_PURCHASE_FORM_TEXTS.quantityCleared
+            : item?.fromRequest
+              ? requestQuantityNote(preset, unit)
+              : noted && unit
+                ? notConvertedText(noted, unit)
                 : undefined
-          }
+        }
+        label={<>Quantidade {ofItem}</>}
+        render={({ field, controlProps }) =>
+          unit ? (
+            <QuantityInput
+              {...controlProps}
+              aria-describedby={describedBy(
+                controlProps["aria-describedby"],
+                noted ? notedId : "",
+                perUnit !== null ? perUnitId : "",
+              )}
+              ref={field.ref}
+              name={field.name}
+              unit={unit}
+              value={field.value}
+              onChange={(next) => {
+                if (item?.fromPackages) {
+                  form.setValue(`items.${index}.fromPackages`, false);
+                  onSpeak("");
+                }
+                field.onChange(next);
+              }}
+              onBlur={(event) => {
+                if (event.relatedTarget?.id !== packagesId) rowBlur(field.onBlur, live)();
+              }}
+            />
+          ) : (
+            <Input {...controlProps} ref={field.ref} name={field.name} value="" disabled readOnly />
+          )
+        }
+      />
+      {unit && packageGrams ? (
+        <PackagesField
+          id={packagesId}
           label={
             <>
-              Quantidade{" "}
-          <span className="sr-only">{`do item ${index + 1}`}</span>
+              {`Embalagens de ${formatQuantity(packageGrams, "kg")}`} {ofItem}
             </>
           }
-          render={({ field, controlProps }) =>
-            unit ? (
-              <QuantityInput
-                {...controlProps}
-                aria-describedby={describedBy(controlProps["aria-describedby"], perUnit !== null ? perUnitId : "")}
-                ref={field.ref}
-                name={field.name}
-                unit={unit}
-                value={field.value}
-                onChange={(next) => {
-                  if (item?.fromPackages) {
-                    form.setValue(`items.${index}.fromPackages`, false);
-                    setSpoken("");
-                  }
-                  field.onChange(next);
-                }}
-                onBlur={(event) => {
-                  if (event.relatedTarget?.id !== packagesId) rowBlur(field.onBlur, live(index))();
-                }}
-              />
-            ) : (
-              <Input {...controlProps} ref={field.ref} name={field.name} value="" disabled readOnly />
-            )
-          }
-        />
-        {unit && packageGrams ? (
-          <PackagesField
-            id={packagesId}
-            label={
-              <>
-                {`Embalagens de ${formatQuantity(packageGrams, "kg")}`}{" "}
-                <span className="sr-only">{`do item ${index + 1}`}</span>
-              </>
+          value={packages}
+          hasQuantity={item?.quantity != null}
+          describedBy={perPackage === null ? undefined : perPackageId}
+          onChange={(next) => typePackages(next === null ? null : next * packageGrams)}
+          onBlur={(event) => {
+            if (event.relatedTarget?.getAttribute("name") !== `items.${index}.quantity`) {
+              rowBlur(leavePackages, live)();
             }
-            value={packages}
-            hasQuantity={item?.quantity != null}
-            describedBy={perPackage === null ? undefined : perPackageId}
-            onChange={(next) => typePackages(index, packageGrams, next)}
-            onBlur={(event) => {
-              if (event.relatedTarget?.getAttribute("name") !== `items.${index}.quantity`) {
-                rowBlur(() => leavePackages(index), live(index))();
-              }
-            }}
-          />
-        ) : null}
-        {perUnit !== null && unit ? (
-          <p id={perUnitId} className="text-sm text-muted-foreground">
-            <Money value={perUnit} per={unit} />
-          </p>
-        ) : null}
-        {perPackage !== null ? (
-          <p id={perPackageId} className="text-sm text-muted-foreground">
-            <Money value={perPackage} /> {INPUT_PURCHASE_FORM_TEXTS.perPackage}
-          </p>
-        ) : null}
-      </div>
-    );
-  };
+          }}
+        />
+      ) : null}
+      {perUnit !== null && unit ? (
+        <p id={perUnitId} className="text-sm text-muted-foreground">
+          <Money value={perUnit} per={unit} />
+        </p>
+      ) : null}
+      {perPackage !== null ? (
+        <p id={perPackageId} className="text-sm text-muted-foreground">
+          <Money value={perPackage} /> {INPUT_PURCHASE_FORM_TEXTS.perPackage}
+        </p>
+      ) : null}
+    </div>
+  );
 
-  const costField = (index: number, hideLabel: boolean) => (
+  const costField = (
     <FormField
       control={form.control}
       name={`items.${index}.cost`}
-      hideLabel={hideLabel}
-      label={
-        <>
-          Custo total{" "}
-          <span className="sr-only">{`do item ${index + 1}`}</span>
-        </>
-      }
-      description={hideLabel ? undefined : INPUT_PURCHASE_FORM_TEXTS.costHelp}
+      hideLabel={isDesktop}
+      label={<>Custo total {ofItem}</>}
+      description={isDesktop ? undefined : INPUT_PURCHASE_FORM_TEXTS.costHelp}
       render={({ field, controlProps }) => (
         <MoneyInput
           {...controlProps}
-          aria-describedby={describedBy(controlProps["aria-describedby"], hideLabel ? helpId : "", totalId)}
+          aria-describedby={describedBy(
+            controlProps["aria-describedby"],
+            noted ? notedId : "",
+            isDesktop ? helpId : "",
+            totalId,
+          )}
           ref={field.ref}
           name={field.name}
           value={field.value}
           onChange={field.onChange}
-          onBlur={rowBlur(field.onBlur, live(index))}
+          onBlur={rowBlur(field.onBlur, live)}
         />
       )}
     />
   );
 
-  const removeButton = (index: number) =>
-    fields.length > 1 ? (
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-label={`Remover o item ${index + 1}`}
-        onClick={() => {
-          remove(index);
-          const target = Math.max(Math.min(index, fields.length - 2), 0);
-          window.setTimeout(() => form.setFocus(`items.${target}.product`), 0);
-        }}
-        className="max-md:h-11 max-md:w-full"
+  const removeButton = isOnly ? null : (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      aria-label={`Remover o item ${index + 1}`}
+      onClick={() => onRemove(index)}
+      className="max-md:h-11 max-md:w-full"
+    >
+      Remover
+    </Button>
+  );
+
+  return isDesktop ? (
+    <TableRow className="hover:bg-transparent">
+      <TableCell className="w-2/5 px-3 py-2 align-top whitespace-normal">{productField}</TableCell>
+      <TableCell className="px-3 py-2 align-top whitespace-normal">{quantityField}</TableCell>
+      <TableCell className="px-3 py-2 align-top whitespace-normal">{costField}</TableCell>
+      <TableCell className="px-3 py-2 text-right align-top">{removeButton}</TableCell>
+    </TableRow>
+  ) : (
+    <li className="flex flex-col gap-3 surface p-3">
+      <p className="text-sm font-medium">{`Item ${index + 1}`}</p>
+      {productField}
+      {quantityField}
+      {costField}
+      {removeButton}
+    </li>
+  );
+});
+
+function ItemsTotal({ form, id, spoken }: { form: PurchaseForm; id: string; spoken: string }) {
+  const totalLine = useRef<HTMLParagraphElement | null>(null);
+  const total = useWatch({ control: form.control, name: "items", compute: (items) => itemsTotal(items ?? []) });
+  const { submitCount } = useFormState({ control: form.control });
+  const totalText = `Total da compra: ${formatMoney(total)}`;
+  const polite = usePoliteText(totalText);
+  const quantityStatus = usePoliteText(spoken);
+  const totalInvalid = submitCount > 0 && total <= 0;
+  useFocusOnSubmit(totalLine, totalInvalid, submitCount);
+  return (
+    <div className="flex flex-col gap-1">
+      <p
+        id={id}
+        ref={totalLine}
+        tabIndex={-1}
+        data-invalid={totalInvalid ? "true" : undefined}
+        className={cn(
+          "rounded-sm font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          totalInvalid && "text-destructive",
+        )}
       >
-        Remover
-      </Button>
-    ) : null;
+        {totalInvalid ? <CircleAlert aria-hidden="true" className="mr-1.5 inline size-4" /> : null}
+        {totalText}
+      </p>
+      <p role="status" className="sr-only">
+        {polite}
+      </p>
+      <p role="status" className="sr-only">
+        {quantityStatus}
+      </p>
+      {totalInvalid ? <FieldErrorMessage id={`${id}-error`} message={INPUT_PURCHASE_MESSAGES.total} /> : null}
+    </div>
+  );
+}
+
+function ItemsField({
+  form,
+  preset,
+  draft,
+}: {
+  form: PurchaseForm;
+  preset: Preset | null;
+  draft: InputPurchaseDraft | null;
+}) {
+  const canReadProducts = useCan("product:read");
+  const helpId = useId();
+  const totalId = useId();
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" });
+  const [spoken, setSpoken] = useState("");
+
+  const notedProducts = [...new Set((draft?.items ?? []).flatMap(({ product }) => (product ? [product.id] : [])))];
+  const notedPackages = useQueries({
+    queries: notedProducts.map((id) => ({ ...productQueryOptions(id), enabled: canReadProducts })),
+    combine: (results): Record<string, number | null> =>
+      Object.fromEntries(results.map(({ data }, place) => [notedProducts[place], data?.package_grams ?? null])),
+  });
+
+  const removeItem = useCallback(
+    (index: number) => {
+      const last = form.getValues("items").length - 1;
+      remove(index);
+      if (draft) setSpoken(`Item ${index + 1} removido.`);
+      const target = Math.max(Math.min(index, last - 1), 0);
+      window.setTimeout(() => form.setFocus(`items.${target}.product`), 0);
+    },
+    [form, remove, draft],
+  );
+
+  const rows = fields.map((row, index) => (
+    <ItemRow
+      key={row.id}
+      form={form}
+      index={index}
+      preset={preset}
+      draft={draft}
+      notedPackages={notedPackages}
+      isDesktop={isDesktop}
+      isOnly={fields.length === 1}
+      helpId={helpId}
+      totalId={totalId}
+      onRemove={removeItem}
+      onSpeak={setSpoken}
+    />
+  ));
 
   return (
     <FieldSet className="min-w-0 gap-3">
@@ -540,31 +745,12 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {fields.map((row, index) => (
-                <TableRow key={row.id} className="hover:bg-transparent">
-                  <TableCell className="w-2/5 px-3 py-2 align-top whitespace-normal">
-                    {productField(index, true)}
-                  </TableCell>
-                  <TableCell className="px-3 py-2 align-top whitespace-normal">{quantityField(index, true)}</TableCell>
-                  <TableCell className="px-3 py-2 align-top whitespace-normal">{costField(index, true)}</TableCell>
-                  <TableCell className="px-3 py-2 text-right align-top">{removeButton(index)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
+            <TableBody>{rows}</TableBody>
           </Table>
         </div>
       ) : (
         <ul aria-label={INPUT_PURCHASE_FORM_TEXTS.items} className="flex flex-col gap-3">
-          {fields.map((row, index) => (
-            <li key={row.id} className="flex flex-col gap-3 surface p-3">
-              <p className="text-sm font-medium">{`Item ${index + 1}`}</p>
-              {productField(index, false)}
-              {quantityField(index, false)}
-              {costField(index, false)}
-              {removeButton(index)}
-            </li>
-          ))}
+          {rows}
         </ul>
       )}
       <div>
@@ -578,31 +764,34 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
           {INPUT_PURCHASE_FORM_TEXTS.add}
         </Button>
       </div>
-      <div className="flex flex-col gap-1">
-        <p
-          id={totalId}
-          ref={totalLine}
-          tabIndex={-1}
-          data-invalid={totalInvalid ? "true" : undefined}
-          className={cn(
-            "rounded-sm font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            totalInvalid && "text-destructive",
-          )}
-        >
-          {totalInvalid ? <CircleAlert aria-hidden="true" className="mr-1.5 inline size-4" /> : null}
-          {totalText}
-        </p>
-        <p role="status" className="sr-only">
-          {polite}
-        </p>
-        <p role="status" className="sr-only">
-          {quantityStatus}
-        </p>
-        {totalInvalid ? (
-          <FieldErrorMessage id={`${totalId}-error`} message={INPUT_PURCHASE_MESSAGES.total} />
-        ) : null}
-      </div>
+      <ItemsTotal form={form} id={totalId} spoken={spoken} />
     </FieldSet>
+  );
+}
+
+function NoteDifference({
+  form,
+  note,
+  total,
+}: {
+  form: PurchaseForm;
+  note: InputPurchaseDraft["note"];
+  total: number;
+}) {
+  const hasEveryCost = useWatch({
+    control: form.control,
+    name: "items",
+    compute: (items) => items.every(({ cost }) => typeof cost === "number"),
+  });
+  const text = hasEveryCost ? suppliesDifferenceText(note, total) : null;
+  const polite = usePoliteText(text ?? "");
+  return (
+    <div>
+      {text ? <WarningNote>{text}</WarningNote> : null}
+      <p role="status" className="sr-only">
+        {polite}
+      </p>
+    </div>
   );
 }
 
@@ -782,7 +971,16 @@ function PaidFields({
   );
 }
 
-function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; productGone: boolean }) {
+export function InputPurchaseForm({
+  preset = null,
+  productGone = false,
+  opening = null,
+}: {
+  preset?: Preset | null;
+  productGone?: boolean;
+  opening?: OpeningNote | null;
+}) {
+  const draft = opening?.draft ?? null;
   const router = useRouter();
   const queryClient = useQueryClient();
   const formId = useId();
@@ -805,7 +1003,11 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const form = useForm<InputPurchaseFormInput, unknown, InputPurchaseFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: preset ? presetDefaults(preset, today) : defaultsOf(today),
+    defaultValues: opening
+      ? noteDefaults(opening, today)
+      : preset
+        ? presetDefaults(preset, today)
+        : defaultsOf(today),
   });
   const register = useRegisterInputPurchase();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_INPUT_PURCHASE_PATH);
@@ -816,6 +1018,14 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const canReadAccounts = useCan("account:read");
   const canReadPurchases = useCan("input_purchase:read");
   const leavePath = canReadPurchases ? OPERATION_PATHS.inputPurchases : "/";
+  const notePath = draft ? invoicePath(draft.note.id) : null;
+  const canLinkNotes = useCan("invoice:update");
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const focusLater = useFocusAfterSubmit(form.control);
+  const repeated = useNegativeBalanceConfirm({ onBack: () => focusLater(() => form.setFocus("supplier")) });
+  const confirmedRepeat = useRef<string | null>(null);
+  const [nothingSaved, setNothingSaved] = useState(true);
+  const [noteRefusal, setNoteRefusal] = useState<unknown>(null);
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -828,15 +1038,20 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const [enteredStock, setEnteredStock] = useState<string | null>(null);
   const enteredAlert = useRef<HTMLDivElement>(null);
   const [taken, setTaken] = useState(false);
-  const values = useWatch({ control: form.control });
-  const payment = values.payment ?? "installments";
-  const date = values.date ?? today;
-  const items = useWatch({ control: form.control, name: "items" });
-  const freight = useWatch({ control: form.control, name: "freight" });
-  const freightValue = useWatch({ control: form.control, name: "freightValue" });
-  const total = supplierTotal({ items, freight, freightValue });
+  const payment = useWatch({ control: form.control, name: "payment" });
+  const date = useWatch({ control: form.control, name: "date" });
+  const invoice = useWatch({ control: form.control, name: "invoice" });
+  const supplier = useWatch({ control: form.control, name: "supplier" });
+  const total = useWatch({
+    control: form.control,
+    name: SUPPLIER_TOTAL_FIELDS,
+    compute: ([items, freight, freightValue]) => supplierTotal({ items, freight, freightValue }),
+  });
   const overApproval = overApprovalText(total, preset?.approvalFrom);
-  const preview = titleDescriptionPreview(date, values.invoice ?? "");
+  const preview = titleDescriptionPreview(date, invoice);
+  const supplierText = draft
+    ? noteProducerText({ producer: draft.supplier, issuer_name: draft.issuer_name }, supplier)
+    : null;
   const paidOnTouched = useRef(false);
   const { isSubmitting } = form.formState;
 
@@ -848,9 +1063,11 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   ];
   const blocked = blockers.length > 0 || enteredStock !== null || settings.isLoadingError;
 
+  const startsOnCategory = opening !== null && (opening.newPartner ?? opening.draft.supplier) !== null;
+
   useEffect(() => {
-    form.setFocus("supplier");
-  }, [form]);
+    form.setFocus(startsOnCategory ? "category" : "supplier");
+  }, [form, startsOnCategory]);
 
   useEffect(() => {
     if (isSubmitting || !focusAfterSave.current) return;
@@ -891,6 +1108,10 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
 
   const placeError = (error: unknown) => {
     if (!isApiError(error)) return;
+    if (draft && error.status === 422) {
+      setNoteRefusal(error);
+      void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+    }
     if (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch") {
       void refreshPickers();
     }
@@ -933,8 +1154,9 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
       paidWithOf(choice, cards.find(choice), valid.payment.mode === "paid" ? valid.payment.cardInstallments : undefined),
     );
     let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
-    try {
-      saved = await register.mutateAsync({
+    const typed = JSON.stringify(valid);
+    const save = (confirmed: boolean) =>
+      register.mutateAsync({
         answerLost: answerLost.current,
         supplier_id: valid.supplier,
         purchased_on: valid.date,
@@ -947,17 +1169,34 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         ...(valid.payment.mode === "installments"
           ? { installments: valid.payment.installments }
           : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
+        ...(draft ? { fiscal_invoice_id: draft.note.id } : {}),
+        ...(confirmed ? { confirm_duplicate: true } : {}),
       });
+    const saveConfirmed = () => {
+      confirmedRepeat.current = typed;
+      return save(true);
+    };
+    try {
+      saved =
+        confirmedRepeat.current === typed
+          ? await saveConfirmed()
+          : await save(false).catch((refusal: unknown) => {
+              if (!draft || !isRepeatedBill(refusal) || outcome.hasLeft()) throw refusal;
+              return repeated.ask(refusal, saveConfirmed, repeatedSuppliesContent(refusal, canLinkNotes));
+            });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (!isLostAnswer(error)) confirmedRepeat.current = null;
+      if (mayHaveBeenSaved(error)) setNothingSaved(false);
       sentPayment.refused(error, choice, paid, cards.find(choice));
       if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) return;
       await rereadIfChanged(error, preset);
-      throw error;
+      throw (draft && closedMonthOfDate(error, valid.date)) || error;
     }
     answerLost.current = false;
+    confirmedRepeat.current = null;
     sentPayment.forget();
     const { purchase, alreadySaved } = saved;
     if (valid.awaitsDelivery && purchase.awaits_delivery !== true) {
@@ -967,6 +1206,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         return;
       }
       form.reset(form.getValues());
+      setNothingSaved(false);
       setEnteredStock(purchase.id);
       return;
     }
@@ -979,6 +1219,10 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
     }
     if (preset) {
       router.push(launchedHref(preset));
+      return;
+    }
+    if (notePath) {
+      router.replace(canReadPurchases ? inputPurchasePath(purchase.id) : notePath);
       return;
     }
     if (!again) {
@@ -1041,7 +1285,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             current={INPUT_PURCHASE_FORM_TEXTS.breadcrumb}
           />
         }
-        actions={preset ? null : (
+        actions={preset || draft ? null : (
           <Button
             type="button"
             variant="outline"
@@ -1061,7 +1305,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         id={formId}
         form={form}
         onSubmit={onSubmit}
-        apiErrors={API_ERRORS}
+        apiErrors={draft ? NOTE_API_ERRORS : API_ERRORS}
         errorSummary
         className="gap-4"
       >
@@ -1113,6 +1357,15 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             another.current = lastAnother.current;
           }}
         />
+        {draft ? <RefusedNoteLinks noteId={draft.note.id} refusal={noteRefusal} /> : null}
+        {draft ? (
+          <SuppliesNoteNotice
+            draft={draft}
+            nothingSaved={nothingSaved}
+            weighs={!isFarm}
+            entersWhole={settings.data !== undefined && !asksArrival}
+          />
+        ) : null}
         <InfoNotice messages={blockers} />
         <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
           <FormField
@@ -1120,6 +1373,16 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             name="supplier"
             label="Fornecedor"
             description={preset?.storeName ? supplierHint(preset.storeName) : undefined}
+            note={
+              draft && supplierText ? (
+                <NoteIssuerLine
+                  noteId={draft.note.id}
+                  text={supplierText}
+                  unknown={draft.supplier === null && supplier === null}
+                  returnTo={inputPurchaseFromNotePath(draft.note.id)}
+                />
+              ) : undefined
+            }
             render={({ field, controlProps }) => (
               <PartnerCombobox
                 {...controlProps}
@@ -1127,6 +1390,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
                 value={field.value}
                 onChange={(next) => field.onChange(next)}
                 onBlur={field.onBlur}
+                createInNewTab={draft !== null}
                 {...(preset ? { typeFirst: "supplier" as const, initialSearch: preset.storeName ?? undefined } : {})}
               />
             )}
@@ -1135,6 +1399,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             control={form.control}
             name="date"
             label="Data da compra"
+            note={draft ? lateNoteText({ ...draft.note, issued_at: null }, date === today) : undefined}
             render={({ field, controlProps }) => (
               <DateInput
                 {...controlProps}
@@ -1146,15 +1411,25 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
               />
             )}
           />
-          <FormField
-            control={form.control}
-            name="invoice"
-            label="Nota"
-            optional
-            render={({ field, controlProps }) => (
-              <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
-            )}
-          />
+          {draft ? (
+            <LabeledValueList>
+              <LabeledValue
+                label="Nota"
+                value={draft.note.number}
+                className="sm:flex sm:flex-col sm:items-start sm:gap-1"
+              />
+            </LabeledValueList>
+          ) : (
+            <FormField
+              control={form.control}
+              name="invoice"
+              label="Nota"
+              optional
+              render={({ field, controlProps }) => (
+                <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
+              )}
+            />
+          )}
           <FormField
             control={form.control}
             name="category"
@@ -1186,8 +1461,9 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             onValueChange={(value) => setWaits(value === "waiting")}
           />
         ) : null}
-        <ItemsField key={`items-${resetKey}`} form={form} preset={preset} />
+        <ItemsField key={`items-${resetKey}`} form={form} preset={preset} draft={draft} />
         <FreightFields key={`freight-${resetKey}`} form={form} total={total} />
+        {draft ? <NoteDifference form={form} note={draft.note} total={total} /> : null}
         {preset?.approvalFrom ? <div role="status">{overApproval ? <WarningNote>{overApproval}</WarningNote> : null}</div> : null}
         <RadioField
           control={form.control}
@@ -1205,6 +1481,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             expectedTotal={total > 0 ? total : null}
             defaultDueOn={isCalendarDate(date) ? date : today}
             showMismatch={taken}
+            initialAutomatic={!draft?.installments.length}
           />
         ) : (
           <PaidFields
@@ -1220,10 +1497,10 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         <FormActions
           submitLabel={INPUT_PURCHASE_FORM_TEXTS.submit}
           pendingLabel="Registrando…"
-          onCancel={() => router.push(preset ? preset.requestHref : leavePath)}
+          onCancel={() => router.push(preset ? preset.requestHref : (notePath ?? leavePath))}
           submitDisabled={blocked || preset?.change?.kept === false}
           secondaryAction={
-            preset ? undefined : (
+            preset || draft ? undefined : (
               <Button type="button" variant="secondary" disabled={blocked} onClick={submitAnother}>
                 {INPUT_PURCHASE_FORM_TEXTS.another}
               </Button>
@@ -1231,6 +1508,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           }
         />
       </Form>
+      {repeated.dialog}
     </div>
   );
 }

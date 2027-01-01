@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::nfe::CompanyRole;
+use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::purchase_draft::is_entry;
 use super::ticket::{TicketView, ticket_of};
 use super::today_brasilia;
 use crate::application::ports::finance_directory::{
@@ -69,6 +71,9 @@ pub struct InvoiceDetail {
     pub duplicatas: Option<Duplicatas>,
     pub title: Option<TitleView>,
     pub purchase: Option<PurchaseView>,
+    pub input_purchase: Option<PurchaseView>,
+    /// Its issuer's entry (`tpNF` 0), which opens no purchase; `None` when no XML of it can be read.
+    pub is_entry: Option<bool>,
     pub link_suggestion: Option<OperationRef>,
     pub ticket: Option<TicketView>,
     pub purge_on_removal: bool,
@@ -80,6 +85,7 @@ pub struct DetailSources<'a> {
     pub partners: &'a dyn PartnerDirectory,
     pub members: &'a dyn MemberDirectory,
     pub tickets: &'a dyn TicketDirectory,
+    pub storage: &'a dyn FileStorage,
     pub retention_purge: bool,
 }
 
@@ -112,23 +118,61 @@ fn title_view(actor: &Actor, title: TitleRef) -> TitleView {
     }
 }
 
-/// The purchase opened from the note, or the one the note is linked to.
-pub async fn purchase_of(
-    finance: &dyn FinanceDirectory,
-    invoice: &Invoice,
-) -> Result<Option<PurchaseRef>, UseCaseError> {
-    let linked = match invoice.operation() {
-        Some(InvoiceOperation::Purchase(id)) => Some(id),
-        _ => None,
-    };
-    finance
-        .purchase_of_note(invoice.company_id(), invoice.id(), linked)
-        .await
+/// The purchase of each kind that a note has: the one opened from it, or the one it is linked to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotePurchases {
+    pub grain: Option<PurchaseRef>,
+    pub supplies: Option<PurchaseRef>,
 }
 
-/// Who doesn't read purchases only learns that the note has one, while it holds the note.
-fn purchase_view(actor: &Actor, purchase: PurchaseRef) -> Option<PurchaseView> {
-    if actor.has("purchase:read") {
+impl NotePurchases {
+    /// The one that holds the note.
+    pub fn holding(self) -> Option<InvoiceOperation> {
+        let holds = PurchaseRef::holds_its_note;
+        let grain = self.grain.filter(holds);
+        let supplies = self.supplies.filter(holds);
+        grain
+            .map(|purchase| InvoiceOperation::Purchase(purchase.id))
+            .or_else(|| supplies.map(|purchase| InvoiceOperation::InputPurchase(purchase.id)))
+    }
+}
+
+/// `linked` is the operation the note is linked to.
+pub async fn purchases_of(
+    finance: &dyn FinanceDirectory,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    linked: Option<InvoiceOperation>,
+) -> Result<NotePurchases, UseCaseError> {
+    let (grain, supplies) = match linked {
+        Some(InvoiceOperation::Purchase(id)) => (Some(id), None),
+        Some(InvoiceOperation::InputPurchase(id)) => (None, Some(id)),
+        _ => (None, None),
+    };
+    Ok(NotePurchases {
+        grain: finance
+            .purchase_of_note(company_id, invoice_id, grain)
+            .await?,
+        supplies: finance
+            .input_purchase_of_note(company_id, invoice_id, supplies)
+            .await?,
+    })
+}
+
+/// The purchase, of grain or of supplies, that holds the note.
+pub async fn holding_purchase(
+    finance: &dyn FinanceDirectory,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    linked: Option<InvoiceOperation>,
+) -> Result<Option<InvoiceOperation>, UseCaseError> {
+    let purchases = purchases_of(finance, company_id, invoice_id, linked).await?;
+    Ok(purchases.holding())
+}
+
+/// Who has no `permission` only learns that the note has a purchase, while it holds the note.
+fn purchase_view(actor: &Actor, permission: &str, purchase: PurchaseRef) -> Option<PurchaseView> {
+    if actor.has(permission) {
         Some(PurchaseView::Visible(purchase))
     } else {
         purchase.holds_its_note().then_some(PurchaseView::Hidden)
@@ -230,9 +274,14 @@ pub async fn load_detail(
         .title_by_fiscal_invoice(company_id, invoice.id())
         .await?
         .map(|title| title_view(actor, title));
-    let purchase = purchase_of(sources.finance, invoice).await?;
-    let held = purchase.as_ref().is_some_and(PurchaseRef::holds_its_note);
-    let suggestion = if title.is_none() && !held {
+    let purchases = purchases_of(
+        sources.finance,
+        company_id,
+        invoice.id(),
+        invoice.operation(),
+    )
+    .await?;
+    let suggestion = if title.is_none() && purchases.clone().holding().is_none() {
         or_nothing(
             company_id,
             link_suggestion(sources, actor, invoice, details),
@@ -246,6 +295,11 @@ pub async fn load_detail(
     } else {
         None
     };
+    let is_entry = or_nothing(
+        company_id,
+        is_entry(sources.invoices, sources.storage, company_id, invoice.id()),
+    )
+    .await;
     let retention_ended =
         shared_kernel::retention::retained_until(invoice.issued_on()) < today_brasilia();
     Ok(InvoiceDetail {
@@ -262,7 +316,13 @@ pub async fn load_detail(
         }),
         duplicatas: Some(duplicatas),
         title,
-        purchase: purchase.and_then(|purchase| purchase_view(actor, purchase)),
+        purchase: purchases
+            .grain
+            .and_then(|purchase| purchase_view(actor, "purchase:read", purchase)),
+        input_purchase: purchases
+            .supplies
+            .and_then(|purchase| purchase_view(actor, "input_purchase:read", purchase)),
+        is_entry,
         link_suggestion: suggestion,
         ticket,
         purge_on_removal: retention_ended && sources.retention_purge,

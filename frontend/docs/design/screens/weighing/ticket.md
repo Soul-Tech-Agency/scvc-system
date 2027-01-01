@@ -161,7 +161,7 @@ The stock actions (link, relaunch, undo the launch) are not in the header: they 
 |---|---|
 | has no purchase, or its purchase was canceled | "Registrar compra" goes to `/comercial/compras/nova?nota={note}`: the note's price with this ticket's weight. When the note can't open one (it made a bill, its month is closed), that page says why |
 | has a purchase | "Ver a compra" in its place, to `/comercial/compras/{id}`, in every situation of the ticket |
-| has a purchase that this person can't see | "Registrar compra" is disabled, with the second line "A nota deste ticket já tem uma compra." (*proposed*) |
+| has a purchase of supplies (#184), or one that this person can't see | "Registrar compra" is disabled, with the second line "A nota deste ticket já tem uma compra." (*proposed*) |
 | is still being read | disabled, with "Carregando a nota deste ticket…" (*proposed*), so that nobody opens a second purchase of the same load |
 | can't be read, or its server doesn't tell its `purchase` | as with no note |
 
@@ -210,6 +210,7 @@ When there are two missing links, the first button is `default` and the second `
 | `harvest_not_found` | "A safra escolhida para o ticket não existe mais. Relance o ticket e escolha outra safra." | none |
 | `invalid` | "O estoque não aceitou a quantidade deste ticket. Confira os pesos e os descontos, corrija o ticket e relance." | "Corrigir ticket" (goes to the correction) |
 | `application_required` (a Fazenda's own defensivo or fertilizante leaving with no buyer) | "Defensivo e fertilizante da companhia só saem por aplicação no talhão. Registre a aplicação na lavoura. Se for venda ou devolução ao fornecedor, o ticket precisa ter o comprador." | none |
+| `ticket_note_has_purchase` (an entry whose note has a purchase of supplies in force) | "O ticket não entrou porque a nota dele já tinha uma compra de insumos, que dá entrada no estoque. Para ele entrar, desligue a nota (na página da nota, “Mais ações” e “Desligar do ticket”) e depois relance." Without `invoice:read` and `invoice:update`, which untying needs: "O ticket não entrou porque a nota dele já tinha uma compra de insumos, que dá entrada no estoque. Para ele entrar, peça a quem pode editar notas para desligar a nota do ticket e depois relance." | "Abrir a nota {número}" (`default`, to `/fiscal/notas/{id}`), for who can untie it and when the page's own reading of the note found it. "Relançar no estoque" stays as `outline`: once the note is untied, or the purchase undone, it is the only way in. It is `default` when the page knows that no note is tied. The API's 422 of the same code stays in the repost dialog |
 | any other (the API keeps the code as it comes) | "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema." and, in `text-muted-foreground`, "Código: {código}" | none |
 
 **Causes when the stock refuses to undo** (`stock_rejection` while No estoque):

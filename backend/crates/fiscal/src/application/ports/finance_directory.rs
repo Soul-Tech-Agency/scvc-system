@@ -133,6 +133,11 @@ impl PurchaseRef {
     pub fn holds_its_note(&self) -> bool {
         self.status != "canceled"
     }
+
+    /// For a purchase of supplies: one undone, `canceled` or `reverted`, left the stock.
+    pub fn puts_supplies_in_stock(&self) -> bool {
+        self.status == "registered"
+    }
 }
 
 #[async_trait]
@@ -171,6 +176,14 @@ pub trait FinanceDirectory: Send + Sync {
     /// The purchase opened from the note, while it holds it, before `linked`, the one the note is
     /// linked to.
     async fn purchase_of_note(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<PurchaseRef>, UseCaseError>;
+
+    /// `purchase_of_note`, for the purchases of supplies (#184).
+    async fn input_purchase_of_note(
         &self,
         company_id: Uuid,
         invoice_id: Uuid,

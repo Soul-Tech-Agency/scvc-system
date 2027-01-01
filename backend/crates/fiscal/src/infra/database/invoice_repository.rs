@@ -6,6 +6,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{self, Attempt, Stored};
+use shared_kernel::nfe::Duplicata;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
@@ -60,7 +61,7 @@ macro_rules! select_invoices {
 
 macro_rules! filter_invoices {
     () => {
-        " WHERE i.company_id = $1 AND i.deleted_at IS NULL
+        " WHERE i.company_id = $1
             AND ($2::text IS NULL OR i.direction = $2)
             AND ($3::text IS NULL OR i.kind = $3)
             AND ($4::text IS NULL OR s.status = $4)
@@ -72,6 +73,29 @@ macro_rules! filter_invoices {
             AND ($10::uuid IS NULL OR EXISTS (
                   SELECT 1 FROM fiscal.invoice_tickets t
                   WHERE t.company_id = $1 AND t.ticket_id = $10 AND t.invoice_id = i.id))"
+    };
+}
+
+macro_rules! list_invoices {
+    ($kept:literal) => {
+        concat!(
+            select_invoices!(),
+            filter_invoices!(),
+            $kept,
+            " ORDER BY i.created_at DESC, i.id DESC LIMIT $11 OFFSET $12"
+        )
+    };
+}
+
+macro_rules! count_invoices {
+    ($kept:literal) => {
+        concat!(
+            "SELECT count(*) FROM fiscal.invoices i
+             LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
+             LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id",
+            filter_invoices!(),
+            $kept
+        )
     };
 }
 
@@ -842,44 +866,43 @@ impl InvoiceRepository for PgInvoiceRepository {
         let kind = filter.kind.map(|value| value.as_str());
         let status = filter.status.map(|value| value.as_str());
         let operation = filter.operation.map(|value| value.as_str());
-        let rows = sqlx::query_as::<_, InvoiceRow>(concat!(
-            select_invoices!(),
-            filter_invoices!(),
-            " ORDER BY i.created_at DESC, i.id DESC LIMIT $11 OFFSET $12"
-        ))
-        .bind(company_id)
-        .bind(direction)
-        .bind(kind)
-        .bind(status)
-        .bind(operation)
-        .bind(filter.operation_id)
-        .bind(filter.document.as_deref())
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.ticket_id)
-        .bind(page.limit())
-        .bind(page.offset())
-        .fetch_all(&self.pool)
-        .await?;
+        let (listed, counted) = if filter.with_removed {
+            (list_invoices!(""), count_invoices!(""))
+        } else {
+            (
+                list_invoices!(" AND i.deleted_at IS NULL"),
+                count_invoices!(" AND i.deleted_at IS NULL"),
+            )
+        };
+        let rows = sqlx::query_as::<_, InvoiceRow>(listed)
+            .bind(company_id)
+            .bind(direction)
+            .bind(kind)
+            .bind(status)
+            .bind(operation)
+            .bind(filter.operation_id)
+            .bind(filter.document.as_deref())
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.ticket_id)
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&self.pool)
+            .await?;
         let items = self.assemble(rows).await?;
-        let total: i64 = sqlx::query_scalar(concat!(
-            "SELECT count(*) FROM fiscal.invoices i
-             LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
-             LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id",
-            filter_invoices!()
-        ))
-        .bind(company_id)
-        .bind(direction)
-        .bind(kind)
-        .bind(status)
-        .bind(operation)
-        .bind(filter.operation_id)
-        .bind(filter.document.as_deref())
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.ticket_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let total: i64 = sqlx::query_scalar(counted)
+            .bind(company_id)
+            .bind(direction)
+            .bind(kind)
+            .bind(status)
+            .bind(operation)
+            .bind(filter.operation_id)
+            .bind(filter.document.as_deref())
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.ticket_id)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(Page { items, total })
     }
 
@@ -996,6 +1019,30 @@ impl InvoiceRepository for PgInvoiceRepository {
                         duplicatas_total: row.duplicatas_total,
                     },
                 )
+            })
+            .collect())
+    }
+
+    async fn duplicatas(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Vec<Duplicata>, RepositoryError> {
+        let rows = sqlx::query_as::<_, (i16, Option<String>, NaiveDate, i64)>(
+            "SELECT position, number, due_on, amount FROM fiscal.invoice_duplicatas
+             WHERE invoice_id = $1 AND company_id = $2 ORDER BY position",
+        )
+        .bind(invoice_id)
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(position, number, due_on, amount)| Duplicata {
+                position: position.unsigned_abs(),
+                number,
+                due_on,
+                amount,
             })
             .collect())
     }
@@ -1552,7 +1599,13 @@ impl InvoiceRepository for PgInvoiceRepository {
         .await?;
         lock_title_link(&mut tx, invoice.id()).await?;
         if let Some(guard) = guard {
-            guard.check_link(invoice.id(), invoice.operation()).await?;
+            let tied = ticket_writes::of_note(&mut *tx, invoice.company_id(), invoice.id()).await?;
+            if let Some(ticket) = &tied {
+                ticket_writes::hold_ticket(&mut tx, ticket.id).await?;
+            }
+            guard
+                .check_link(invoice.id(), invoice.operation(), tied.as_ref())
+                .await?;
         }
         check_expected_link(expected, locked_link(&mut tx, invoice).await?)?;
         if typed {
@@ -1622,6 +1675,7 @@ impl InvoiceRepository for PgInvoiceRepository {
         invoice: &Invoice,
         previous: Option<Uuid>,
         ticket: Option<&NoteTicket>,
+        guard: Option<&dyn TitleGuard>,
         action: &ActionPerformed,
     ) -> Result<(), UseCaseError> {
         ticket_writes::save(
@@ -1630,6 +1684,7 @@ impl InvoiceRepository for PgInvoiceRepository {
             invoice,
             previous,
             ticket,
+            guard,
             action,
         )
         .await
@@ -1694,6 +1749,7 @@ mod tests {
     use chrono::{Datelike, TimeDelta};
 
     use super::*;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
     use crate::application::repositories::traits::fiscal_profile_repository::{
         COUNTER_LOCKED_CONFLICT, CounterChanges, FiscalProfileRepository,
@@ -1701,9 +1757,10 @@ mod tests {
     use crate::application::repositories::traits::import_repository::{NoteWrite, TitleGuard};
     use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
     use crate::application::usecases::fixtures::{
-        COMPANY_CNPJ, FARMER_CPF, access_key, date, document, inbox, ready_profile, received,
-        received_data, tax_profile, tax_rule,
+        COMPANY_CNPJ, FARMER_CPF, access_key, date, document, inbox, owner, purchase,
+        ready_profile, received, received_data, tax_profile, tax_rule,
     };
+    use crate::application::usecases::invoice::update::FinanceTitleGuard;
     use crate::enterprise::entities::fiscal_profile::{
         FiscalProfile, FiscalProfileRecord, ProfileData,
     };
@@ -1783,7 +1840,12 @@ mod tests {
             &self,
             _: Uuid,
             _: Option<InvoiceOperation>,
+            _: Option<&NoteTicket>,
         ) -> Result<(), UseCaseError> {
+            Ok(())
+        }
+
+        async fn check_tie(&self, _: Uuid, _: Uuid, _: Option<Uuid>) -> Result<(), UseCaseError> {
             Ok(())
         }
     }
@@ -1864,6 +1926,7 @@ mod tests {
             &self,
             invoice_id: Uuid,
             _: Option<InvoiceOperation>,
+            _: Option<&NoteTicket>,
         ) -> Result<(), UseCaseError> {
             let free: bool = sqlx::query_scalar(
                 "SELECT pg_try_advisory_xact_lock(hashtextextended('nfe-title:' || $1::text, 0))",
@@ -1877,6 +1940,15 @@ mod tests {
             } else {
                 Err(UseCaseError::Forbidden("asked under the lock"))
             }
+        }
+
+        async fn check_tie(
+            &self,
+            invoice_id: Uuid,
+            _: Uuid,
+            _: Option<Uuid>,
+        ) -> Result<(), UseCaseError> {
+            self.check_link(invoice_id, None, None).await
         }
     }
 
@@ -2307,7 +2379,7 @@ mod tests {
         .unwrap();
         let waiting = tokio::spawn(async move {
             repository
-                .save_ticket(&other, None, Some(&ticket), &action(other.id()))
+                .save_ticket(&other, None, Some(&ticket), None, &action(other.id()))
                 .await
         });
         until_a_lock_is_waited_for(&pool).await;
@@ -2319,11 +2391,95 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_tie_asks_the_guard_under_the_notes_lock_and_an_untie_does_not(pool: PgPool) {
+        let ([note, _], repository) = two_notes(&pool).await;
+        let ticket = scale_ticket("48213");
+        let guard = AskedUnderTheLock(pool.clone());
+
+        let refused = repository
+            .save_ticket(&note, None, Some(&ticket), Some(&guard), &action(note.id()))
+            .await;
+        repository
+            .save_ticket(&note, None, Some(&ticket), None, &action(note.id()))
+            .await
+            .unwrap();
+        let untied = repository
+            .save_ticket(
+                &note,
+                Some(ticket.id),
+                None,
+                Some(&guard),
+                &action(note.id()),
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Forbidden("asked under the lock"))
+        ));
+        assert!(untied.is_ok(), "{untied:?}");
+    }
+
+    /// Each is saved from a note read before the other was.
+    #[sqlx::test(migrations = false)]
+    async fn a_link_to_supplies_and_a_tie_each_find_the_other_already_saved(pool: PgPool) {
+        let ([tied, linked], repository) = two_notes(&pool).await;
+        let (company_id, supplies) = (tied.company_id(), Uuid::now_v7());
+        let actor = owner(company_id);
+        let guard = FinanceTitleGuard {
+            finance: Arc::new(FakeFinanceDirectory::default().with_input_purchase(
+                company_id,
+                None,
+                purchase(supplies, "registered", false),
+            )),
+            tickets: None,
+            actor: &actor,
+        };
+        let to_supplies = |note: &Invoice| {
+            let mut note = note.clone();
+            note.link(Some(InvoiceOperation::InputPurchase(supplies)))
+                .unwrap();
+            note
+        };
+        let tie = |note: Invoice| {
+            let (repository, guard) = (&repository, &guard);
+            async move {
+                let ticket = scale_ticket("48213");
+                repository
+                    .save_ticket(&note, None, Some(&ticket), Some(guard), &action(note.id()))
+                    .await
+            }
+        };
+        let link = |note: Invoice| {
+            let (repository, guard) = (&repository, &guard);
+            async move {
+                repository
+                    .save_received(&note, false, Some(guard), None, &action(note.id()))
+                    .await
+            }
+        };
+
+        tie(tied.clone()).await.unwrap();
+        let second_link = link(to_supplies(&tied)).await;
+        link(to_supplies(&linked)).await.unwrap();
+        let second_tie = tie(linked).await;
+
+        assert!(matches!(
+            second_link,
+            Err(UseCaseError::Detailed(refusal)) if refusal.code == "invoice_has_ticket"
+        ));
+        assert!(matches!(
+            second_tie,
+            Err(UseCaseError::Detailed(refusal)) if refusal.code == "invoice_has_purchase"
+        ));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_note_is_found_by_its_ticket_in_its_own_company(pool: PgPool) {
         let ([one, other], repository) = two_notes(&pool).await;
         let ticket = scale_ticket("48213");
         repository
-            .save_ticket(&one, None, Some(&ticket), &action(one.id()))
+            .save_ticket(&one, None, Some(&ticket), None, &action(one.id()))
             .await
             .unwrap();
         let filter = InvoiceFilter {
@@ -2357,19 +2513,19 @@ mod tests {
         let ([note, _], repository) = two_notes(&pool).await;
         let [first, second] = ["48213", "48214"].map(scale_ticket);
         repository
-            .save_ticket(&note, None, Some(&first), &action(note.id()))
+            .save_ticket(&note, None, Some(&first), None, &action(note.id()))
             .await
             .unwrap();
 
         let stale = repository
-            .save_ticket(&note, None, Some(&second), &action(note.id()))
+            .save_ticket(&note, None, Some(&second), None, &action(note.id()))
             .await;
         let kept = repository
             .ticket(note.company_id(), note.id())
             .await
             .unwrap();
         repository
-            .save_ticket(&note, Some(first.id), None, &action(note.id()))
+            .save_ticket(&note, Some(first.id), None, None, &action(note.id()))
             .await
             .unwrap();
 
@@ -2392,12 +2548,12 @@ mod tests {
         let ([mut one, other], repository) = two_notes(&pool).await;
         let ticket = scale_ticket("48213");
         repository
-            .save_ticket(&one, None, Some(&ticket), &action(one.id()))
+            .save_ticket(&one, None, Some(&ticket), None, &action(one.id()))
             .await
             .unwrap();
 
         let taken = repository
-            .save_ticket(&other, None, Some(&ticket), &action(other.id()))
+            .save_ticket(&other, None, Some(&ticket), None, &action(other.id()))
             .await;
         one.remove().unwrap();
         repository
@@ -2405,7 +2561,7 @@ mod tests {
             .await
             .unwrap();
         repository
-            .save_ticket(&other, None, Some(&ticket), &action(other.id()))
+            .save_ticket(&other, None, Some(&ticket), None, &action(other.id()))
             .await
             .unwrap();
 
@@ -2422,7 +2578,7 @@ mod tests {
         let ([one, other], repository) = two_notes(&pool).await;
         let ticket = scale_ticket("48213");
         repository
-            .save_ticket(&one, None, Some(&ticket), &action(one.id()))
+            .save_ticket(&one, None, Some(&ticket), None, &action(one.id()))
             .await
             .unwrap();
         sqlx::query("UPDATE fiscal.invoices SET deleted_at = now() WHERE id = $1")
@@ -2440,7 +2596,7 @@ mod tests {
         };
 
         repository
-            .save_ticket(&other, None, Some(&ticket), &action(other.id()))
+            .save_ticket(&other, None, Some(&ticket), None, &action(other.id()))
             .await
             .unwrap();
         let restored = repository
@@ -2469,6 +2625,7 @@ mod tests {
                 &invoice,
                 None,
                 Some(&scale_ticket("48213")),
+                None,
                 &action(invoice.id()),
             )
             .await;

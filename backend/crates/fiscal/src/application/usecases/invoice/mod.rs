@@ -11,6 +11,7 @@ pub mod file_content;
 pub mod future_delivery;
 pub mod get;
 pub mod hand_restore;
+pub mod input_purchase_draft;
 pub mod issue;
 pub mod issuing;
 pub mod link_purchase;

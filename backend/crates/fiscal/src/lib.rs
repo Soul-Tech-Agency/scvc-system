@@ -41,10 +41,11 @@ pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::database::notes_being_sent::is_note_being_sent_to;
 pub use infra::database::public_queries::{
-    ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle, ProfilePrint,
+    ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle, NoteOfTicket, ProfilePrint,
     active_issued_invoices_for_sales, find_fiscal_notes_by_access_key, find_note_for_title,
     find_note_of_ticket, find_note_reading, find_profile_for_print,
 };
+pub use infra::database::ticket_writes::invoice_ticket_key;
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{
@@ -58,6 +59,7 @@ pub use infra::jobs::{
     expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,
     publish_fiscal_note_snapshots, purge_expired_fiscal_notes,
 };
+pub use infra::note_refusals::{refuse_bought_sale, refuse_supplies, refuse_tied_note};
 pub use infra::{FiscalGateways, FiscalPorts};
 
 pub const PERMISSIONS: &[&str] = &[

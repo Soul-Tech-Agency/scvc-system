@@ -34,6 +34,7 @@ mod finance_undo_guard;
 mod fiscal_company_data;
 mod fiscal_note_directory;
 mod fiscal_note_reader;
+mod fiscal_note_supplies;
 mod fiscal_pending_ports;
 mod inventory_company_data;
 mod inventory_harvest_catalog;
@@ -118,6 +119,7 @@ pub use finance_undo_guard::FinanceUndoGuard;
 pub use fiscal_company_data::FiscalCompanyData;
 pub use fiscal_note_directory::FiscalNoteDirectory;
 pub use fiscal_note_reader::FiscalNoteReader;
+pub use fiscal_note_supplies::FiscalNoteSupplies;
 pub use inventory_company_data::InventoryCompanyData;
 pub use inventory_harvest_catalog::InventoryHarvestCatalog;
 pub use inventory_manual_exits::InventoryManualExits;
@@ -171,16 +173,19 @@ pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
     fiscal_ports_with(pool, connections_apart(pool))
 }
 
-/// Fiscal asks finance while a write of its own holds a connection and the note's lock, so both
-/// ports of finance share `apart`, connections apart from those of `pool` (ADR 0045 R2.3), except
-/// the search for what a note matches, which no write asks for.
+/// Fiscal asks finance, and weighing whether the note's ticket is in the stock, while a write of
+/// its own holds a connection and the locks of both, so these questions share `apart`, connections
+/// apart from those of `pool` (ADR 0045 R2.3). The search for what a note matches and the other
+/// questions about a ticket, which no write asks under a lock, stay on `pool`.
 pub fn fiscal_ports_with(pool: &PgPool, apart: PgPool) -> fiscal::FiscalPorts {
     fiscal::FiscalPorts {
         finance: Arc::new(FinanceOperationDirectory::new(apart.clone()).searching_on(pool.clone())),
         partners: Arc::new(PartyPartnerDetails::new(pool.clone())),
         companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
         products: Arc::new(InventoryProductCatalog::new(pool.clone())),
-        tickets: Arc::new(WeighingTicketDirectory::new(pool.clone())),
+        tickets: Arc::new(
+            WeighingTicketDirectory::new(pool.clone()).asking_under_lock_on(apart.clone()),
+        ),
         documents: Arc::new(FinanceDocumentDirectory::new(pool.clone())),
         members: Arc::new(PartyMemberDirectory::new(pool.clone())),
         keys: Arc::new(AuthIntegrationKeyDirectory::new(pool.clone())),
@@ -232,7 +237,22 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
+
+    #[sqlx::test]
+    async fn only_the_question_under_the_tickets_lock_takes_the_connections_apart(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let apart = connections_apart(&pool);
+        apart.close().await;
+        let tickets = fiscal_ports_with(&pool, apart).tickets;
+        let (company_id, id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        assert_eq!(tickets.weighed(company_id, id).await.unwrap(), None);
+        assert_eq!(tickets.vehicles(company_id, id).await.unwrap(), None);
+        assert!(tickets.puts_in_stock(company_id, id).await.is_err());
+    }
 
     #[sqlx::test]
     async fn the_company_data_sources_come_in_the_order_of_the_zip(pool: PgPool) {

@@ -11,9 +11,11 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::invoice_ticket::decimal;
+use crate::application::usecases::invoice::InvoiceLabels;
 use crate::application::usecases::invoice::purchase_draft::{
-    PurchaseDraft, PurchaseDraftRequest, PurchaseDraftUseCase,
+    PurchaseDraft, PurchaseDraftRequest, PurchaseDraftUseCase, XmlFacts,
 };
+use crate::enterprise::entities::invoice::Invoice;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PurchaseDraftNoteData {
@@ -37,11 +39,27 @@ pub struct PurchaseDraftNoteData {
     late: bool,
 }
 
+impl PurchaseDraftNoteData {
+    pub(super) fn new(invoice: &Invoice, labels: &InvoiceLabels, xml: &XmlFacts) -> Self {
+        Self {
+            id: invoice.id(),
+            number: invoice.number().to_string(),
+            issued_on: invoice.issued_on(),
+            issued_at: xml.issued_at,
+            total: invoice.total(),
+            nature: xml.nature.clone(),
+            source: labels.source(invoice).map(str::to_string),
+            signature: labels.signature(invoice).map(str::to_string),
+            late: labels.late_remark(invoice).is_some(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PurchaseDraftChoiceData {
-    id: Uuid,
+    pub(super) id: Uuid,
     #[schema(example = "Milho")]
-    name: String,
+    pub(super) name: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -113,23 +131,14 @@ impl From<PurchaseDraft> for PurchaseDraftData {
             price_per_sack,
             ticket_id,
         } = draft;
+        let note = PurchaseDraftNoteData::new(&invoice, &labels, &xml);
         let (items_state, items) = match xml.items {
             NoteItems::None => ("none", Vec::new()),
             NoteItems::Unreadable => ("unreadable", Vec::new()),
             NoteItems::Read(items) => ("read", items),
         };
         Self {
-            note: PurchaseDraftNoteData {
-                id: invoice.id(),
-                number: invoice.number().to_string(),
-                issued_on: invoice.issued_on(),
-                issued_at: xml.issued_at,
-                total: invoice.total(),
-                nature: xml.nature,
-                source: labels.source(&invoice).map(str::to_string),
-                signature: labels.signature(&invoice).map(str::to_string),
-                late: labels.late_remark(&invoice).is_some(),
-            },
+            note,
             issuer_name: invoice.issuer_name().to_string(),
             producer: producer.map(|partner| PurchaseDraftChoiceData {
                 id: partner.id,
@@ -167,7 +176,7 @@ pub struct PurchaseDraftBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:create` or `invoice:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or the company is a farm (`not_found`)", body = ErrorBody),
-        (status = 422, description = "The note has a purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`)", body = ErrorBody),
+        (status = 422, description = "The note has a purchase (`invoice_has_purchase`, with `purchase_id` or `input_purchase_id` for who may read it), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "party, finance, inventory, weighing, or the file storage could not be read (`gateway_error`)", body = ErrorBody),
     )

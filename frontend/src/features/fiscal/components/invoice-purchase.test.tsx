@@ -24,7 +24,7 @@ const ID = "01960000-0000-7000-8000-0000000000e1";
 const PURCHASE_ID = "01960000-0000-7000-8000-0000000000f1";
 const OTHER_ID = "01960000-0000-7000-8000-0000000000f2";
 
-const REGISTER = "Registrar compra a partir da nota";
+const REGISTER = "Registrar compra de grão a partir da nota";
 const BILL = "Criar conta a pagar a partir das duplicatas";
 const LINK = "Ligar a uma compra já registrada";
 const STAYS =
@@ -320,16 +320,16 @@ describe("an answer to an edit, which doesn't bring the note's purchase", () => 
 
     expect(notePurchaseOf(unlinked)).toBeNull();
     expect(isLinkingPurchase(unlinked)).toBe(false);
-    expect(canStartPurchase(unlinked, true)).toBe(true);
+    expect(canStartPurchase(unlinked, { purchase: true, input_purchase: true })).toBe(true);
   });
 
   it("doesn't take a note linked to something else for a free one", () => {
     const moved = linkedTo(OTHER_ID, canceled);
 
     expect(notePurchaseOf(moved)).toBeNull();
-    expect(canStartPurchase(moved, true)).toBe(false);
+    expect(canStartPurchase(moved, { purchase: true, input_purchase: true })).toBe(false);
     const freight = received({ purchase: null, operation: "freight", operation_id: OTHER_ID });
-    expect(canStartPurchase(freight, false)).toBe(false);
+    expect(canStartPurchase(freight, { purchase: false, input_purchase: false })).toBe(false);
   });
 });
 

@@ -7,11 +7,14 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, UseCaseError};
 use uuid::Uuid;
 
 use super::attach::{TypedFields, checked_operation, typed_data};
+use super::detail::holding_purchase;
+use super::input_purchase_draft::has_ticket;
 use super::payroll::ensure_visible;
 use super::{PERSONAL_FIELDS, invoice_json};
-use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::ports::finance_directory::{FinanceDirectory, PurchaseRef};
+use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::import_repository::TitleGuard;
-use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+use crate::application::repositories::traits::invoice_repository::{InvoiceRepository, NoteTicket};
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{FileKind, InvoiceOperation};
@@ -32,44 +35,73 @@ pub struct UpdateInvoiceResponse {
 pub const HAS_TITLE: &str =
     "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.";
 
-/// The refusal of a note that a purchase holds. It names the purchase to who reads purchases.
-pub fn has_purchase(actor: &Actor, purchase_id: Uuid) -> UseCaseError {
+pub const HAS_PURCHASE: &str =
+    "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.";
+
+const ALREADY_IN_STOCK: &str = "Esta nota já tem uma compra de insumos, que dá entrada no estoque.";
+
+/// The refusal of a note that a purchase holds.
+pub fn has_purchase(actor: &Actor, purchase: InvoiceOperation) -> UseCaseError {
+    naming(actor, purchase, HAS_PURCHASE)
+}
+
+/// It names the purchase to who reads its kind.
+fn naming(actor: &Actor, purchase: InvoiceOperation, message: &str) -> UseCaseError {
     let refusal = Detailed::new(
         DetailedStatus::UnprocessableEntity,
         "invoice_has_purchase",
-        "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
+        message,
     );
-    if actor.has("purchase:read") {
-        refusal.with_purchase(purchase_id).into()
-    } else {
-        refusal.into()
+    match purchase {
+        InvoiceOperation::Purchase(id) if actor.has("purchase:read") => refusal.with_purchase(id),
+        InvoiceOperation::InputPurchase(id) if actor.has("input_purchase:read") => {
+            refusal.with_input_purchase(id)
+        }
+        _ => refusal,
     }
+    .into()
 }
 
 pub struct FinanceTitleGuard<'a> {
     pub finance: Arc<dyn FinanceDirectory>,
+    /// Where the note's ticket is, asked under its lock; without it any ticket counts as putting
+    /// the load in the stock.
+    pub tickets: Option<&'a dyn TicketDirectory>,
     pub actor: &'a Actor,
+}
+
+impl FinanceTitleGuard<'_> {
+    /// None for a removed ticket, which is refused like one in the stock.
+    async fn puts_in_stock(&self, ticket_id: Uuid) -> Result<Option<bool>, UseCaseError> {
+        match self.tickets {
+            Some(tickets) => {
+                tickets
+                    .puts_in_stock(self.actor.company_id(), ticket_id)
+                    .await
+            }
+            None => Ok(Some(true)),
+        }
+    }
 }
 
 #[async_trait]
 impl TitleGuard for FinanceTitleGuard<'_> {
-    /// The purchase opened from the note lets it be linked only to itself (#154, AC-42 and AC-47);
-    /// one it was linked to by hand locks nothing.
+    /// The purchase opened from the note lets it be linked only to itself (#154, AC-42 and AC-47;
+    /// #184, AC-16); one it was linked to by hand locks nothing. The load of the note's ticket doesn't
+    /// enter the stock again by a purchase of supplies (#184, AC-12).
     async fn check_link(
         &self,
         invoice_id: Uuid,
         operation: Option<InvoiceOperation>,
+        tied: Option<&NoteTicket>,
     ) -> Result<(), UseCaseError> {
         let company_id = self.actor.company_id();
-        let purchase = self
-            .finance
-            .purchase_of_note(company_id, invoice_id, None)
-            .await?;
+        let purchase =
+            holding_purchase(self.finance.as_ref(), company_id, invoice_id, None).await?;
         if let Some(purchase) = purchase
-            && purchase.holds_its_note()
-            && operation != Some(InvoiceOperation::Purchase(purchase.id))
+            && operation != Some(purchase)
         {
-            return Err(has_purchase(self.actor, purchase.id));
+            return Err(has_purchase(self.actor, purchase));
         }
         if operation.is_some()
             && self
@@ -80,7 +112,52 @@ impl TitleGuard for FinanceTitleGuard<'_> {
         {
             return Err(rule("invoice_has_title", HAS_TITLE));
         }
+        if let Some(InvoiceOperation::InputPurchase(id)) = operation
+            && let Some(ticket) = tied
+        {
+            let in_stock = self.puts_in_stock(ticket.id).await?;
+            if in_stock != Some(false)
+                && self
+                    .finance
+                    .input_purchase_of_note(company_id, invoice_id, Some(id))
+                    .await?
+                    .is_some_and(|purchase| purchase.puts_supplies_in_stock())
+            {
+                return Err(has_ticket(
+                    self.actor,
+                    ticket,
+                    in_stock.is_none(),
+                    "ligar a nota à compra de insumos",
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// The purchase of supplies opened from the note, or the one it is linked to, already puts its
+    /// goods in the stock (#184, AC-12).
+    async fn check_tie(
+        &self,
+        invoice_id: Uuid,
+        ticket_id: Uuid,
+        input_purchase: Option<Uuid>,
+    ) -> Result<(), UseCaseError> {
+        if self.puts_in_stock(ticket_id).await? == Some(false) {
+            return Ok(());
+        }
+        let purchase = self
+            .finance
+            .input_purchase_of_note(self.actor.company_id(), invoice_id, input_purchase)
+            .await?
+            .filter(PurchaseRef::puts_supplies_in_stock);
+        match purchase {
+            Some(purchase) => Err(naming(
+                self.actor,
+                InvoiceOperation::InputPurchase(purchase.id),
+                ALREADY_IN_STOCK,
+            )),
+            None => Ok(()),
+        }
     }
 }
 
@@ -100,16 +177,19 @@ fn request_only_link(before: &serde_json::Value, invoice: &Invoice) -> bool {
 pub struct UpdateInvoiceUseCase {
     invoice_repository: Arc<dyn InvoiceRepository>,
     finance: Arc<dyn FinanceDirectory>,
+    tickets: Arc<dyn TicketDirectory>,
 }
 
 impl UpdateInvoiceUseCase {
     pub fn new(
         invoice_repository: Arc<dyn InvoiceRepository>,
         finance: Arc<dyn FinanceDirectory>,
+        tickets: Arc<dyn TicketDirectory>,
     ) -> Self {
         Self {
             invoice_repository,
             finance,
+            tickets,
         }
     }
 
@@ -213,6 +293,7 @@ impl UpdateInvoiceUseCase {
             .personal_fields(PERSONAL_FIELDS);
         let guard = FinanceTitleGuard {
             finance: self.finance.clone(),
+            tickets: Some(self.tickets.as_ref()),
             actor,
         };
         self.invoice_repository
@@ -236,7 +317,9 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
     use crate::application::ports::finance_directory::{TitleKind, TitleRef};
+    use crate::application::ports::ticket_directory::WeighedTicket;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::usecases::fixtures::{member, purchase, received};
     use crate::application::usecases::invoice::issue::tests::{Options, ids, world};
@@ -259,6 +342,7 @@ mod tests {
                 OperationKind::Freight,
                 freight_id,
             )),
+            Arc::new(FakeTicketDirectory::default()),
         );
 
         let linked = usecase
@@ -303,7 +387,11 @@ mod tests {
         let note = received(company_id, Some(InvoiceOperation::Title(bill)));
         let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
         let finance = FakeFinanceDirectory::default().with_payroll_title(company_id, bill);
-        let usecase = UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(finance));
+        let usecase = UpdateInvoiceUseCase::new(
+            invoices.clone(),
+            Arc::new(finance),
+            Arc::new(FakeTicketDirectory::default()),
+        );
         let unlink = || UpdateInvoiceRequest {
             id: note.id(),
             operation: Some(None),
@@ -349,18 +437,22 @@ mod tests {
             .with_operation(company_id, OperationKind::Purchase, purchase)
             .with_title_from_note(company_id, note.id(), bill);
 
-        let refused = UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(finance))
-            .handle(
-                &actor(company_id),
-                UpdateInvoiceRequest {
-                    fields: TypedFields {
-                        number: Some("90".to_string()),
-                        ..TypedFields::default()
-                    },
-                    ..link_to(&note, purchase)
+        let refused = UpdateInvoiceUseCase::new(
+            invoices.clone(),
+            Arc::new(finance),
+            Arc::new(FakeTicketDirectory::default()),
+        )
+        .handle(
+            &actor(company_id),
+            UpdateInvoiceRequest {
+                fields: TypedFields {
+                    number: Some("90".to_string()),
+                    ..TypedFields::default()
                 },
-            )
-            .await;
+                ..link_to(&note, purchase)
+            },
+        )
+        .await;
 
         assert!(matches!(
             refused,
@@ -396,7 +488,11 @@ mod tests {
                     purchase(own, status, opened_from_note),
                 );
 
-            let usecase = UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(finance));
+            let usecase = UpdateInvoiceUseCase::new(
+                invoices.clone(),
+                Arc::new(finance),
+                Arc::new(FakeTicketDirectory::default()),
+            );
 
             for (granted, named) in [
                 (vec!["invoice:update"], None),
@@ -434,6 +530,184 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_purchase_of_supplies_opened_from_a_note_lets_it_be_linked_only_to_itself() {
+        let company_id = Uuid::now_v7();
+        let (own, other) = (Uuid::now_v7(), Uuid::now_v7());
+        for (opened_from_note, status, wanted, refused) in [
+            (true, "registered", Some(own), false),
+            (true, "registered", Some(other), true),
+            (true, "registered", None, true),
+            (true, "reverted", Some(other), true),
+            (true, "canceled", Some(other), false),
+            (false, "registered", Some(other), false),
+            (false, "registered", None, false),
+        ] {
+            let note = received(company_id, Some(InvoiceOperation::InputPurchase(own)));
+            let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
+            let finance = FakeFinanceDirectory::default()
+                .with_operation(company_id, OperationKind::InputPurchase, other)
+                .with_input_purchase(
+                    company_id,
+                    opened_from_note.then_some(note.id()),
+                    purchase(own, status, opened_from_note),
+                );
+            let usecase = UpdateInvoiceUseCase::new(
+                invoices.clone(),
+                Arc::new(finance),
+                Arc::new(FakeTicketDirectory::default()),
+            );
+
+            for (granted, named) in [
+                (vec!["invoice:update", "purchase:read"], None),
+                (vec!["invoice:update", "input_purchase:read"], Some(own)),
+            ] {
+                let saved = usecase
+                    .handle(
+                        &member(company_id, &granted),
+                        UpdateInvoiceRequest {
+                            id: note.id(),
+                            operation: Some(wanted.map(|_| "input_purchase".to_string())),
+                            operation_id: Some(wanted),
+                            ..UpdateInvoiceRequest::default()
+                        },
+                    )
+                    .await;
+
+                if refused {
+                    assert!(matches!(
+                        saved,
+                        Err(UseCaseError::Detailed(refusal))
+                            if (refusal.code, refusal.input_purchase_id, refusal.purchase_id)
+                                == ("invoice_has_purchase", named, None)
+                    ));
+                } else {
+                    assert!(
+                        saved.is_ok(),
+                        "opened {opened_from_note} {status} {wanted:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_note_goes_to_no_purchase_of_supplies_while_its_ticket_puts_the_load_in_the_stock() {
+        let (company_id, supplies) = (Uuid::now_v7(), Uuid::now_v7());
+        let linked = Some(InvoiceOperation::InputPurchase(supplies));
+        for (before, wanted, status, idle, refused) in [
+            (None, Some(supplies), "registered", false, true),
+            (None, Some(supplies), "registered", true, false),
+            (None, Some(supplies), "reverted", false, false),
+            (linked, Some(supplies), "registered", false, false),
+            (linked, None, "registered", false, false),
+        ] {
+            for (granted, named) in [
+                (None, "a um ticket da balança"),
+                (Some("ticket:read"), "ao ticket 48213"),
+            ] {
+                let note = received(company_id, before);
+                let ticket = NoteTicket {
+                    id: Uuid::now_v7(),
+                    code: "48213".to_string(),
+                };
+                let invoices = FakeInvoiceRepository::with(vec![note.clone()])
+                    .with_ticket(note.id(), ticket.clone());
+                let finance = FakeFinanceDirectory::default()
+                    .with_operation(company_id, OperationKind::InputPurchase, supplies)
+                    .with_input_purchase(company_id, None, purchase(supplies, status, false));
+                let mut tickets = FakeTicketDirectory::default().with_weighed(
+                    company_id,
+                    WeighedTicket {
+                        id: ticket.id,
+                        code: ticket.code.clone(),
+                        inbound: true,
+                        weighed_at: "2026-10-29T01:30:00Z".parse().unwrap(),
+                        final_weight_grams: Some(29_700_000),
+                    },
+                );
+                if idle {
+                    tickets = tickets.out_of_stock(ticket.id);
+                }
+                let granted: Vec<&str> = ["invoice:update"].into_iter().chain(granted).collect();
+
+                let saved = UpdateInvoiceUseCase::new(
+                    Arc::new(invoices),
+                    Arc::new(finance),
+                    Arc::new(tickets),
+                )
+                .handle(
+                    &member(company_id, &granted),
+                    UpdateInvoiceRequest {
+                        id: note.id(),
+                        operation: Some(wanted.map(|_| "input_purchase".to_string())),
+                        operation_id: Some(wanted),
+                        ..UpdateInvoiceRequest::default()
+                    },
+                )
+                .await;
+
+                match saved {
+                    Err(UseCaseError::Detailed(refusal)) => {
+                        let message = &refusal.message;
+                        assert!(refused, "{status} {message}");
+                        assert_eq!(refusal.code, "invoice_has_ticket");
+                        let told = named.contains("48213").then_some(ticket.id);
+                        assert_eq!(refusal.ticket_id, told);
+                        assert!(message.contains(named), "{message}");
+                        assert!(message.contains("Para ligar a nota à compra de insumos,"));
+                    }
+                    saved => {
+                        assert!(!refused, "{status}");
+                        let link = saved.unwrap().data.operation();
+                        assert_eq!(link, wanted.map(InvoiceOperation::InputPurchase));
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_removed_ticket_asks_only_to_untie_the_note() {
+        let (company_id, supplies) = (Uuid::now_v7(), Uuid::now_v7());
+        let note = received(company_id, None);
+        let ticket = NoteTicket {
+            id: Uuid::now_v7(),
+            code: "48213".to_string(),
+        };
+        let invoices =
+            FakeInvoiceRepository::with(vec![note.clone()]).with_ticket(note.id(), ticket);
+        let finance = FakeFinanceDirectory::default()
+            .with_operation(company_id, OperationKind::InputPurchase, supplies)
+            .with_input_purchase(company_id, None, purchase(supplies, "registered", false));
+
+        let refused = UpdateInvoiceUseCase::new(
+            Arc::new(invoices),
+            Arc::new(finance),
+            Arc::new(FakeTicketDirectory::default()),
+        )
+        .handle(
+            &member(company_id, &["invoice:update", "ticket:read"]),
+            UpdateInvoiceRequest {
+                id: note.id(),
+                operation: Some(Some("input_purchase".to_string())),
+                operation_id: Some(Some(supplies)),
+                ..UpdateInvoiceRequest::default()
+            },
+        )
+        .await;
+
+        let Err(UseCaseError::Detailed(refusal)) = refused else {
+            panic!("expected invoice_has_ticket");
+        };
+        assert_eq!(refusal.code, "invoice_has_ticket");
+        assert_eq!(
+            refusal.message,
+            "Esta nota está ligada ao ticket 48213, que foi excluído. Para ligar a nota à compra de insumos, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
+        );
+        assert_eq!(refusal.ticket_id, None);
+    }
+
+    #[tokio::test]
     async fn whoever_saw_another_link_gets_a_409() {
         const LINKED: Option<&str> = Some("Esta nota já foi ligada. Atualize para ver.");
         const UNLINKED: Option<&str> =
@@ -459,6 +733,7 @@ mod tests {
             let result = UpdateInvoiceUseCase::new(
                 Arc::new(FakeInvoiceRepository::with(vec![note.clone()])),
                 Arc::new(finance),
+                Arc::new(FakeTicketDirectory::default()),
             )
             .handle(
                 &actor(company_id),
@@ -487,8 +762,11 @@ mod tests {
         let undone = InvoiceOperation::InputPurchase(Uuid::now_v7());
         let note = received(company_id, Some(undone));
         let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
-        let usecase =
-            UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(FakeFinanceDirectory::default()));
+        let usecase = UpdateInvoiceUseCase::new(
+            invoices.clone(),
+            Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(FakeTicketDirectory::default()),
+        );
         let edit = |purchase, number: &str| UpdateInvoiceRequest {
             id: note.id(),
             operation: Some(Some("input_purchase".to_string())),
@@ -535,8 +813,11 @@ mod tests {
                 b"<nfeProc/>",
             ),
         );
-        let usecase =
-            UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(FakeFinanceDirectory::default()));
+        let usecase = UpdateInvoiceUseCase::new(
+            invoices.clone(),
+            Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(FakeTicketDirectory::default()),
+        );
         let change = |id| UpdateInvoiceRequest {
             id,
             fields: TypedFields {
@@ -588,16 +869,20 @@ mod tests {
         .data;
 
         assert!(matches!(
-            UpdateInvoiceUseCase::new(world.deps.invoices.clone(), world.deps.finance.clone())
-                .handle(
-                    &actor(world.company_id),
-                    UpdateInvoiceRequest {
-                        id: issued.id(),
-                        operation: Some(None),
-                        ..UpdateInvoiceRequest::default()
-                    }
-                )
-                .await,
+            UpdateInvoiceUseCase::new(
+                world.deps.invoices.clone(),
+                world.deps.finance.clone(),
+                Arc::new(FakeTicketDirectory::default())
+            )
+            .handle(
+                &actor(world.company_id),
+                UpdateInvoiceRequest {
+                    id: issued.id(),
+                    operation: Some(None),
+                    ..UpdateInvoiceRequest::default()
+                }
+            )
+            .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "invoice_issued",
                 ..
@@ -612,6 +897,7 @@ mod tests {
         let usecase = UpdateInvoiceUseCase::new(
             Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()])),
             Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(FakeTicketDirectory::default()),
         );
 
         assert!(matches!(

@@ -229,6 +229,7 @@ function ItemCard({
   settings,
   isPrimary,
   renderCategory,
+  receiptsActive,
   onRefresh,
 }: {
   request: PurchaseRequest;
@@ -237,6 +238,7 @@ function ItemCard({
   settings: ProcurementSettings | undefined;
   isPrimary: boolean;
   renderCategory: RenderCategory | undefined;
+  receiptsActive: boolean;
   onRefresh: () => void;
 }) {
   const unmark = useUnmark(request.id);
@@ -370,6 +372,7 @@ function ItemCard({
         face={opened?.kind === "buy" ? opened.face : "buy"}
         open={shown("buy")}
         renderCategory={renderCategory}
+        receiptsActive={receiptsActive}
         onDone={done}
       />
     </li>
@@ -381,12 +384,14 @@ export function TaskQuotes({
   isOpen,
   responsible,
   renderCategory,
+  receiptsActive = false,
   onChange,
 }: {
   task: QuoteTask;
   isOpen: boolean;
   responsible: boolean;
   renderCategory?: RenderCategory;
+  receiptsActive?: boolean;
   onChange?: (purchases: TaskPurchases) => void;
 }) {
   const canReadRequests = useCan("purchase_request:read");
@@ -461,6 +466,7 @@ export function TaskQuotes({
                 settings={settings.data}
                 isPrimary={request.id === firstStep}
                 renderCategory={renderCategory}
+                receiptsActive={receiptsActive}
                 onRefresh={refresh}
               />
             ))}

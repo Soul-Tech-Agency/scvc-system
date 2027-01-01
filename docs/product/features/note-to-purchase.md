@@ -90,7 +90,7 @@ Rules: [Titles from a note](../../../backend/crates/finance/docs/titles-from-fis
 
 Rules: [import, AC-24, AC-25, AC-34](invoice-import.md), [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md).
 
-- **AC-6** Given N without a link, then its page offers "Registrar compra a partir da nota", "Criar conta a pagar a partir da nota", and "Ligar a uma compra já registrada" (the "Editar" that exists), so that a purchase typed before is linked instead of typed again. Opening any of them and leaving writes nothing.
+- **AC-6** Given N without a link, then its page offers "Registrar compra de grão a partir da nota" (its name since #184), "Criar conta a pagar a partir da nota", and "Ligar a uma compra já registrada" (the "Editar" that exists), so that a purchase typed before is linked instead of typed again. Opening any of them and leaving writes nothing.
 - **AC-7** Then the purchase is **not** offered: in a farm; for a CT-e; when the company is the note's issuer; for a removed note; for a note already used (AC-41); to a person without the permissions of AC-38.
 
 ### What the note fills in the purchase
@@ -261,7 +261,7 @@ Each is at most one day, in the order to build. "Useful" says what the user has 
 ## Out of scope
 
 - Creating, linking, or tying anything without a person; suggesting which ticket or purchase a note belongs to. The suggestion of a link (AC-7, AC-27 of the import) and linking a note by hand to an account, which answers an error today, are the other parts of ADR 0018 S5 still missing; they are not in these slices.
-- Starting a sale or a freight from a note; a supplies' purchase (Q-3); the company's own entry note (Q-4).
+- Starting a sale or a freight from a note; a supplies' purchase ([note-to-stock-and-contracts](note-to-stock-and-contracts.md), #184); the company's own entry note (Q-4).
 - Asking the SEFAZ whether a received note was cancelled.
 - A note for future delivery and its remittances (#109).
 - Several purchases from one note, or several items in one purchase.
@@ -271,5 +271,5 @@ Each is at most one day, in the order to build. "Useful" says what the user has 
 ## Open questions
 
 - **Q-1 and Q-2** (which weight fills the purchase, and one note for several loads) went to the user in the list of 2026-12-30, items 18 and 19, "vou seguir assim se você não disser nada": AC-25 and the defaults have what was followed.
-- **Q-3. Notes of supplies also start "Compra de insumos"?** Until then, a farm starts only the account payable. (a) later, with the slice that receives and checks the supplies (FAZ-25), because a supplier's note has several products to match one by one; (b) now, with one more slice in `finance`. **Recommended: (a).**
+- **Q-3** (notes of supplies also start "Compra de insumos") is specified in [note-to-stock-and-contracts](note-to-stock-and-contracts.md) (#184).
 - **Q-4. Entry notes that the company itself issued in another system and imported here also start a purchase?** (a) no, until the accountant answers which entry notes the company issues ([fiscal, Pending](../../../backend/crates/fiscal/docs/pending.md)); (b) yes, which needs the import to keep whether the note is of entry or exit. **Recommended: (a).**

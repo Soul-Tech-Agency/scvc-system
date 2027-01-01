@@ -116,6 +116,15 @@ fn sale_info(sale: finance::SaleSummary) -> Result<fiscal::SaleInfo, UseCaseErro
     })
 }
 
+pub(super) fn purchase_ref(purchase: finance::FiscalNotePurchase) -> fiscal::PurchaseRef {
+    fiscal::PurchaseRef {
+        id: purchase.id,
+        purchased_on: purchase.purchased_on,
+        status: purchase.status,
+        opened_from_note: purchase.opened_from_note,
+    }
+}
+
 #[async_trait]
 impl fiscal::FinanceDirectory for FinanceOperationDirectory {
     async fn sales(
@@ -221,12 +230,19 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
     ) -> Result<Option<fiscal::PurchaseRef>, UseCaseError> {
         let found =
             finance::find_purchase_of_note(&self.pool, company_id, invoice_id, linked).await?;
-        Ok(found.map(|purchase| fiscal::PurchaseRef {
-            id: purchase.id,
-            purchased_on: purchase.purchased_on,
-            status: purchase.status,
-            opened_from_note: purchase.opened_from_note,
-        }))
+        Ok(found.map(purchase_ref))
+    }
+
+    async fn input_purchase_of_note(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+        linked: Option<Uuid>,
+    ) -> Result<Option<fiscal::PurchaseRef>, UseCaseError> {
+        let found =
+            finance::find_input_purchase_of_note(&self.pool, company_id, invoice_id, linked)
+                .await?;
+        Ok(found.map(purchase_ref))
     }
 
     async fn payroll_titles(
@@ -656,6 +672,50 @@ mod tests {
             id: purchase,
             purchased_on: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
             status: "pending".to_string(),
+            opened_from_note: false,
+        };
+        assert_eq!(found, [Some(told), None, None]);
+    }
+
+    #[sqlx::test]
+    async fn the_purchase_of_supplies_a_note_is_linked_to_is_told_by_company(pool: PgPool) {
+        let Seeded {
+            company_id,
+            category_id,
+        } = seeded(&pool).await;
+        let (purchase, note) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO finance.input_purchases
+               (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+             VALUES ($1, $2, $3, DATE '2026-10-13', $4, 'registered', now())",
+        )
+        .bind(purchase)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(category_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let directory = FinanceOperationDirectory::new(pool);
+
+        let mut found = Vec::new();
+        for (company, linked) in [
+            (company_id, Some(purchase)),
+            (company_id, None),
+            (Uuid::now_v7(), Some(purchase)),
+        ] {
+            found.push(
+                directory
+                    .input_purchase_of_note(company, note, linked)
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        let told = fiscal::PurchaseRef {
+            id: purchase,
+            purchased_on: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
+            status: "registered".to_string(),
             opened_from_note: false,
         };
         assert_eq!(found, [Some(told), None, None]);

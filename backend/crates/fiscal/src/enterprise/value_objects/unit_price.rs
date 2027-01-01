@@ -3,6 +3,8 @@ use shared_kernel::nfe::NoteItem;
 const KILOGRAMS_PER_SACK: i128 = 60;
 const TEN_DECIMALS: i128 = 10_000_000_000;
 const CENTS: i128 = 100;
+/// A cent, in the ten-thousandths of a quantity times the ten-billionths of a real of a price.
+const CENT: i128 = 1_000_000_000_000;
 /// A hundredth of a sack, in ten-thousandths of a kilogram: a note may give its sacks with two
 /// decimals.
 const SACK_STEP: i128 = 6_000;
@@ -54,6 +56,44 @@ pub fn price_per_sack(item: &NoteItem) -> Option<i64> {
     half_up(
         i128::from(item.unit_price) * KILOGRAMS_PER_SACK * CENTS,
         kilograms * TEN_DECIMALS,
+    )
+}
+
+/// What an item brings to the stock, in the unit that its product is kept in: grams, milliliters,
+/// or units. `None` where the note leaves a doubt; no weight is ever assumed for a bag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StockQuantities {
+    pub kilogram: Option<i64>,
+    pub liter: Option<i64>,
+    pub unit: Option<i64>,
+}
+
+impl From<&NoteItem> for StockQuantities {
+    fn from(item: &NoteItem) -> Self {
+        let quantity = i128::from(item.quantity);
+        let unit = item.unit.to_uppercase();
+        let kilograms = match unit.as_str() {
+            "KG" => Some(quantity),
+            "TON" => Some(quantity * 1_000),
+            _ => item.kilograms.map(i128::from),
+        };
+        Self {
+            kilogram: kilograms.and_then(|kilograms| half_up(kilograms, 10)),
+            liter: (unit == "L")
+                .then_some(quantity)
+                .and_then(|liters| half_up(liters, 10)),
+            unit: (unit == "UN" && quantity % 10_000 == 0)
+                .then_some(quantity)
+                .and_then(|units| half_up(units, 10_000)),
+        }
+    }
+}
+
+/// The quantity of an item times its price, in cents, rounded half up.
+pub fn item_cost(item: &NoteItem) -> Option<i64> {
+    half_up(
+        i128::from(item.quantity) * i128::from(item.unit_price),
+        CENT,
     )
 }
 
@@ -119,6 +159,47 @@ mod tests {
                 price_per_sack(&item("KG", 10_000, unit_price, None)),
                 Some(cents),
                 "{unit_price}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_fills_the_stock_only_in_a_unit_the_note_says() {
+        for (unit, quantity, kilograms, filled) in [
+            ("KG", 105_000, None, (Some(10_500), None, None)),
+            ("ton", 100_000, None, (Some(10_000_000), None, None)),
+            ("SC", 400_000, None, (None, None, None)),
+            ("SC", 400_000, Some(1_000), (Some(1_000_000), None, None)),
+            ("BAG", 20_000, Some(1_500), (Some(1_500_000), None, None)),
+            ("L", 10_000_000, None, (None, Some(1_000_000), None)),
+            ("UN", 120_000, None, (None, None, Some(12))),
+            ("UN", 125_000, None, (None, None, None)),
+            ("CX", 120_000, None, (None, None, None)),
+            ("KG", 0, None, (None, None, None)),
+        ] {
+            let quantities = StockQuantities::from(&item(unit, quantity, 1, kilograms));
+
+            assert_eq!(
+                (quantities.kilogram, quantities.liter, quantities.unit),
+                filled,
+                "{unit} {quantity} {kilograms:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_cost_of_an_item_is_rounded_half_up_to_the_cent() {
+        for (quantity, unit_price, cents) in [
+            (100_000, 25_000_000_000_000, Some(2_500_000)),
+            (10_000_000, 60_000_000_000, Some(600_000)),
+            (10_000, 10_050_000_000, Some(101)),
+            (10_000, 10_049_999_999, Some(100)),
+            (10_000, 0, None),
+        ] {
+            assert_eq!(
+                item_cost(&item("UN", quantity, unit_price, None)),
+                cents,
+                "{quantity} {unit_price}"
             );
         }
     }

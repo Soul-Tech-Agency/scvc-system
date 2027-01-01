@@ -19,7 +19,7 @@ import { useOwnerBalances } from "../api/owner-balances";
 import type { Ticket } from "../api/tickets";
 import { EX_MEMBER, NOT_LINKED, OWN_STOCK_LABEL, situationOf } from "../lib/labels";
 import { manualOf, type ManualInfo } from "../lib/manual-ticket";
-import { discountsTotal, isGrainTicket, participantOf } from "../lib/ticket-view";
+import { NOTE_HAS_PURCHASE, discountsTotal, isGrainTicket, participantOf } from "../lib/ticket-view";
 import { settledText } from "../lib/use-waited-ticket";
 import { kilos, movementWord } from "./stock-dialogs";
 
@@ -213,7 +213,7 @@ export function ManualApprovalDialog({
       description={`O estoque registra ${movementWord(ticket)} de ${kilos(ticket.final_weight_kg)}. Confira com o papel antes de aprovar.`}
       notice={<TicketFactsToApprove ticket={ticket} />}
       confirmLabel={APPROVE_LABEL}
-      codes={["manual_ticket_harvest_closed"]}
+      codes={["manual_ticket_harvest_closed", NOTE_HAS_PURCHASE]}
       onConfirm={async () => {
         const saved = await decide.mutateAsync({ id: ticket.id, version, reason: null });
         const situation = situationOf(saved);

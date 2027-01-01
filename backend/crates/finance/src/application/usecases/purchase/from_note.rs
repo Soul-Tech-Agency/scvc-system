@@ -1,5 +1,5 @@
-//! The purchase a person opens from a received note (#154, ADR 0060): one note opens one purchase
-//! at a time, and none while it has a bill.
+//! The purchase a person opens from a received note (#154, ADR 0060; of supplies, #184): one note
+//! opens one purchase at a time, and none while it has a bill.
 use std::sync::Arc;
 
 use shared_kernel::nfe::{CompanyRole, NoteDirection};
@@ -8,14 +8,16 @@ use uuid::Uuid;
 
 use super::register::RegisterPurchaseRequest;
 use crate::application::ports::fiscal_note_reader::{
-    FiscalNoteReader, NoteForTitle, NoteOperationKind,
+    FiscalNoteReader, NoteForTitle, NoteOperationKind, NotePurchase,
 };
 use crate::application::repositories::traits::fiscal_note_title_repository::FiscalNoteTitleLock;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::period_lock;
-use crate::application::usecases::title::from_fiscal_note::{INVOICE_READ, hide_payroll_note};
+use crate::application::usecases::title::from_fiscal_note::{
+    INVOICE_READ, hide_note_of_payroll, hide_payroll_note,
+};
 use crate::application::usecases::{Repositories, invalid, rule};
-use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
+use crate::enterprise::entities::purchase::PurchaseNote;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 
@@ -23,6 +25,20 @@ use crate::enterprise::value_objects::producer_note::ProducerNote;
 pub struct NoteSource {
     pub invoice_id: Uuid,
     pub reader: Arc<dyn FiscalNoteReader>,
+}
+
+/// `refusal` naming the purchase to who reads its kind.
+fn naming(refusal: Detailed, actor: &Actor, (kind, purchase_id): NotePurchase) -> UseCaseError {
+    match kind {
+        NoteOperationKind::InputPurchase if actor.has("input_purchase:read") => {
+            refusal.with_input_purchase(purchase_id)
+        }
+        NoteOperationKind::Purchase if actor.has("purchase:read") => {
+            refusal.with_purchase(purchase_id)
+        }
+        _ => refusal,
+    }
+    .into()
 }
 
 impl NoteSource {
@@ -94,25 +110,29 @@ impl NoteSource {
             .lock(company_id, self.invoice_id, periods)
             .await?;
         let note = self.find(company_id).await?;
-        if let Some(purchase_id) = lock.purchase_using(note.linked_purchase()).await? {
-            let mut refusal = Detailed::new(
+        if let Some(purchase) = lock
+            .purchase_using(self.invoice_id, note.linked_purchase())
+            .await?
+        {
+            let refusal = Detailed::new(
                 DetailedStatus::UnprocessableEntity,
                 "invoice_has_purchase",
                 "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
             );
-            if actor.has("purchase:read") {
-                refusal = refusal.with_purchase(purchase_id);
-            }
-            return Err(refusal.into());
+            return Err(naming(refusal, actor, purchase));
         }
-        if lock.live_title().await?.is_some() {
+        if let Some(title_id) = lock.live_title().await? {
+            drop(lock);
+            hide_note_of_payroll(repositories, actor, title_id).await?;
             return Err(rule(
                 "invoice_has_title",
                 "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.",
             ));
         }
         match note.operation {
-            None | Some((NoteOperationKind::Purchase, _)) => Ok((lock, note)),
+            None | Some((NoteOperationKind::Purchase | NoteOperationKind::InputPurchase, _)) => {
+                Ok((lock, note))
+            }
             Some((NoteOperationKind::Title, _)) => {
                 drop(lock);
                 hide_payroll_note(repositories, actor, &note).await?;
@@ -126,6 +146,17 @@ impl NoteSource {
                 "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.",
             )),
         }
+    }
+
+    /// What the note itself refuses by now. It goes before any other refusal, which may be only what
+    /// another purchase of the same note left behind, as the producer's balance.
+    pub async fn refusal(
+        &self,
+        repositories: &Repositories,
+        actor: &Actor,
+    ) -> Option<UseCaseError> {
+        let refused = self.hold(repositories, actor, &[]).await.err()?;
+        (!matches!(refused, UseCaseError::Repository(_))).then_some(refused)
     }
 
     /// `period_lock::commit`, in the transaction that holds the note's lock.
@@ -144,18 +175,18 @@ impl NoteSource {
     }
 }
 
-/// The note the purchase was opened from, as it is now: `None` without `invoice:read` or once the
+/// The note a purchase was `opened` from, as it is now: `None` without `invoice:read` or once the
 /// note was removed.
 pub async fn note_of(
     reader: &dyn FiscalNoteReader,
     actor: &Actor,
-    purchase: &Purchase,
+    opened: Option<&PurchaseNote>,
 ) -> Result<Option<PurchaseNote>, UseCaseError> {
-    let Some(opened) = purchase.fiscal_note().filter(|_| actor.has(INVOICE_READ)) else {
+    let Some(opened) = opened.filter(|_| actor.has(INVOICE_READ)) else {
         return Ok(None);
     };
     Ok(reader
-        .note_for_title(purchase.company_id(), opened.invoice_id)
+        .note_for_title(actor.company_id(), opened.invoice_id)
         .await?
         .filter(|note| note.active)
         .map(|note| PurchaseNote {
@@ -400,15 +431,42 @@ mod tests {
             (NoteOperationKind::Title, "invoice_linked_to_title"),
             (NoteOperationKind::Sale, "invoice_operation_has_title"),
             (NoteOperationKind::Freight, "invoice_operation_has_title"),
-            (
-                NoteOperationKind::InputPurchase,
-                "invoice_operation_has_title",
-            ),
+            (NoteOperationKind::InputPurchase, "invoice_has_purchase"),
         ] {
             let invoice_id = linked(kind, Uuid::now_v7());
             assert_eq!(case.refused(invoice_id).await, expected, "{kind:?}");
         }
         assert_eq!(case.purchases(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_note_that_made_a_payroll_bill_is_not_found_by_who_cant_see_the_payroll() {
+        let case = Case::new();
+        let invoice_id = case.note();
+        let mut bill = case
+            .kit
+            .manual_title(TitleKind::Payable, "2026-03-20", 10_000);
+        bill.name_fiscal_invoice(invoice_id).unwrap();
+        case.kit.store_title(&bill);
+        let plain = case.kit.member(&BUYER);
+        let answer = async |actor: &Actor| {
+            code(
+                case.buy_as(actor, Some(invoice_id), case.request(100))
+                    .await,
+            )
+        };
+        assert_eq!(answer(&plain).await, "invoice_has_title");
+
+        case.kit.store.seed(|state| {
+            for category in &mut state.categories {
+                if category.id() == bill.category_id() {
+                    category.mark_payroll(true).unwrap();
+                }
+            }
+        });
+
+        assert_eq!(answer(&plain).await, "fiscal_note");
+        assert_eq!(answer(&case.kit.owner()).await, "invoice_has_title");
     }
 
     #[tokio::test]

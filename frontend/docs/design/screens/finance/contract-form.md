@@ -388,3 +388,59 @@ Inline, warning color with the `TriangleAlert` icon and text (`components/shared
 ## Replacing or correcting the broker
 
 Saving a change of broker, or of the commission other than a fixed amount's value, on a contract with commissions and nothing paid opens a dialog with no option chosen: "Trocar ou corrigir o corretor?" (replacement or correction of the record) or "A nova comissão vale para quais cargas?" (only new loads, or also earlier unpaid ones). "Continuar" stays disabled until one is chosen; closing it keeps the form and saves nothing. Sent as `brokerage.applies_to`. It also asks when the current commission is a percentage still adding up to R$ 0,00. The first option is "Só para as cargas com data a partir de hoje": a load's date decides, not the day it is entered. With a current fixed amount it says the amount stays owed in full. Choosing replacement when the current broker has no payment date shows "Data de pagamento a {corretor}" (`brokerage.previous_due_on`), required when he has earned something; with R$ 0,00 earned it may stay empty, and the API's refusal (loads waiting for a price) goes to the form's `Alert`.
+
+## Opened from a note for future delivery (#184, slice 1)
+
+`docs/product/features/note-to-stock-and-contracts.md`, AC-19 and AC-21 to AC-24. "Abrir contrato com os dados da nota" on the note's page (`screens/fiscal/invoice.md`) opens `/comercial/contratos/novo?nota={id}`. It needs `contract:create`, `purchase:create` and `invoice:read` (without one of them, `ForbiddenState` and no request). It reads `GET /invoices/{id}/purchase-draft` once, and not again after the contract is saved. Everything that isn't here is as in `purchase-form.md`, "Opened from a received note": the same words, lines and states. With `tipo`, `parceiro`, `produto` or `safra` in the same address, the note wins. On a farm `nota` is ignored and nothing is read.
+
+```
+| Novo contrato                                                    |
+| (i) Preenchido pela nota 880. Confira antes de salvar:           |
+|     nada foi salvo ainda.                                        |
+|     Item: MILHO EM GRAOS · 60.000 KG a R$ 1,00                   |
+|     Salvar cria só o contrato. A compra de cada carga é          |
+|     registrada depois, quando ela chegar.                        |
+| Etapa 1 de 5                                                     |
+| Tipo de contrato      Compra                                     |
+| Número do contrato    [ 007/2026 ]                               |
+| Produtor              [ João Exemplo                         v ] |
+| Produto               [ Milho                                v ] |
+| /!\ João Exemplo já tem contrato aberto de Milho: 004/2026,      |
+|     1.000,00 sc. Confira se não é o mesmo.                       |
+| Safra                 [ Milho 2026                           v ] |
+|                       Sugerida                                   |
+```
+
+| Field | Comes from |
+|---|---|
+| Tipo de contrato | "Compra", as text: a note from a producer is never a sale |
+| Produtor, Produto | the draft's, as in the purchase |
+| Quantidade | the draft's: 1.000,00 sc, or quilos when 2 decimals would round it |
+| Preço, Preço por saca | "Preço fixo" and the draft's price per saca, R$ 60,00. Choosing "A fixar" and coming back brings the price again, typed or the note's |
+| Number, harvest, payment, delivery, broker | the form's own, as on any new contract. The note's dates and duplicatas fill nothing |
+
+- **The notice** is under the page header on every step. It has the item (or "Itens da nota:"), the natureza, the marks, and the last sentence of the drawing. Items that can't be read: as in the purchase.
+- **Lines under a field**, as in the purchase: "Na nota: João Exemplo.", "O emitente da nota não está cadastrado: João Exemplo." with "Cadastrar parceiro" in another tab (it comes back to this form with `nota` and `parceiro`), "Na nota: MILHO EM GRAOS, NCM 1005.90.10.", "Na nota: 25 BAG a R$ 1.200,00."
+- **The total**, at the end of step 2, when quantity × price isn't the note's total: "O total da nota é R$ 60.000,00: R$ 500,00 a mais que este contrato.", with `TriangleAlert`. It never blocks. Absent with "A fixar" and in a contract by value.
+- **It opens on step 1**, not on step 2 as the other links: what came from the note is to be checked. The focus goes to the first empty required field of the step; with none, to the step's heading.
+- **No draft** is offered, as in every form opened by a link. What the person changes is kept under a key of its own for each note, so it never comes back in a blank contract or in another note, and a blank contract half typed stays as it was. Leaving asks "Descartar as alterações?" only when the person changed something: what the note filled isn't a change.
+
+**A contract that may be the same** (AC-23), for who has `contract:read`: once "Produtor" and "Produto" are chosen, by the note or by the person, the form reads the open purchase contracts of both (`GET /contracts`). `WarningNote` under "Produto", announced politely: "João Exemplo já tem contrato aberto de Milho: 004/2026, 1.000,00 sc. Confira se não é o mesmo." With more than one: "João Exemplo já tem contratos abertos de Milho:", a line for each, newest first, up to 3, then "e mais 2", and "Confira se não é um deles." The number is a link that opens in another tab; a contract with no number reads "sem número". The quantity is the whole contract's. It never blocks; while reading, without the permission, or when the reading fails, nothing shows. Its `role="status"` is on the page from the start, empty and never hidden, so that the warning is announced when it comes.
+
+**Cancelar** goes back to the note. **Saved:** the usual toast, and the contract's page takes the place of the form in the history; without `contract:read`, the note's page does. The note's page doesn't change, because the contract keeps no tie with the note: pressed again there, the button opens another form, and the warning above shows the first contract.
+
+| State | What the user sees |
+|---|---|
+| Reading the note | the page's skeleton; no field is drawn before the answer |
+| The note isn't of a future delivery (an ordinary note or one of a trip, by an address typed by hand) | no form: "Esta nota não abre contrato: só a nota de venda para entrega futura abre. Se o grão já chegou, registre a compra." and "Voltar para a nota" |
+| 422 on opening | no form: the API's message and "Voltar para a nota" |
+| 422 `invoice_has_purchase` on opening | no form: "Esta nota já tem uma compra, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a compra não muda.", "Voltar para a nota", "Ver a compra" (`purchase:read`) and "Abrir um contrato em branco". The API's message isn't shown: it asks to undo the purchase, which a contract doesn't need |
+| 422 `invoice_has_title` on opening | no form: "Esta nota já gerou uma conta, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a conta fica como está.", "Voltar para a nota" and "Abrir um contrato em branco". The API's message isn't shown: it asks to remove the bill, which a contract doesn't need |
+| 422 `period_closed` on opening | the same, and "Abrir um contrato em branco" (this form without the note): a closed month stops the purchase, not a contract |
+| 404 | "Nota não encontrada." and "Ver as notas" |
+| The note can't be read | "Não foi possível carregar a nota." and "Tentar de novo"; never a half-filled form |
+| Refused or unanswered on "Cadastrar contrato" | as in "States and texts": what was typed and what the note filled both stay. The note isn't read again and refuses nothing here |
+
+**Phone:** one column; the notice comes first and is not sticky; the buttons of a refusal are full width, 44 px. **Keyboard:** Tab follows the drawing; the lines under a field are tied to it by `aria-describedby`; on a refusal the focus goes to its `Alert`.
+
+**Proposed texts:** the last sentence of the notice, the plural of the warning, "sem número", "Esta nota não abre contrato…", "Esta nota já tem uma compra, por isso…", "Esta nota já gerou uma conta, por isso…", "Abrir um contrato em branco".

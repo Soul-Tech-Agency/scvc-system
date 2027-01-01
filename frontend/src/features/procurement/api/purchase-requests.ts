@@ -7,7 +7,9 @@ import { isLostAnswer, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey 
 import type { components } from "@/lib/api/schema";
 import { todayInBrasilia } from "@/lib/period";
 import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
+import { movementKeys } from "@/lib/records/movements";
 import { procurementSettingsQueryOptions } from "@/lib/records/purchase-approvals";
+import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import { useWaitWindow } from "@/lib/wait-window";
 
 import { expenseDescription } from "../lib/expense";
@@ -28,7 +30,14 @@ export type MarkBody = components["schemas"]["MarkBody"];
 export type BuyBody = components["schemas"]["BuyBody"];
 export type DecisionBody = components["schemas"]["DecisionBody"];
 
-export type PurchaseBill = { partner_id: string; category_id: string; due_on: string; amount: number; store_name: string };
+export type PurchaseBill = {
+  partner_id: string;
+  category_id: string;
+  due_on: string;
+  amount: number;
+  store_name: string;
+  stock: { product_id: string; quantity: number; awaits_delivery: boolean } | null;
+};
 export type Bought = {
   request: PurchaseRequest;
   bill: "created" | "launched" | "missing" | "other_purchase" | "unknown" | null;
@@ -264,19 +273,32 @@ async function readUntilExpense(id: string): Promise<PurchaseRequest | null> {
 
 async function registerBill(
   request: PurchaseRequest,
-  { partner_id, category_id, due_on, amount }: PurchaseBill,
+  { partner_id, category_id, due_on, amount, stock }: PurchaseBill,
 ): Promise<void> {
+  const cost = request.choice?.amount ?? amount;
+  const params = { header: { "Idempotency-Key": crypto.randomUUID() } };
+  const expense = {
+    category_id,
+    installments: [{ due_on, amount: cost }],
+    purchase_request_id: request.id,
+    purchase_request_version: request.version,
+  };
+  if (stock) {
+    await api.POST("/input-purchases", {
+      body: {
+        ...expense,
+        supplier_id: partner_id,
+        purchased_on: request.bought?.bought_on ?? todayInBrasilia(),
+        items: [{ product_id: stock.product_id, quantity: stock.quantity, cost }],
+        awaits_delivery: stock.awaits_delivery,
+      },
+      params,
+    });
+    return;
+  }
   await api.POST("/titles", {
-    body: {
-      kind: "payable",
-      partner_id,
-      category_id,
-      description: expenseDescription(request),
-      installments: [{ due_on, amount: request.choice?.amount ?? amount }],
-      purchase_request_id: request.id,
-      purchase_request_version: request.version,
-    },
-    params: { header: { "Idempotency-Key": crypto.randomUUID() } },
+    body: { ...expense, kind: "payable", partner_id, description: expenseDescription(request) },
+    params,
   });
 }
 
@@ -336,12 +358,16 @@ export function useBuy(id: string) {
   return useMutation({
     mutationFn: async ({ bill, ...body }: BuyBody & { bill: PurchaseBill | null }): Promise<Bought> =>
       bill ? buyWithBill(id, body, bill) : { request: await buy(id, body), bill: null },
-    onSuccess: ({ request, bill, refusal }) => {
+    onSuccess: ({ request, bill, refusal }, sent) => {
       const saved = save(request);
       if (bill) {
         refreshPermissionsOnForbidden(queryClient, refusal);
         void queryClient.invalidateQueries({ queryKey: purchaseRequestKeys.detail(id) });
         void queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
+      }
+      if (sent.bill?.stock) {
+        void queryClient.invalidateQueries({ queryKey: movementKeys.all });
+        void queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all });
       }
       return saved;
     },
