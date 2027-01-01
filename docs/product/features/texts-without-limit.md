@@ -77,6 +77,6 @@ A longer text is written only in the publication **after** the one that reads it
 
 **Out of scope:** line breaks where they are refused today; the 5.000 ones; the cut of what goes out by e-mail and WhatsApp.
 
-## Question for the owner
+## Question for the owner (named again before the click of the release that carries them)
 
 - **Q1 (database). "Posso aumentar no banco o limite de 12 textos (motivos, descrições, etapas e comentários), de 200, 500 e 2.000 para 10.000 caracteres? Nenhum dado muda."** Example: a comment in a task stops at 2.000 today. **Recommended: yes.** Without it, parts 7 to 9 stay out, and the migrations must leave the publication that carries them.

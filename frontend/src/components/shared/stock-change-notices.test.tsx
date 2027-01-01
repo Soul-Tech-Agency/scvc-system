@@ -13,14 +13,14 @@ import { NoticeBell } from "./notice-bell";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-function serveChanges(total = 3) {
+function serveChanges(total = 3, reason = "Quebra") {
   let calls = 0;
   const change = {
     movement_id: "m1",
     kind: "loss" as const,
     without_charge: false,
     product_name: "Soja",
-    reason: "Quebra",
+    reason,
     registered_by_name: "Ana" as string | null,
     by_integration: false,
     registered_at: "2026-05-02T12:00:00Z",
@@ -55,6 +55,14 @@ function renderBell(membership: Membership) {
 
 describe("losses, adjustments and corrections in the bell", () => {
   beforeEach(() => resetNavigation());
+
+  it("cuts a long reason, which the movement shows whole", async () => {
+    serveChanges(3, "a".repeat(201));
+    renderBell({ role: "owner", permissions: [] });
+    await userEvent.click(await screen.findByRole("button", { name: /^Avisos/ }));
+
+    expect(await screen.findByText(`Por Ana em 02/05/2026. Motivo: ${"a".repeat(200)}…`)).toBeInTheDocument();
+  });
 
   it("tells an owner who registered what and why, with the way to the movement", async () => {
     serveChanges();
