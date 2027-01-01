@@ -100,7 +100,8 @@ export function TitleSummary({
 }) {
   const canRead = useCan("title:read");
   if (record.title_id === null) return null;
-  const description = shortText(record.title_description ?? "");
+  const text = record.title_description ?? "";
+  const description = canRead ? shortText(text) : text;
   const count = record.title_installments_count ?? 1;
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

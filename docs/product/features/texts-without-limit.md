@@ -60,7 +60,7 @@ A longer text is written only in the publication **after** the one that reads it
 | 2 (built) | Writing: notes of contract, advance, contract between partners and service contract; quality item | `finance` | after 1 |
 | 3 (built) | Writing: descriptions of bill, entry and card purchase; notes of salary payment and salary line; Funrural recompute | `finance` | after 1 |
 | 4 (built) | Writing up to 5.000: reopening an account, a month and a contract; removing a fixação (`texto-longo-2.patch`, ready and forgotten: check it on the newest line) | `finance` | after the one that carries `20270209100000` |
-| 5 (built, except the bell) | Writing: reason of a movement and of its undo | `inventory` | after the big one |
+| 5 (built) | Writing: reason of a movement and of its undo | `inventory` | after the big one |
 | 6 (built) | Writing: note of a payment account | `party` | after the big one |
 | 7 | The texts of its 8 checks | `finance` | after the yes, one after the migration |
 | 8 | The two of the grain debt | `inventory` | the same |
