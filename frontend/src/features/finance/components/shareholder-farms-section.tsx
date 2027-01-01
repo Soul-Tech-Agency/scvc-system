@@ -43,7 +43,7 @@ type Shareholders = FinanceSettings["shareholders"];
 const t = SHAREHOLDER_FARMS_TEXTS;
 
 const API_ERRORS: ApiErrorOptions<FarmOwnerFormInput> = {
-  codes: { conflict: "alert", not_a_shareholder: "partner", network: "alert" },
+  codes: { conflict: "alert", forbidden: "alert", not_a_shareholder: "partner", network: "alert" },
 };
 
 function FarmOwnerForm({
