@@ -134,7 +134,7 @@ What the page shows by situation:
 | Situation | The `Alert` at the top | The fields that move the stock |
 |---|---|---|
 | Fora do estoque, Aguardando vínculo | none | free |
-| Recusado pelo estoque | `info`, "O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket." plus the cause in words (as in `ticket.md`, from `stock_rejection`) | free |
+| Recusado pelo estoque | `info`, "O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket." plus the cause in words (as in `ticket.md`, from `stock_rejection`); for `ticket_note_has_purchase`, only the cause, because no correction solves it | free |
 | Lançamento desfeito | `info`, "O lançamento foi desfeito. Corrija o que estiver errado e relance o ticket." No cause: `stock_rejection` may still hold the code of an older refused reversal, and it is ignored here as in `ticket.md` | free |
 | No estoque | `warning`, title "Este ticket está no estoque", the sentence of the wireframe, and the button "Desfazer lançamento" (`outline`) that opens the confirmation of `ticket.md` | locked |
 | Aguardando o estoque, Desfazendo no estoque | `info`, title "O estoque está respondendo", "Os campos que mexem no estoque abrem quando ele responder. Costuma levar poucos segundos." plus 6.13 | locked |

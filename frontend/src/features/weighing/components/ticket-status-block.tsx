@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 import { usePostedHarvests, type ExitPart, type PostedHarvest } from "../api/posted-harvests";
 import { useRefusedBill } from "../api/refused-bill";
+import { useTicketNote } from "../api/ticket-note";
 import { repostWarning, waitsForMonth } from "../lib/closed-month";
 import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import type { Ticket } from "../api/tickets";
@@ -479,6 +480,8 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
   const producer = participantOf(ticket, "producer");
   const product = productCode(ticket);
+  const notes = useTicketNote(ticket.id, false).data;
+  const note = notes?.meta.total === 1 ? notes.data[0] : undefined;
   if (waitsForMonth(ticket) && ticket.closed_month) return <WaitingForMonth ticket={ticket} />;
   let fix: ReactNode = null;
   let fixIsLink = false;
@@ -509,12 +512,20 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
         <Link href={correctionHref(ticket.id)}>Corrigir ticket</Link>
       </Button>
     );
+  } else if (cause.fix === "note" && note) {
+    fixIsLink = true;
+    fix = (
+      <Button asChild className={BUTTON}>
+        <Link href={`/fiscal/notas/${note.id}`}>{`Abrir a nota ${note.number}`}</Link>
+      </Button>
+    );
   }
+  const repostIsSecond = fixIsLink || (cause.fix === "note" && notes?.meta.total !== 0);
   const repost = canRepost ? (
     <Button
       type="button"
-      variant={fixIsLink ? "outline" : "default"}
-      className={fixIsLink ? OUTLINE : BUTTON}
+      variant={repostIsSecond ? "outline" : "default"}
+      className={repostIsSecond ? OUTLINE : BUTTON}
       onClick={actions.onRepost}
     >
       Relançar no estoque

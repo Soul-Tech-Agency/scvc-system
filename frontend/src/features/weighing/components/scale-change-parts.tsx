@@ -41,6 +41,7 @@ import {
   linksNotRead,
   stayingText,
 } from "../lib/scale-removal";
+import { NOTE_HAS_PURCHASE } from "../lib/ticket-view";
 import { INBOUND_REVIEW_FINANCE, NfeWarning, OUTBOUND_REVIEW_FINANCE } from "./scale-removal-dialogs";
 import { NoteStays, RefusedInReview, isUndoRefused, type LinksQuery } from "./undo-links";
 
@@ -153,7 +154,7 @@ function ApplyNotice({ ticket, linkedNow }: { ticket: Ticket; linkedNow: LinksQu
       {isOut ? null : <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>}
       {staying ? <p>{staying}</p> : null}
       <NfeWarning links={links} />
-      <NoteStays links={linkedNow} />
+      <NoteStays links={linkedNow} leavesStock={ticket.stock_status === "posted"} />
       {linksNotRead(changeOf(ticket)) ? <p>{LINKS_NOT_READ}</p> : null}
     </div>
   );
@@ -265,7 +266,7 @@ export function ScaleChangeDialog({
       refused={refused}
       notice={notice}
       reason={{ label: "Motivo", required: "Informe o motivo." }}
-      codes={REFRESH_CODES}
+      codes={[...REFRESH_CODES, NOTE_HAS_PURCHASE]}
       codeHints={hints}
       onConfirm={confirm}
       onError={async (error) => {
