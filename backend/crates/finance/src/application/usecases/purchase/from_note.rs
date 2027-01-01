@@ -13,7 +13,9 @@ use crate::application::ports::fiscal_note_reader::{
 use crate::application::repositories::traits::fiscal_note_title_repository::FiscalNoteTitleLock;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::period_lock;
-use crate::application::usecases::title::from_fiscal_note::{INVOICE_READ, hide_payroll_note};
+use crate::application::usecases::title::from_fiscal_note::{
+    INVOICE_READ, hide_note_of_payroll, hide_payroll_note,
+};
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::purchase::PurchaseNote;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
@@ -116,7 +118,9 @@ impl NoteSource {
             );
             return Err(naming(refusal, actor, purchase));
         }
-        if lock.live_title().await?.is_some() {
+        if let Some(title_id) = lock.live_title().await? {
+            drop(lock);
+            hide_note_of_payroll(repositories, actor, title_id).await?;
             return Err(rule(
                 "invoice_has_title",
                 "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.",
@@ -430,6 +434,36 @@ mod tests {
             assert_eq!(case.refused(invoice_id).await, expected, "{kind:?}");
         }
         assert_eq!(case.purchases(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_note_that_made_a_payroll_bill_is_not_found_by_who_cant_see_the_payroll() {
+        let case = Case::new();
+        let invoice_id = case.note();
+        let mut bill = case
+            .kit
+            .manual_title(TitleKind::Payable, "2026-03-20", 10_000);
+        bill.name_fiscal_invoice(invoice_id).unwrap();
+        case.kit.store_title(&bill);
+        let plain = case.kit.member(&BUYER);
+        let answer = async |actor: &Actor| {
+            code(
+                case.buy_as(actor, Some(invoice_id), case.request(100))
+                    .await,
+            )
+        };
+        assert_eq!(answer(&plain).await, "invoice_has_title");
+
+        case.kit.store.seed(|state| {
+            for category in &mut state.categories {
+                if category.id() == bill.category_id() {
+                    category.mark_payroll(true).unwrap();
+                }
+            }
+        });
+
+        assert_eq!(answer(&plain).await, "fiscal_note");
+        assert_eq!(answer(&case.kit.owner()).await, "invoice_has_title");
     }
 
     #[tokio::test]
