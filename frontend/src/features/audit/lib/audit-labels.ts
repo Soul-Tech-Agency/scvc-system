@@ -361,6 +361,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.employee_payment.scheduled_salary_cancel_refuse": "Cancelamento do salário do mês recusado",
   "finance.employee_payment.repeating_lines_change": "Alteração dos acréscimos e descontos de todo mês",
   "finance.settings.update": "Alteração das configurações do financeiro",
+  "finance.settings.set_farm": "Escolha do sócio de uma fazenda",
   "finance.quality_standard.update": "Alteração do padrão de classificação",
   "finance.producer_withholding.update": "Alteração dos impostos retidos do produtor",
   "finance.partner_purged": "Dados do parceiro apagados do financeiro",
@@ -681,7 +682,7 @@ const KNOWN_ACTIONS: readonly KnownActions[] = [
   ],
   ["finance", "employee_payment", ["scheduled_salary_reject"], ["scheduled_salary_launch"]],
   ["finance", "employee_payment", ["repeating_lines_change"], ["employee"]],
-  ["finance", "settings", ["update"]],
+  ["finance", "settings", ["update", "set_farm"]],
   ["finance", "quality_standard", ["update"]],
   ["procurement", "settings", ["update"]],
   [

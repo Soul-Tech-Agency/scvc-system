@@ -200,6 +200,11 @@ pub struct State {
         Vec<crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice>,
     pub shareholder_marks:
         Vec<crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark>,
+    /// Each with the company that chose.
+    pub shareholder_farms: Vec<(
+        Uuid,
+        crate::application::repositories::traits::shareholder_repository::FarmChoice,
+    )>,
     pub competence_sources: std::collections::HashMap<
         Uuid,
         (

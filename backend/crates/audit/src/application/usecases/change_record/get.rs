@@ -362,6 +362,11 @@ mod tests {
                 serde_json::json!({ "force": true, "note": "Conferido com o contador" }),
                 &["/note"],
             ),
+            (
+                "finance.settings.set_farm",
+                serde_json::json!({ "farm_name": "Fazenda Exemplo", "partner_id": null }),
+                &["/farm_name"],
+            ),
         ] {
             let mut fields = change_record_fields(
                 Some(company_id),
@@ -405,6 +410,47 @@ mod tests {
             &owner_of(Uuid::now_v7()).with_assistant_connection(Uuid::now_v7()),
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn the_farm_of_a_partner_is_read_by_the_owner_and_by_who_reads_the_position() {
+        let company_id = Uuid::now_v7();
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.action = "finance.settings.set_farm".to_string();
+        fields.entity = "settings".to_string();
+        fields.before =
+            Some(serde_json::json!({ "farm_name": "Fazenda Exemplo", "partner_id": null }));
+        fields.after = Some(
+            serde_json::json!({ "farm_name": "Fazenda Exemplo", "partner_id": Uuid::now_v7() }),
+        );
+        fields.personal_fields = ["/farm_name", "/partner_id"].map(String::from).to_vec();
+        fields.read_permission = Some("shareholder_account:read".to_string());
+        let record = ChangeRecord::new(fields).unwrap();
+        let reader = restricted_in(
+            company_id,
+            &["change_record:read", "shareholder_account:read"],
+        );
+
+        let hidden = read_by(
+            &restricted_in(company_id, &["change_record:read", "title:read"]),
+            record.clone(),
+        )
+        .await;
+
+        assert_eq!(
+            hidden.before(),
+            Some(&serde_json::json!({ "farm_name": RESTRICTED, "partner_id": null }))
+        );
+        assert_eq!(
+            hidden.after(),
+            Some(&serde_json::json!({ "farm_name": RESTRICTED, "partner_id": RESTRICTED }))
+        );
+        assert_eq!(read_by(&reader, record.clone()).await, record);
+        assert_eq!(read_by(&owner_of(company_id), record.clone()).await, record);
     }
 
     #[tokio::test]

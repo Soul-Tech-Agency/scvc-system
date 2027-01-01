@@ -395,6 +395,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   failed_queries: "Consultas sem resposta",
   fap_factor: "Fator FAP",
   farm_company_id: "Fazenda",
+  farm_name: "Fazenda",
   fee_exemption: "Isenção da taxa",
   fee_per_sack: "Taxa por saca",
   fgts_amount: "Valor do FGTS",

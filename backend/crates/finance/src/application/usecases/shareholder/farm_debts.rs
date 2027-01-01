@@ -1,13 +1,14 @@
-//! What a sócio's farm owes the company (SOC-P7), beside his position and never in its sums. The
-//! farm is his by its CPF, read now (user, 2026-12-30): nothing is stored and nothing is guessed.
+//! What a sócio's farm owes the company (SOC-P7), beside his position and never in its sums. Whose
+//! each farm is comes from `farm_owners`, read now.
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::farm_owners::farm_owners;
 use crate::application::ports::owner_directory::OwnerDirectory;
-use crate::application::usecases::Repositories;
+use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::value_objects::shareholder_position::to_cents;
 
-const TITLE_READ: &str = "title:read";
+pub const TITLE_READ: &str = "title:read";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FarmDebt {
@@ -52,6 +53,7 @@ impl NotLinkedReason {
 /// companies chosen for it, so it reads none; neither does a caller that is not a user.
 pub async fn farm_debts(
     repositories: &Repositories,
+    ports: &Ports,
     owners: &dyn OwnerDirectory,
     actor: &Actor,
     partner_id: Uuid,
@@ -77,28 +79,9 @@ pub async fn farm_debts(
     if owed.is_empty() {
         return Ok(found);
     }
-    let settings = repositories.settings.get(company_id).await?;
     let ids: Vec<Uuid> = owed.iter().map(|(other, _)| *other).collect();
-    for farm in owners
-        .farms_by_cpf(company_id, settings.shareholder_ids(), &ids)
-        .await?
-    {
-        let partners_there = repositories.settings.get(farm.company_id).await?;
-        let owner = match (farm.partner_id, partners_there.shareholder_ids()) {
-            (None, _) => Err(NotLinkedReason::OtherCpf),
-            (Some(owner), []) => Ok(owner),
-            (Some(owner), there @ [_]) => {
-                let same = owners
-                    .farms_by_cpf(farm.company_id, there, &[farm.company_id])
-                    .await?;
-                if same.iter().any(|farm| farm.partner_id.is_some()) {
-                    Ok(owner)
-                } else {
-                    Err(NotLinkedReason::OtherPartner)
-                }
-            }
-            (Some(_), _) => Err(NotLinkedReason::SeveralPartners),
-        };
+    for farm in farm_owners(repositories, ports, owners, company_id, &ids).await? {
+        let owner = farm.owner();
         if owner == Ok(partner_id) {
             let open = owed
                 .iter()
@@ -106,21 +89,15 @@ pub async fn farm_debts(
                 .map(|(_, open)| open)
                 .sum();
             found.of_partner.push(FarmDebt {
-                farm_name: farm.name,
+                farm_name: farm.farm_name,
                 open_amount: to_cents(open)?,
             });
         } else if let Err(reason) = owner {
             found.not_linked.push(FarmNotLinked {
-                farm_name: farm.name,
+                farm_name: farm.farm_name,
                 reason,
             });
         }
     }
-    found
-        .of_partner
-        .sort_by(|one, other| one.farm_name.cmp(&other.farm_name));
-    found
-        .not_linked
-        .sort_by(|one, other| one.farm_name.cmp(&other.farm_name));
     Ok(found)
 }

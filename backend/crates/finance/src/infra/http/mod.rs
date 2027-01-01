@@ -749,6 +749,10 @@ pub fn shareholder_router(
         .route("/shareholder-positions", get(shareholder::list))
         .route("/shareholder-positions/{partner_id}", get(shareholder::get))
         .route(
+            "/shareholder-farms",
+            get(shareholder::list_farms).put(shareholder::set_farm),
+        )
+        .route(
             "/shareholder-reference-prices",
             post(shareholder::set_reference_price),
         )
@@ -1150,6 +1154,8 @@ pub struct StatementsApiDoc;
         partner_contract::remove,
         shareholder::list,
         shareholder::get,
+        shareholder::list_farms,
+        shareholder::set_farm,
         shareholder::set_reference_price,
         shareholder::register_bill_mark,
         shareholder::unmark_bill_mark,
@@ -1291,6 +1297,11 @@ pub struct StatementsApiDoc;
         shareholder::FarmDebtLineData,
         shareholder::PositionData,
         shareholder::ShareholderPositionBody,
+        shareholder::ShareholderFarmChoiceData,
+        shareholder::ShareholderFarmData,
+        shareholder::ShareholderFarmListBody,
+        shareholder::ShareholderFarmBody,
+        shareholder::ShareholderFarmInput,
         shareholder::ReferencePriceBody,
         shareholder::ReferencePriceData,
         shareholder::ReferencePriceResponseBody,

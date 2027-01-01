@@ -18,7 +18,7 @@ const RECOMPUTE_COMPETENCE: &str = "finance.purchase_withholding.recompute_compe
 /// actions start: the grain merchant's ticket copied on a harvest record, and why the company took
 /// its grain, who received it and who said so, why a purchase of farm inputs or its receipt was
 /// undone, its rest closed or reopened, or more received than was bought, why a broker's debit was
-/// declined, and why the months of withheld taxes were corrected.
+/// declined, why the months of withheld taxes were corrected, and the farm whose sócio was chosen.
 const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
     ("farming.harvest_record.", &["/ticket"]),
     (
@@ -40,6 +40,7 @@ const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
     ("finance.input_receipt.register", &["/excess_reason"]),
     ("finance.broker_debit.decline", &["/reason"]),
     (RECOMPUTE_COMPETENCE, &["/note"]),
+    ("finance.settings.set_farm", &["/farm_name"]),
 ];
 
 fn hidden_from_assistant(actor: &Actor, permission: &str) -> bool {

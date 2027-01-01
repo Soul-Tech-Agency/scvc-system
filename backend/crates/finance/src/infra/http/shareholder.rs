@@ -10,15 +10,23 @@ use uuid::Uuid;
 
 use super::common::FinanceState;
 use super::intercompany_not_charged::OwnerDirectoryHandle;
+use super::settings::ShareholderData;
+use super::withdrawal::required_nullable;
 use crate::application::usecases::shareholder::farm_debts::{FarmDebt, FarmNotLinked};
 use crate::application::usecases::shareholder::get_position::{
     GetShareholderPositionRequest, GetShareholderPositionUseCase, ShareholderPosition,
+};
+use crate::application::usecases::shareholder::list_farms::{
+    ListShareholderFarmsRequest, ListShareholderFarmsUseCase, ShareholderFarm,
 };
 use crate::application::usecases::shareholder::list_positions::{
     ListShareholderPositionsRequest, ListShareholderPositionsUseCase, ShareholderPositionSummary,
 };
 use crate::application::usecases::shareholder::register_bill_mark::{
     NamedMark, RegisterShareholderBillMarkRequest, RegisterShareholderBillMarkUseCase,
+};
+use crate::application::usecases::shareholder::set_farm::{
+    SetShareholderFarmRequest, SetShareholderFarmUseCase,
 };
 use crate::application::usecases::shareholder::set_reference_price::{
     SetShareholderReferencePriceRequest, SetShareholderReferencePriceUseCase,
@@ -625,6 +633,155 @@ impl From<NamedMark> for BillMarkData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct BillMarkResponseBody {
     data: BillMarkData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ShareholderFarmChoice)]
+pub struct ShareholderFarmChoiceData {
+    partner_id: Uuid,
+    #[schema(required = true, example = "Maria")]
+    partner_name: Option<String>,
+    /// `false` while he is off the Settings' list or his record is removed: the CPF decides again
+    in_force: bool,
+    #[schema(required = true, example = "Ana")]
+    linked_by_name: Option<String>,
+    linked_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ShareholderFarm)]
+pub struct ShareholderFarmData {
+    farm_company_id: Uuid,
+    #[schema(example = "Fazenda Exemplo")]
+    farm_name: String,
+    #[schema(required = true)]
+    by_cpf: Option<ShareholderData>,
+    /// Why the CPF links it to nobody, as in `farms_not_linked`; `null` when it links
+    #[schema(required = true, example = "other_cpf")]
+    by_cpf_reason: Option<String>,
+    #[schema(required = true)]
+    choice: Option<ShareholderFarmChoiceData>,
+}
+
+impl From<ShareholderFarm> for ShareholderFarmData {
+    fn from(named: ShareholderFarm) -> Self {
+        let ShareholderFarm {
+            farm,
+            linked_by_name,
+        } = named;
+        Self {
+            farm_company_id: farm.company_id,
+            farm_name: farm.farm_name,
+            by_cpf: farm.by_cpf.as_ref().ok().map(ShareholderData::from),
+            by_cpf_reason: farm.by_cpf.err().map(|reason| reason.as_str().to_string()),
+            choice: farm.choice.map(|choice| ShareholderFarmChoiceData {
+                partner_id: choice.shareholder.partner_id,
+                partner_name: choice.shareholder.partner_name,
+                in_force: choice.in_force,
+                linked_by_name,
+                linked_at: choice.linked_at,
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShareholderFarmListBody {
+    data: Vec<ShareholderFarmData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShareholderFarmBody {
+    data: ShareholderFarmData,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShareholderFarmInput {
+    farm_company_id: Uuid,
+    /// `null` goes back to the CPF
+    #[schema(required = true)]
+    #[serde(deserialize_with = "required_nullable")]
+    partner_id: Option<Uuid>,
+    /// The choice the client saw, `null` when there was none. A different stored choice answers 409
+    #[schema(required = true)]
+    #[serde(deserialize_with = "required_nullable")]
+    current_partner_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/shareholder-farms",
+    operation_id = "finance_shareholder_farm_list",
+    tag = "finance",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Every farm in which the caller may read bills now, ordered by name: the sócio its CPF points to and the owner's choice", body = ShareholderFarmListBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The active company is not a grain merchant (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list_farms(
+    State(finance): FinanceState,
+    Extension(OwnerDirectoryHandle(owners)): Extension<OwnerDirectoryHandle>,
+    actor: Actor,
+) -> Result<Json<ShareholderFarmListBody>, UseCaseError> {
+    let response = ListShareholderFarmsUseCase::new(
+        finance.repositories.clone(),
+        finance.ports.clone(),
+        owners,
+    )
+    .handle(&actor, ListShareholderFarmsRequest)
+    .await?;
+    Ok(Json(ShareholderFarmListBody {
+        data: response.data.into_iter().map(Into::into).collect(),
+    }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/shareholder-farms",
+    operation_id = "finance_shareholder_farm_set",
+    tag = "finance",
+    security(("session" = [])),
+    request_body(
+        content = ShareholderFarmInput,
+        description = "The sócio the owner chooses for the farm, or `null` to go back to the CPF. Changes only the line of the farm in the position"
+    ),
+    responses(
+        (status = 200, description = "The farm as it is now. Asking for the choice already in place changes nothing and audits nothing", body = ShareholderFarmBody),
+        (status = 400, description = "Malformed request, a missing or unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner; a farm in which he can't read bills, one of others or removed; an integration key; the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The id is of a company that isn't a farm, or the active company is not a grain merchant (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The stored choice is not `current_partner_id` (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The partner is not a current sócio (`not_a_shareholder`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn set_farm(
+    State(finance): FinanceState,
+    Extension(OwnerDirectoryHandle(owners)): Extension<OwnerDirectoryHandle>,
+    actor: Actor,
+    ApiJson(body): ApiJson<ShareholderFarmInput>,
+) -> Result<Json<ShareholderFarmBody>, UseCaseError> {
+    let response =
+        SetShareholderFarmUseCase::new(finance.repositories.clone(), finance.ports.clone(), owners)
+            .handle(
+                &actor,
+                SetShareholderFarmRequest {
+                    farm_company_id: body.farm_company_id,
+                    partner_id: body.partner_id,
+                    current_partner_id: body.current_partner_id,
+                },
+            )
+            .await?;
+    Ok(Json(ShareholderFarmBody {
+        data: response.data.into(),
+    }))
 }
 
 #[utoipa::path(

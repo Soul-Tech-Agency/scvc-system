@@ -114,7 +114,14 @@ impl GetShareholderPositionUseCase {
             .await?;
         let lines = snapshot.lines_of(partner_id);
         let names = load_names(&self.ports, company_id, &lines, &snapshot, &balances).await?;
-        let farms = farm_debts(&self.repositories, self.owners.as_ref(), actor, partner_id).await?;
+        let farms = farm_debts(
+            &self.repositories,
+            &self.ports,
+            self.owners.as_ref(),
+            actor,
+            partner_id,
+        )
+        .await?;
         Ok(GetShareholderPositionResponse {
             data: ShareholderPosition {
                 partner_id,

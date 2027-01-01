@@ -23,6 +23,8 @@ describe("audit labels", () => {
   it("names the settings by the module of the action", () => {
     expect(entityLabel("settings", "finance.settings.update")).toBe("Configurações do financeiro");
     expect(entityLabel("settings", "procurement.settings.update")).toBe("Configurações dos pedidos de compra");
+    expect(actionLabel("finance.settings.set_farm")).toBe("Escolha do sócio de uma fazenda");
+    expect(actionFitsEntity("finance.settings.set_farm", "settings")).toBe(true);
     expect(entityOptions().filter((option) => option.value === "settings")).toEqual([
       { value: "settings", label: "Configurações" },
     ]);

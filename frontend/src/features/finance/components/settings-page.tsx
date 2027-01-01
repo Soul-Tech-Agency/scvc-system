@@ -45,6 +45,7 @@ import {
   TermsSection,
   useFocusSettingsSection,
 } from "./settings-sections";
+import { ShareholderFarmsSection } from "./shareholder-farms-section";
 
 export const SETTINGS_TEXTS = {
   title: "Configurações do financeiro",
@@ -326,6 +327,12 @@ function OtherSections({ settings, isOwner }: { settings: FinanceSettings; isOwn
       )}
       {grainMerchant ? (
         <>
+          {isOwner && settings.shareholders.length > 0 ? (
+            <>
+              <Separator />
+              <ShareholderFarmsSection shareholders={settings.shareholders} />
+            </>
+          ) : null}
           <Separator />
           {isOwner ? <TermsSection key={termsKey} settings={settings} /> : <TermsReadOnly settings={settings} />}
         </>

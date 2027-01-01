@@ -1,4 +1,9 @@
+import { formatDate } from "@/lib/formatters";
 import { SHAREHOLDER_LIST_PATH, SHAREHOLDER_LIST_TITLE } from "@/lib/records/shareholders";
+
+import type { ShareholderFarm } from "../api/shareholder-positions";
+
+export const SHAREHOLDER_FARMS_SECTION_ID = "fazendas-dos-socios";
 
 export function shareholderPositionPath(partnerId: string): string {
   return `/parceiros/${partnerId}/posicao`;
@@ -90,7 +95,9 @@ export const SHAREHOLDER_TEXTS = {
   farmsHeading: "Fazendas do sócio (fora do total)",
   farmDebtNote: "Fora do total",
   farmsFootnote:
-    "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele, a não ser que as Configurações dela digam outro sócio ou mais de um. Só contas entram aqui: nada muda no saldo.",
+    "A fazenda é do sócio que o dono escolheu em Configurações. Sem escolha, é de quem tem o CPF dela, a não ser que as Configurações dela digam outro sócio ou mais de um. Só contas entram aqui: nada muda no saldo.",
+  chooseFarms: "Escolher o sócio de cada fazenda",
+  chooseFarmsPath: `/financeiro/configuracoes#${SHAREHOLDER_FARMS_SECTION_ID}`,
   kindTitle: "Conta",
   kindGrain: "Grão",
   unmark: "Desmarcar",
@@ -98,18 +105,65 @@ export const SHAREHOLDER_TEXTS = {
   receivablesPath: "/financeiro/contas-a-receber",
 };
 
+export const SHAREHOLDER_FARMS_TEXTS = {
+  title: "Fazendas dos sócios",
+  sentence:
+    "De quem é cada fazenda que você acessa. A posição do sócio mostra, fora do total, o que a fazenda dele deve à Cerealista. Sem escolha, vale o CPF da fazenda.",
+  empty: "Você não vê as contas de nenhuma fazenda.",
+  choose: "Escolher sócio",
+  dialogTitle: "De quem é esta fazenda?",
+  partner: "Sócio",
+  placeholder: "Escolha o sócio",
+  effect:
+    "Vale para tudo o que a fazenda deve hoje, também o que é antigo. Não muda saldo, taxa de retirada nem fechamento de safra.",
+  save: "Salvar",
+  saving: "Salvando…",
+  changed: "Outra pessoa mudou esta escolha. Veja como ficou e salve de novo.",
+};
+
+const NOT_LINKED = "Não ligada a nenhum sócio pelo CPF";
+
+const NOT_LINKED_REASONS: Partial<Record<string, string>> = {
+  several_partners: "tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.",
+  other_partner: "tem o CPF de um sócio, mas o sócio nas Configurações dela não tem esse CPF no cadastro.",
+};
+
 export function partnerNameOf(name: string | null | undefined): string {
   return name ?? SHAREHOLDER_TEXTS.noName;
 }
 
 export function farmNotLinkedText(farm: { farm_name: string; reason: string }): string {
-  if (farm.reason === "several_partners") {
-    return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.`;
+  const reason = NOT_LINKED_REASONS[farm.reason];
+  return reason ? `Não ligada: ${farm.farm_name} ${reason}` : `${NOT_LINKED}: ${farm.farm_name}.`;
+}
+
+function byCpfText({ by_cpf, by_cpf_reason }: ShareholderFarm): string {
+  if (by_cpf) return `De ${partnerNameOf(by_cpf.partner_name)}, pelo CPF.`;
+  const reason = NOT_LINKED_REASONS[by_cpf_reason ?? ""];
+  return reason ? `Não ligada: ${reason}` : `${NOT_LINKED}.`;
+}
+
+export function byCpfOptionText({ by_cpf }: ShareholderFarm): string {
+  return `Pelo CPF (${by_cpf ? partnerNameOf(by_cpf.partner_name) : "nenhum sócio"})`;
+}
+
+export function farmOwnerTexts(farm: ShareholderFarm): string[] {
+  const { by_cpf, choice } = farm;
+  if (!choice) return [byCpfText(farm)];
+  if (!choice.in_force) {
+    const why = choice.partner_name
+      ? `${choice.partner_name} não está mais na lista de sócios.`
+      : "o cadastro do sócio escolhido foi removido.";
+    return [`A escolha não vale: ${why}`, byCpfText(farm)];
   }
-  if (farm.reason === "other_partner") {
-    return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas o sócio nas Configurações dela não tem esse CPF no cadastro.`;
-  }
-  return `Não ligada a nenhum sócio pelo CPF: ${farm.farm_name}.`;
+  const when = formatDate(choice.linked_at);
+  const who = choice.linked_by_name ? `Escolha de ${choice.linked_by_name} em ${when}.` : `Escolha feita em ${when}.`;
+  return [
+    `De ${partnerNameOf(choice.partner_name)}. ${who}`,
+    ...(by_cpf && by_cpf.partner_id !== choice.partner_id
+      ? [`Pelo CPF seria de ${partnerNameOf(by_cpf.partner_name)}.`]
+      : []),
+  ];
 }
 
 export function farmDebtText(farmName: string, amount: string): string {
