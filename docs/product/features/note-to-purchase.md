@@ -90,7 +90,7 @@ Rules: [Titles from a note](../../../backend/crates/finance/docs/titles-from-fis
 
 Rules: [import, AC-24, AC-25, AC-34](invoice-import.md), [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md).
 
-- **AC-6** Given N without a link, then its page offers "Registrar compra a partir da nota", "Criar conta a pagar a partir da nota", and "Ligar a uma compra já registrada" (the "Editar" that exists), so that a purchase typed before is linked instead of typed again. Opening any of them and leaving writes nothing.
+- **AC-6** Given N without a link, then its page offers "Registrar compra de grão a partir da nota" (its name since #184), "Criar conta a pagar a partir da nota", and "Ligar a uma compra já registrada" (the "Editar" that exists), so that a purchase typed before is linked instead of typed again. Opening any of them and leaving writes nothing.
 - **AC-7** Then the purchase is **not** offered: in a farm; for a CT-e; when the company is the note's issuer; for a removed note; for a note already used (AC-41); to a person without the permissions of AC-38.
 
 ### What the note fills in the purchase

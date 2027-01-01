@@ -18,7 +18,7 @@ import {
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
 const HAS_PURCHASE = "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.";
-const OPEN_PURCHASE = "Registrar compra a partir da nota";
+const OPEN_PURCHASE = "Registrar compra de grão a partir da nota";
 const OPEN_BILL = "Criar conta a pagar a partir das duplicatas";
 
 type Purchase = {

@@ -161,7 +161,7 @@ The stock actions (link, relaunch, undo the launch) are not in the header: they 
 |---|---|
 | has no purchase, or its purchase was canceled | "Registrar compra" goes to `/comercial/compras/nova?nota={note}`: the note's price with this ticket's weight. When the note can't open one (it made a bill, its month is closed), that page says why |
 | has a purchase | "Ver a compra" in its place, to `/comercial/compras/{id}`, in every situation of the ticket |
-| has a purchase that this person can't see | "Registrar compra" is disabled, with the second line "A nota deste ticket já tem uma compra." (*proposed*) |
+| has a purchase of supplies (#184), or one that this person can't see | "Registrar compra" is disabled, with the second line "A nota deste ticket já tem uma compra." (*proposed*) |
 | is still being read | disabled, with "Carregando a nota deste ticket…" (*proposed*), so that nobody opens a second purchase of the same load |
 | can't be read, or its server doesn't tell its `purchase` | as with no note |
 

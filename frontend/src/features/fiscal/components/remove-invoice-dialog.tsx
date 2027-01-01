@@ -12,6 +12,7 @@ import type { Invoice } from "@/lib/records/invoices";
 import { invoiceQueryOptions, useRemoveInvoice } from "../api/invoices";
 import { OPERATION_SEE_LABELS, operationHref } from "../lib/labels";
 import { livePurchaseOf } from "../lib/note-purchase";
+import { useCanUndoPurchase } from "./operation-link";
 import { REFRESH_LABEL } from "./page-parts";
 
 export const REMOVE_INVOICE_TEXTS = {
@@ -19,6 +20,10 @@ export const REMOVE_INVOICE_TEXTS = {
   checkingFiles: "Conferindo os arquivos desta nota…",
   purchaseStays:
     "A compra desta nota continua valendo: o grão e a conta não mudam. Se ela não vale mais, estorne a compra.",
+  inputPurchaseStays: (canUndo: boolean) =>
+    `A compra desta nota continua valendo: o estoque e a conta não mudam. Se ela não vale mais, ${
+      canUndo ? "estorne a compra" : "peça a quem pode estornar a compra"
+    }.`,
   withoutKey:
     "Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes.",
   confirm: "Remover",
@@ -62,13 +67,15 @@ export function RemoveInvoiceDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const remove = useRemoveInvoice();
-  const mayHavePurchase = invoice !== null && (invoice.operation === null || invoice.operation === "purchase");
+  const canUndo = useCanUndoPurchase();
+  const isPurchase = invoice?.operation === "purchase" || invoice?.operation === "input_purchase";
+  const mayHavePurchase = invoice !== null && (invoice.operation === null || isPurchase);
   const detail = useQuery({
     ...invoiceQueryOptions(invoice?.id ?? ""),
     enabled: open && (mayHavePurchase || invoice?.retention_ended === true) && !remove.isPending,
   });
   const purchase = invoice ? livePurchaseOf(detail.data ?? invoice) : null;
-  const hasPurchase = purchase !== null || (!detail.data && invoice?.operation === "purchase");
+  const hasPurchase = purchase !== null || (!detail.data && isPurchase);
   return (
     <ConfirmDialog
       open={open && invoice !== null}
@@ -83,9 +90,13 @@ export function RemoveInvoiceDialog({
           <p role="status">{mayHavePurchase ? REMOVE_INVOICE_TEXTS.checking : REMOVE_INVOICE_TEXTS.checkingFiles}</p>
         ) : purchase ? (
           <p role="status">
-            {`${REMOVE_INVOICE_TEXTS.purchaseStays} `}
+            {`${
+              purchase.operation === "purchase"
+                ? REMOVE_INVOICE_TEXTS.purchaseStays
+                : REMOVE_INVOICE_TEXTS.inputPurchaseStays(canUndo(purchase))
+            } `}
             {purchase.id ? (
-              <TextLink href={operationHref("purchase", purchase.id)}>{OPERATION_SEE_LABELS.purchase}</TextLink>
+              <TextLink href={operationHref(purchase.operation, purchase.id)}>{OPERATION_SEE_LABELS.purchase}</TextLink>
             ) : null}
           </p>
         ) : null
