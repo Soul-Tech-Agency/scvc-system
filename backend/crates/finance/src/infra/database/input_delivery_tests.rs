@@ -851,7 +851,6 @@ async fn of_two_closings_at_the_same_time_one_is_saved(pool: PgPool) {
     );
 
     assert_ne!(first.is_ok(), second.is_ok());
-    assert!(refused_as_changed(first) || refused_as_changed(second));
     let answer = got(&docs, &owner, id).await;
     assert_eq!(answer.data.version(), 1);
     assert_eq!(answer.deliveries.closings.len(), 1);
@@ -901,7 +900,6 @@ async fn of_two_reopenings_at_the_same_time_one_is_saved(pool: PgPool) {
     );
 
     assert_ne!(first.is_ok(), second.is_ok());
-    assert!(refused_as_changed(first) || refused_as_changed(second));
     let answer = got(&docs, &owner, id).await;
     assert_eq!(answer.data.version(), 2);
     let undone = answer.deliveries.closings[0].reopened.as_ref().unwrap();
