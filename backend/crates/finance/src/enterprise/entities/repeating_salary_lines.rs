@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_remark_already_saved_makes_the_month_but_is_not_typed_yet() {
+    fn a_long_remark_makes_the_month_and_a_longer_one_is_refused() {
         let long = "é".repeat(10_000);
         let saved = [RepeatingValue::Amount(5_000), rate("7.5")].map(|value| RepeatingLine {
             notes: Some(long.clone()),
@@ -239,7 +239,11 @@ mod tests {
 
         assert_eq!(read.len(), 2);
         assert!(read.iter().all(|line| line.notes() == Some(long.as_str())));
-        for typed in saved {
+        for line in saved {
+            let typed = RepeatingLine {
+                notes: Some("é".repeat(10_001)),
+                ..line
+            };
             assert!(set.change_from(month("2026-11"), vec![typed]).is_err());
         }
     }
