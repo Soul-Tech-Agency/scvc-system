@@ -433,7 +433,7 @@ async fn qa_mr_ac12_a_full_closing_of_the_harvest_of_use_refuses_and_another_har
     assert_eq!(status, StatusCode::OK, "{out}");
 }
 
-/// AC-8: a reason over 200 characters is refused with its message and
+/// AC-8: a reason over 10,000 characters is refused with its message and
 /// nothing is written; a blank reason leaves the reversal without one.
 #[sqlx::test]
 async fn qa_mr_ac8_a_long_reason_is_refused_and_a_blank_one_is_none(pool: PgPool) {
@@ -451,13 +451,13 @@ async fn qa_mr_ac8_a_long_reason_is_refused_and_a_blank_one_is_none(pool: PgPool
         .call(
             "POST",
             &format!("/movements/{exit}/reverse"),
-            Some(json!({ "reason": "x".repeat(201) })),
+            Some(json!({ "reason": "x".repeat(10_001) })),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     assert_eq!(refused["error"]["code"], "invalid", "{refused}");
     assert_eq!(
-        refused["error"]["message"], "O motivo deve ter no máximo 200 caracteres.",
+        refused["error"]["message"], "O motivo deve ter no máximo 10.000 caracteres.",
         "{refused}"
     );
     assert_eq!(qa_written(&api).await, before);

@@ -118,7 +118,7 @@ ADR 0046 D7.1, R2.4, R2.9, R7.3 and R7.6 (#127 AC-17, slice R1), with the user d
 - The categories, sub-items, and allowed units are bundled in the frontend; the API validates them (`invalid` on `category`, `subcategory`, or `unit`).
 - `GET /harvests/{id}/costs` answers `{ harvest_id, items, total }`, each item with the product's name, category, sub-item, and unit, ordered by product name. An item's quantity and cost, and the total, are summed without overflow and capped at the largest `BIGINT`.
 - `PATCH` bodies carry only the fields that change; an unknown field (such as `category`, `unit`, or `crop`) answers 400 `bad_request`. An update that changes nothing writes nothing.
-- Product and harvest names and the movements' `reason` are trimmed, and are `invalid` when they hold a control character or exceed 200 characters, the same technical guard as `party`'s text fields.
+- Product and harvest names and the movements' `reason` are trimmed, and are `invalid` when they hold a control character exceed 200 characters (names), or exceed 10,000 (the `reason`, "O motivo deve ter no máximo 10.000 caracteres.").
 
 ## Errors
 

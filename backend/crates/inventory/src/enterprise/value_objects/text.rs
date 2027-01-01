@@ -1,8 +1,7 @@
 use shared_kernel::DomainError;
 
 const MAX_LENGTH: usize = 200;
-/// What a saved text may hold, longer than what can be written today.
-const STORED_LENGTH: usize = 10_000;
+const LONG_LENGTH: usize = 10_000;
 
 pub struct TextRules {
     pub field: &'static str,
@@ -22,7 +21,7 @@ pub const REASON: TextRules = TextRules {
     field: "reason",
     missing: "Informe o motivo.",
     invalid: "O motivo tem caracteres inválidos.",
-    too_long: "O motivo deve ter no máximo 200 caracteres.",
+    too_long: "O motivo deve ter no máximo 10.000 caracteres.",
 };
 
 impl TextRules {
@@ -34,21 +33,17 @@ impl TextRules {
     }
 
     pub fn optional(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
-        self.bounded(input, MAX_LENGTH)
-    }
-
-    /// Reads a saved text, also one a newer version wrote.
-    pub fn stored(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
-        self.bounded(input, STORED_LENGTH)
-    }
-
-    fn bounded(&self, input: Option<&str>, max: usize) -> Result<Option<String>, DomainError> {
         let Some(text) = input.map(str::trim).filter(|text| !text.is_empty()) else {
             return Ok(None);
         };
         if text.chars().any(char::is_control) {
             return Err(self.invalid(self.invalid));
         }
+        let max = if self.field == "reason" {
+            LONG_LENGTH
+        } else {
+            MAX_LENGTH
+        };
         if text.chars().count() > max {
             return Err(self.invalid(self.too_long));
         }
@@ -110,6 +105,18 @@ mod tests {
             message_of(NAME.required(&"a".repeat(201))),
             "O nome deve ter no máximo 200 caracteres."
         );
+    }
+
+    #[test]
+    fn a_reason_takes_ten_thousand_characters_and_no_more() {
+        let text = "ã".repeat(10_000);
+
+        assert_eq!(REASON.optional(Some(&text)).unwrap(), Some(text));
+        assert!(matches!(
+            REASON.optional(Some(&"a".repeat(10_001))),
+            Err(DomainError::Invalid { field: "reason", message })
+                if message == "O motivo deve ter no máximo 10.000 caracteres."
+        ));
     }
 
     #[test]

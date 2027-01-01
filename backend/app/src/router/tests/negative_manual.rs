@@ -803,7 +803,7 @@ async fn s2_ac21_ac23_the_preview_refuses_what_the_write_would_with_the_item_ind
         .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
         .await;
     let mut long = world.increase(Some(&b), 1_000);
-    long["reason"] = json!("a".repeat(201));
+    long["reason"] = json!("a".repeat(10_001));
     let loss = json!({ "kind": "loss", "reason": "Quebra", "confirm_negative_balance": true, "lines": [{ "product_id": world.soy, "owner_id": b, "harvest_id": world.harvest, "quantity": MOVED }] });
 
     for path in [BATCH_PREVIEW, BATCH] {
@@ -815,7 +815,7 @@ async fn s2_ac21_ac23_the_preview_refuses_what_the_write_would_with_the_item_ind
         assert_eq!(refused["error"]["field"], "reason", "{refused}");
         assert_eq!(refused["error"]["index"], 1, "{refused}");
         assert_eq!(
-            refused["error"]["message"], "O motivo deve ter no máximo 200 caracteres.",
+            refused["error"]["message"], "O motivo deve ter no máximo 10.000 caracteres.",
             "{refused}"
         );
 
