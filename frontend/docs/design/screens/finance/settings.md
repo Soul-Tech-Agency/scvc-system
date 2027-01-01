@@ -1,8 +1,8 @@
 # Configurações do financeiro
 
-**Route:** `/financeiro/configuracoes` (the sections are reached by `#socios` and `#prazos`) · **Layout:** App · **Users:** the owner (sets the fee, the acréscimo, the sócios, and the payment terms), the grain buyer and the clerk (see them); every member may open it · **Permission to open:** any member of the company (the module lets any member read the settings); only an owner changes them · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md); the section "Prazos de pagamento" only for a grain merchant
+**Route:** `/financeiro/configuracoes` (the sections are reached by `#socios`, `#fazendas-dos-socios` and `#prazos`) · **Layout:** App · **Users:** the owner (sets the fee, the acréscimo, the sócios, the sócio of each farm, and the payment terms), the grain buyer and the clerk (see them); every member may open it · **Permission to open:** any member of the company (the module lets any member read the settings); only an owner changes them · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md); the section "Prazos de pagamento" only for a grain merchant
 
-Rules: `backend/crates/finance/docs/board-price-and-settings.md` (Settings, BoardPrice and Settings usecases), `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing), `backend/crates/finance/docs/receiving-capacity.md` (Terms), `backend/crates/finance/docs/harvest-position.md` (the owners' groups), `docs/product/features/receiving-capacity-panel.md` (AC-12, AC-13) and `docs/product/features/harvest-position.md` (slice 2). Contract: `src/infra/http/settings.rs` (`finance_settings_get`, `finance_settings_update`). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 6.12, 7.1, 8, 9.
+Rules: `backend/crates/finance/docs/board-price-and-settings.md` (Settings, BoardPrice and Settings usecases), `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement, Pricing), `backend/crates/finance/docs/receiving-capacity.md` (Terms), `backend/crates/finance/docs/harvest-position.md` (the owners' groups), `backend/crates/finance/docs/shareholder-position.md` (The sócio's farm), `docs/product/features/receiving-capacity-panel.md` (AC-12, AC-13) and `docs/product/features/harvest-position.md` (slice 2). Contract: `src/infra/http/settings.rs` (`finance_settings_get`, `finance_settings_update`), and `finance_shareholder_farm_list` and `finance_shareholder_farm_set`. Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 6.12, 7.1, 8, 9.
 
 ## Purpose
 
@@ -11,6 +11,7 @@ What the company sets once and the finance module uses everywhere:
 - **Taxa de secagem e limpeza:** what a producer pays per saca when he takes his own grain out. While it is not set, retiradas wait without a fee.
 - **Acréscimo na compra para retirada:** what a producer pays over the lousa, per saca, for the grain he buys from the company when he wants to withdraw more than he has. It starts at R$ 10,00.
 - **Sócios:** the partners whose grain is the house's, like the company's own. Their grain never counts as third parties' in the receiving capacity (`receiving-capacity.md`) or in the harvest position (`harvest-position.md`). Empty for every company until the owner fills it.
+- **Fazendas dos sócios (cerealista):** which sócio each farm belongs to, so that his position shows what the farm owes. The owner's choice wins; without one, the farm's CPF decides (user, 2026-12-30).
 - **Prazos de pagamento (cerealista):** the business days the buyer takes to pay the company and the company takes to pay the producer. The first two give the due date of the next purchases and sales without a contract (`default-term.md`, FIN-02) and feed the "folga" of the receiving capacity; the third, "Prazo da cobrança de isenção" (#84), proposes the due date of a taxa de secagem e limpeza a cobrar when finance approves it.
 
 The page says what each setting does and what saving it will cause, because setting the fee turns every retirada that was waiting into a conta a receber, and changing the sócios changes what the company owes producers on the panel.
@@ -47,6 +48,15 @@ The page says what each setting does and what saving it will cause, because sett
 | [ Buscar parceiro                                            v ] |
 |                                                [ Salvar ]        |
 | ---------------------------------------------------------------- |
+| Fazendas dos sócios                        (owner, cerealista)   |
+| De quem é cada fazenda que você acessa. A posição do sócio       |
+| mostra, fora do total, o que a fazenda dele deve à Cerealista.   |
+| Sem escolha, vale o CPF da fazenda.                              |
+|                                                                  |
+|   Fazenda Exemplo                           [ Escolher sócio ]   |
+|   De Maria. Escolha de Ana em 30/12/2026.                        |
+|   Pelo CPF seria de João.                                        |
+| ---------------------------------------------------------------- |
 | Prazos de pagamento                                (cerealista)  |
 | Contam de segunda a sexta, sem os feriados nacionais.            |
 |                                                                  |
@@ -78,11 +88,11 @@ The page says what each setting does and what saving it will cause, because sett
 
 **Page description (`PageHeader`):** on a grain merchant "Valores da retirada, quem são os sócios e os prazos de pagamento."; there is **no farm variant today**: the route is grain merchant only (header of this file, `GrainMerchantOnly`, the sidebar entry lists `grain_merchant`), so a farm never sees this page and its description. The earlier farm text ("Valores da retirada e quem são os sócios.", no payment terms, "Sócios" kept) is parked, not specified: the harvest position uses the sócios on both kinds, so whether a farm needs a way to set them is a product decision (see the report of 2026-11-03). The code still carries an unreachable `descriptionFarm`; it can be removed with no visible change.
 
-When the address has `#socios` or `#prazos` the page scrolls to that section and moves focus to its `h2` (`tabindex="-1"`): the panel and the position link here.
+When the address has `#socios`, `#fazendas-dos-socios` or `#prazos` the page scrolls to that section and moves focus to its `h2` (`tabindex="-1"`): the panel, the position and the sócio's position link here.
 
 ## Components
 
-`PageHeader`, `FieldGroup`, `Field`, `MoneyInput`, `PartnerCombobox` (6.12, to add a sócio), `Input` (the three terms), `InputGroup` (the suffix "dias úteis"), `LabeledValue`, `Alert`, `ConfirmDialog` (`simple`), `Button`, `Separator`, `Skeleton`, `Spinner`, `RequirePermission` (owner).
+`PageHeader`, `FieldGroup`, `Field`, `MoneyInput`, `PartnerCombobox` (6.12, to add a sócio), `Select` (the sócio of a farm), `Input` (the three terms), `InputGroup` (the suffix "dias úteis"), `LabeledValue`, `Alert`, `ConfirmDialog` (`simple`), `Button`, `Separator`, `Skeleton`, `Spinner`, `RequirePermission` (owner).
 
 ## Fields
 
@@ -111,6 +121,26 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 
 **Retiradas de sócios (#123; user, 2026-12-29):** no switch; the section "Sócios" ends with the sentence of `shareholder-withdrawal-exemption.md`, section 1.
 
+### Fazendas dos sócios (cerealista; the owner's answer 9 of 2026-12-30)
+
+Drawn between "Sócios" and "Prazos de pagamento", only for an owner and only while the list of sócios has somebody: anyone else, and a company without sócios, has no section and makes no request. One line per farm of `GET /shareholder-farms` (the API answers only the farms where he reads contas), with its name, whose it is, and the button "Escolher sócio" (accessible name "Escolher sócio de {fazenda}"). It has no "Salvar" of its own: each farm is saved in its dialog.
+
+| The owner's choice | The CPF says | The line says |
+|---|---|---|
+| none | João | "De João, pelo CPF." |
+| none | nobody (`by_cpf_reason`) | `other_cpf` "Não ligada a nenhum sócio pelo CPF."; `several_partners` "Não ligada: tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela."; `other_partner` "Não ligada: tem o CPF de um sócio, mas o sócio nas Configurações dela não tem esse CPF no cadastro." |
+| Maria | Maria, or nobody | "De Maria. Escolha de Ana em 30/12/2026." (without the name of who chose: "Escolha feita em 30/12/2026.") |
+| Maria | João | the same, and "Pelo CPF seria de João." |
+| Maria, who left the list (`in_force: false`) | João, or nobody | "A escolha não vale: Maria não está mais na lista de sócios." (her record removed: "A escolha não vale: o cadastro do sócio escolhido foi removido.") and what the CPF says. Back on the list, the choice counts again |
+
+**The dialog** "De quem é esta fazenda?", described by the farm's name and the text of its line. One field, "Sócio" (`Select`): "Pelo CPF (João)", or "Pelo CPF (nenhum sócio)", and then the sócios of the list, without the removed records; it starts on the choice that counts, or on the CPF. Under it, always: "Vale para tudo o que a fazenda deve hoje, também o que é antigo. Não muda saldo, taxa de retirada nem fechamento de safra." Buttons "Cancelar" and "Salvar" (pending "Salvando…"). Success: toast "Alterações salvas.", the line shows the new choice, and the positions of the sócios are read again.
+
+- **What is sent:** the farm, the sócio (`null` for "Pelo CPF") and the choice that the dialog showed when it opened (`current_partner_id`), not one read behind it.
+- **409 `conflict`** (another owner chose meanwhile): the dialog stays, with what was picked, shows the choice as it is now, and says "Outra pessoa mudou esta escolha. Veja como ficou e salve de novo."
+- **422 `not_a_shareholder`** (the sócio has just left the list): the API's message under the field, which goes back to "Escolha o sócio", and the list is read again. It comes also when that choice is already stored: the dialog then shows it as no longer counting, and the next choice replaces it.
+- **No answer:** the message in the dialog; the same choice sent again is accepted, also when the first one was saved, while its sócio is on the list.
+- Nothing here changes a balance, a fee, a closing or a report: the line is worked out each time a position opens.
+
 ### Prazos de pagamento (cerealista)
 
 | Label | Type and mask | Required | Default | Validation message | API field |
@@ -131,6 +161,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 |---|---|---|
 | Salvar (retirada) | sends only the fields that changed; toast "Alterações salvas."; the page shows the new values (the answer is the settings as stored). When the fee goes from "Não definida" to a value and retiradas are waiting, the confirmation below comes first | `PATCH /finance/settings` with `drying_cleaning_fee_per_sack` and/or `withdrawal_markup_per_sack` (cents); owner only (`finance_settings_update`) |
 | Salvar (sócios) | the confirmation above, then sends the whole list | `PATCH /finance/settings` with `shareholder_ids`; the audit record keeps the sócios before and after |
+| Escolher sócio (a farm) | the dialog above; toast "Alterações salvas." | `PUT /shareholder-farms` with `farm_company_id`, `partner_id` and `current_partner_id`; owner only; the audit record names both sócios |
 | Salvar (prazos) | sends only the terms that changed, `null` for a cleared one; toast "Alterações salvas." | `PATCH /finance/settings` with `buyer_payment_business_days`, `producer_payment_business_days` and/or `shortfall_charge_term_business_days` |
 | Open the page | loads the settings (the defaults while nothing was saved: a markup of R$ 10,00, no fee, no sócios, no terms) | `GET /finance/settings` (`finance_settings_get`; any member) |
 
@@ -150,6 +181,8 @@ Any field outside this list is a 400 `bad_request`; an unknown partner id is a 4
 | Loaded | as in the layout |
 | Fee not set | the field is empty, with the placeholder "Não definida"; an `Alert` (warning) above the first section: "A taxa de secagem e limpeza ainda não foi definida. As retiradas esperam por ela." |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
+| Farms loading, or that can't be read | a skeleton, or the `Alert` with the API's message and "Tentar de novo", only in that section |
+| No farm that he opens | "Você não vê as contas de nenhuma fazenda." |
 | Saving | "Salvando…" on the button of that section, its fields disabled; the other sections stay usable |
 | 422 `invalid` (a negative value; a term outside 0 to 365) | the API's message under the field in `field` |
 | 404 `not_found` on the sócios (a partner was removed meanwhile) | an `Alert` destructive in the section with the API's message and the line "Tire da lista quem não está mais no cadastro e salve de novo."; the settings are read again, and the removed partner reads "Parceiro removido" |
@@ -161,11 +194,11 @@ Any field outside this list is a 400 `bad_request`; an unknown partner id is a 4
 
 ## Responsive
 
-360 px: single column; the fields are full width at 44 px; each "Salvar" is full width; each sócio's row is the name with "Remover" at 44 px under or beside it (wrapping); the combobox opens as a bottom sheet (6.12). The confirmations are full-width dialogs with a stacked footer.
+360 px: single column; the fields are full width at 44 px; each "Salvar" is full width; each sócio's row is the name with "Remover" at 44 px under or beside it (wrapping), and so is each farm's with "Escolher sócio"; the combobox opens as a bottom sheet (6.12). The confirmations are full-width dialogs with a stacked footer.
 
 ## Accessibility
 
-- `h1` "Configurações do financeiro"; each setting of the first section is an `h2` with its sentence tied to the field by `aria-describedby`; "Sócios" and "Prazos de pagamento" are `h2` too; the addon "por saca" is in the field's accessible name: the labels are hidden (the `h2` is the visible one) and read "Taxa de secagem e limpeza por saca" and "Acréscimo na compra para retirada por saca".
+- `h1` "Configurações do financeiro"; each setting of the first section is an `h2` with its sentence tied to the field by `aria-describedby`; "Sócios", "Fazendas dos sócios" and "Prazos de pagamento" are `h2` too; the addon "por saca" is in the field's accessible name: the labels are hidden (the `h2` is the visible one) and read "Taxa de secagem e limpeza por saca" and "Acréscimo na compra para retirada por saca".
 - The three "Salvar" buttons keep the visible word and add hidden words for the name: "Salvar retirada", "Salvar sócios", "Salvar prazos".
 - The sócios are a real `ul`; the remove buttons are named "Remover o sócio {nome}"; after a removal, focus goes to the next row's button or, for the last one, to the combobox; a polite status says "{nome} saiu da lista. Falta salvar." and "{nome} entrou na lista. Falta salvar."
 - The three term fields have visible labels ("Prazo do comprador", "Prazo do produtor", "Prazo da cobrança de isenção") and the suffix "dias úteis" in the accessible name ("Prazo do comprador em dias úteis"); their helpers are tied with `aria-describedby`.

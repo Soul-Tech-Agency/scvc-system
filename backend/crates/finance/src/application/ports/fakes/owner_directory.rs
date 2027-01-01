@@ -52,13 +52,17 @@ impl FakeOwnerDirectory {
         self.names.lock().unwrap().remove(&company_id);
     }
 
-    /// A removed company: no name, and no shared owner with anyone.
+    /// A removed company: no name, no member, and no shared owner with anyone.
     pub fn remove_company(&self, company_id: Uuid) {
         self.names.lock().unwrap().remove(&company_id);
         self.owners
             .lock()
             .unwrap()
             .retain(|(company, _)| *company != company_id);
+        self.granted
+            .lock()
+            .unwrap()
+            .retain(|(company, ..)| *company != company_id);
     }
 }
 
@@ -77,6 +81,21 @@ impl OwnerDirectory for FakeOwnerDirectory {
         let granted = (company_id, user_id, permission.to_string());
         Ok(self.is_owner(company_id, user_id).await?
             || self.granted.lock().unwrap().contains(&granted))
+    }
+
+    async fn companies_open_to(
+        &self,
+        user_id: Uuid,
+        permission: &str,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        let known: Vec<Uuid> = self.names.lock().unwrap().keys().copied().collect();
+        let mut open = Vec::new();
+        for company_id in known {
+            if self.allows(company_id, user_id, permission).await? {
+                open.push(company_id);
+            }
+        }
+        Ok(open)
     }
 
     async fn share_an_owner(&self, one: Uuid, other: Uuid) -> Result<bool, UseCaseError> {

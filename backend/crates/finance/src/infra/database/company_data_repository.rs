@@ -46,7 +46,7 @@ const PAYMENT_PAYROLL_KEPT: &str = "UPDATE finance.intercompany_payments pay SET
      WHERE pay.expense_company_id = $1 AND s.company_id = $1 AND s.id = pay.settlement_id
        AND pay.payroll IS FALSE";
 
-const PURGE_ORDER: [&str; 124] = [
+const PURGE_ORDER: [&str; 125] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -179,6 +179,7 @@ const PURGE_ORDER: [&str; 124] = [
     "DELETE FROM finance.accounts WHERE company_id = $1",
     "DELETE FROM finance.categories WHERE company_id = $1",
     "DELETE FROM finance.settings_shareholders WHERE company_id = $1",
+    "DELETE FROM finance.shareholder_farms WHERE company_id = $1 OR farm_company_id = $1",
     "DELETE FROM finance.settings WHERE company_id = $1",
     // D4.3 step 6: the sweep, for a payment committed during the purge.
     PAIR_ROWS_GONE,
@@ -315,10 +316,12 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let shareholder: (i64, i64) = sqlx::query_as(
+        let shareholder: (i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.shareholder_reference_prices WHERE company_id = $1),
-               (SELECT count(*) FROM finance.shareholder_bill_marks WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.shareholder_bill_marks WHERE company_id = $1),
+               (SELECT count(*) FROM finance.shareholder_farms
+                WHERE company_id = $1 OR farm_company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -381,6 +384,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             write_idempotency,
             shareholder_reference_prices: shareholder.0,
             shareholder_bill_marks: shareholder.1,
+            shareholder_farms: shareholder.2,
             service_contracts: service.0,
             service_lines: service.1,
             service_ticket_links: service.2,

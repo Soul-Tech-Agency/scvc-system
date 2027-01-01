@@ -123,6 +123,7 @@ export const handlers = [
       },
     }),
   ),
+  http.get("/shareholder-farms", ({ response }) => response(200).json({ data: [] })),
   http.get("/finance/default-due", ({ response }) => response(200).json({ data: { sale: null, purchase: null } })),
   http.get("/tickets", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),

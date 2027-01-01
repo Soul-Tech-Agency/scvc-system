@@ -23,6 +23,7 @@ import { notify } from "@/lib/notify";
 
 import { financeSettingsKeys } from "../api/keys";
 import { useUpdateFinanceSettings, type FinanceSettings, type UpdateSettingsBody } from "../api/settings";
+import { SHAREHOLDER_FARMS_SECTION_ID } from "../lib/shareholder-texts";
 import {
   MAX_SHAREHOLDERS,
   TERMS_MESSAGES,
@@ -76,7 +77,7 @@ export const TERMS_SECTION_ID = "prazos";
 export function useFocusSettingsSection() {
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id !== SHAREHOLDERS_SECTION_ID && id !== TERMS_SECTION_ID) return;
+    if (![SHAREHOLDERS_SECTION_ID, SHAREHOLDER_FARMS_SECTION_ID, TERMS_SECTION_ID].includes(id)) return;
     const heading = document.getElementById(`${id}-titulo`);
     heading?.scrollIntoView?.();
     heading?.focus();
@@ -115,7 +116,7 @@ export function shareholdersConfirmText(
   ].filter((line): line is string => line !== null);
 }
 
-function SectionHeading({ id, title, sentence }: { id: string; title: string; sentence: string }) {
+export function SectionHeading({ id, title, sentence }: { id: string; title: string; sentence: string }) {
   return (
     <>
       <h2 id={`${id}-titulo`} tabIndex={-1} className="text-lg font-semibold outline-none">

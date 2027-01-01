@@ -38,6 +38,8 @@ use crate::infra::database::queries::{find_operation_ids, find_sales};
 use crate::infra::database::testing::{migrate, outbox_types};
 use crate::infra::events::subscribers;
 
+mod shareholder_farms;
+
 const SACK: i64 = 60_000;
 /// A seed of the company in packages of 20 kg.
 const SEED: Uuid = Uuid::from_u128(0x0192_f1c2_7a3b_7c4d_8e5f_6071_8293_a4b5);
@@ -3774,6 +3776,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/partner-contracts/eligible-sellers"
                 && path != "/partner-contracts/seller-balance"
                 && path != "/sharing-links"
+                && path != "/shareholder-farms"
                 && path != "/offered-accounts"
                 && path != "/intercompany-settlements/differing"
                 && path != "/input-purchases/alike"
@@ -3871,7 +3874,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 247);
+    assert_eq!(total, 249);
 }
 
 impl Api {

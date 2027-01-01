@@ -38,6 +38,18 @@ export const markBillSchema = z
     return { partner_id: values.partner };
   });
 
+export const BY_CPF = "cpf";
+
+export const farmOwnerSchema = z.object({
+  partner: z
+    .string()
+    .min(1, SHAREHOLDER_MESSAGES.partner)
+    .transform((partner) => (partner === BY_CPF ? null : partner)),
+});
+
+export type FarmOwnerFormInput = z.input<typeof farmOwnerSchema>;
+export type FarmOwnerFormValues = z.output<typeof farmOwnerSchema>;
+
 export type UnmarkBillFormInput = { reason: string };
 
 export const unmarkBillSchema = z.object({

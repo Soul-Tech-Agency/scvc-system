@@ -18,6 +18,28 @@ pub const TITLE_HAS_SHAREHOLDER_MARK: &str = "finance.title_has_shareholder_mark
 pub struct ShareholderChanges {
     pub reference_prices: Vec<ShareholderReferencePrice>,
     pub bill_marks: Vec<Stored<ShareholderBillMark>>,
+    pub farm_choices: Vec<FarmChoiceChange>,
+}
+
+/// The sócio an owner chose for a farm (SOC-P7). It may outlive the sócio's place on the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FarmChoice {
+    pub farm_company_id: Uuid,
+    pub partner_id: Uuid,
+    pub linked_by: Uuid,
+    pub linked_at: DateTime<Utc>,
+}
+
+/// Written only while the stored choice is still `seen`; otherwise a conflict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FarmChoiceChange {
+    pub company_id: Uuid,
+    pub farm_company_id: Uuid,
+    pub seen: Option<Uuid>,
+    /// `None` takes the choice away.
+    pub partner_id: Option<Uuid>,
+    pub linked_by: Uuid,
+    pub linked_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +181,9 @@ pub trait ShareholderRepository: Send + Sync {
         &self,
         company_id: Uuid,
     ) -> Result<Vec<(Uuid, i128)>, RepositoryError>;
+
+    /// The sócio chosen for each farm, in force or not.
+    async fn farm_choices(&self, company_id: Uuid) -> Result<Vec<FarmChoice>, RepositoryError>;
 
     async fn price(
         &self,

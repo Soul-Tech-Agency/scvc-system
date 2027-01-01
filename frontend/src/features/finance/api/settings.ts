@@ -4,6 +4,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import { financeSettingsKeys, titleKeys, withdrawalKeys, type WithdrawalListParams } from "./keys";
+import { shareholderKeys } from "./shareholder-positions";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 
 export type FinanceSettings = components["schemas"]["SettingsData"];
@@ -64,6 +65,7 @@ export function useUpdateFinanceSettings() {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: withdrawalKeys.all }),
         queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: shareholderKeys.all }),
       ]);
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),

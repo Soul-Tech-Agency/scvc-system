@@ -51,6 +51,22 @@ impl finance::OwnerDirectory for PartyOwnerDirectory {
             }))
     }
 
+    async fn companies_open_to(
+        &self,
+        user_id: Uuid,
+        permission: &str,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        let mut open = Vec::new();
+        for company in party::find_assistant_companies(&self.pool, user_id).await? {
+            if finance::OwnerDirectory::allows(self, company.company_id, user_id, permission)
+                .await?
+            {
+                open.push(company.company_id);
+            }
+        }
+        Ok(open)
+    }
+
     async fn share_an_owner(&self, one: Uuid, other: Uuid) -> Result<bool, UseCaseError> {
         if one == other {
             return Ok(false);
@@ -202,6 +218,49 @@ mod tests {
                 "{permission}"
             );
         }
+    }
+
+    #[sqlx::test]
+    async fn the_companies_open_to_a_user_are_those_where_he_may_do_it_now(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let owned = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let removed = company_of(&pool, ana, "11.222.333/0002-62").await;
+        let allowed = company_of(&pool, carla, "11.444.777/0001-61").await;
+        let without = company_of(&pool, carla, "11.444.777/0002-42").await;
+        for (company_id, code) in [(allowed, "title:read"), (without, "contract:read")] {
+            add_member(&pool, carla, company_id, "ana@example.com", &[code]).await;
+        }
+        let directory = PartyOwnerDirectory::new(pool.clone());
+        let read = async |user_id: Uuid| {
+            let mut open = directory
+                .companies_open_to(user_id, "title:read")
+                .await
+                .unwrap();
+            open.sort();
+            open
+        };
+
+        let mut expected = vec![owned, removed, allowed];
+        expected.sort();
+        assert_eq!(read(ana).await, expected);
+        assert!(read(Uuid::now_v7()).await.is_empty());
+
+        sqlx::query("UPDATE party.companies SET deleted_at = now() WHERE id = $1")
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE party.members SET deleted_at = now() WHERE company_id = $1 AND user_id = $2",
+        )
+        .bind(allowed)
+        .bind(ana)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(read(ana).await, [owned]);
     }
 
     #[sqlx::test]

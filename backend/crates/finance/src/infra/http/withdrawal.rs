@@ -105,7 +105,7 @@ pub struct LinkPartnerContractBody {
 }
 
 /// With `deserialize_with`, serde refuses a missing field instead of reading it as `null`.
-fn required_nullable<'de, D: serde::Deserializer<'de>>(
+pub(super) fn required_nullable<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Uuid>, D::Error> {
     Option::<Uuid>::deserialize(deserializer)

@@ -348,6 +348,8 @@ finance_settlement_remove                  write_s    soft     Estornar baixa
 finance_settlement_update                  closed     -        Corrigir baixa
 finance_shareholder_bill_mark_register     closed     -        Marcar conta paga em nome do sócio
 finance_shareholder_bill_mark_unmark       closed     soft     Desmarcar conta paga em nome do sócio
+finance_shareholder_farm_list              closed     -        -
+finance_shareholder_farm_set               closed     -        -
 finance_shareholder_position_get           full_read  -        Consultar posição do sócio
 finance_shareholder_position_list          full_read  -        Listar posições dos sócios
 finance_shareholder_reference_price_set    closed     -        Definir preço de referência do grão do sócio
