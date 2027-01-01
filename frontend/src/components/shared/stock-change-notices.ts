@@ -26,6 +26,7 @@ function toNotice(change: StockChange): AppNotice {
     category: "stock",
     title: `${nameOf(change)} no estoque de ${change.product_name ?? "um produto"}`,
     detail: `Por ${authorOf(change)} em ${formatDate(change.registered_at)}${reason}`,
+    isLong: Boolean(change.reason),
     href: `/estoque/movimentos/${change.movement_id}`,
   };
 }

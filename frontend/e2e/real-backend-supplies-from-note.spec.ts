@@ -162,9 +162,9 @@ test("buys the two inputs of a received note once, and frees the note when the p
   await open(page, notePage);
   await offer(page).first().click();
   await expect(page).toHaveURL(new RegExp(`/financeiro/compras-de-insumos/nova\\?nota=${id}`));
-  const difference = page.getByText(
-    /O total da nota é R\$\s31\.500,00: R\$\s500,00 a mais que esta compra\. Confira frete, desconto e impostos\./,
-  );
+  const difference = page
+    .getByText(/O total da nota é R\$\s31\.500,00: R\$\s500,00 a mais que esta compra\. Confira frete, desconto e impostos\./)
+    .first();
   await atBothWidths(page, "in-01-compra-preenchida", async () => {
     await expect(page.getByText("Preenchido pela nota 5120. Confira antes de registrar: nada foi salvo ainda.")).toBeVisible();
     await expect(picker(page, "Fornecedor")).toContainText("Fornecedor Exemplo");

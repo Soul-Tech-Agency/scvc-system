@@ -84,10 +84,10 @@ describe("paymentAccountSchema", () => {
     ).toEqual({ holder_document: "CPF inválido. Confira os números." });
   });
 
-  it("limits the notes to 200 characters", () => {
-    expect(messages({ method: "boleto", notes: "a".repeat(200) })).toEqual({});
-    expect(messages({ method: "boleto", notes: "a".repeat(201) })).toEqual({
-      notes: "Use no máximo 200 caracteres.",
+  it("limits the notes to 10,000 characters", () => {
+    expect(messages({ method: "boleto", notes: "a".repeat(10_000) })).toEqual({});
+    expect(messages({ method: "boleto", notes: "a".repeat(10_001) })).toEqual({
+      notes: "Use no máximo 10.000 caracteres.",
     });
   });
 

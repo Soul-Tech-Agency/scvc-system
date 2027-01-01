@@ -263,10 +263,10 @@ describe("PaymentAccountNewPage, saving", { timeout: 30_000 }, () => {
 
     await userEvent.click(radio("Dinheiro"));
     await continueToHolder();
-    await paste("Observações (opcional)", "a".repeat(201));
+    await paste("Observações (opcional)", "a".repeat(10_001));
     await userEvent.click(button("Cadastrar conta para pagamento"));
 
-    expect(await screen.findByText("Use no máximo 200 caracteres.")).toBeInTheDocument();
+    expect(await screen.findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
   });
 
   it("registers another one: clears the form and opens on the first step", async () => {
