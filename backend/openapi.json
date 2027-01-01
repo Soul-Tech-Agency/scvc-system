@@ -38403,6 +38403,122 @@
         ]
       }
     },
+    "/invoices/{id}/input-purchase-draft": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_input_purchase_draft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What a supplier's note fills in the purchase of supplies; it writes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseDraftBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `input_purchase:create` or `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company, or one that the caller can't see (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The note has a purchase in force (`invoice_has_purchase`, with `purchase_id` when it is of grain, for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), is tied to a scale ticket (`invoice_has_ticket`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), it is a trip of a sale whose note is in a purchase in force (`invoice_sale_has_purchase`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "party, finance, inventory, or the file storage could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/invoices/{id}/partner-draft": {
       "get": {
         "tags": [
@@ -110482,6 +110598,221 @@
             }
           }
         ]
+      },
+      "InputPurchaseDraftBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InputPurchaseDraftData"
+          }
+        }
+      },
+      "InputPurchaseDraftData": {
+        "type": "object",
+        "required": [
+          "note",
+          "issuer_name",
+          "supplier",
+          "items_state",
+          "items",
+          "installments",
+          "future_delivery"
+        ],
+        "properties": {
+          "future_delivery": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`invoice` (sold now, delivered later) or `trip` (one of its deliveries)"
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InputPurchaseDraftInstallmentData"
+            },
+            "description": "The note's duplicatas; empty when it has none or they can't be read"
+          },
+          "issuer_name": {
+            "type": "string",
+            "example": "Fornecedor Exemplo"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InputPurchaseDraftItemData"
+            }
+          },
+          "items_state": {
+            "type": "string",
+            "description": "`read`, `unreadable`, or `none` (no XML)",
+            "example": "read"
+          },
+          "note": {
+            "$ref": "#/components/schemas/PurchaseDraftNoteData"
+          },
+          "supplier": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseDraftChoiceData",
+                "description": "The partner with the issuer's document"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "InputPurchaseDraftInstallmentData": {
+        "type": "object",
+        "required": [
+          "due_on",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents",
+            "example": 1550000
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-12"
+          }
+        }
+      },
+      "InputPurchaseDraftItemData": {
+        "type": "object",
+        "required": [
+          "description",
+          "ncm",
+          "unit",
+          "quantity",
+          "unit_price",
+          "is_grain",
+          "product",
+          "quantities",
+          "cost"
+        ],
+        "properties": {
+          "cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents: the quantity times the price, rounded half up; `null` when it is zero",
+            "example": 2500000
+          },
+          "description": {
+            "type": "string",
+            "example": "FERTILIZANTE 04-14-08"
+          },
+          "is_grain": {
+            "type": "boolean",
+            "description": "Its NCM is only of grain products, which a purchase of supplies doesn't take"
+          },
+          "ncm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "31052000"
+          },
+          "product": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InputPurchaseDraftProductData",
+                "description": "The only product outside grain with its NCM"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantities": {
+            "$ref": "#/components/schemas/InputPurchaseDraftQuantitiesData"
+          },
+          "quantity": {
+            "type": "string",
+            "description": "In `unit`, up to 4 decimals",
+            "example": "10"
+          },
+          "unit": {
+            "type": "string",
+            "example": "TON"
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "In reais, up to 10 decimals",
+            "example": "2500"
+          }
+        }
+      },
+      "InputPurchaseDraftProductData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "unit"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Fertilizante 04-14-08"
+          },
+          "unit": {
+            "type": "string",
+            "description": "`kilogram`, `liter`, or `unit`",
+            "example": "kilogram"
+          }
+        }
+      },
+      "InputPurchaseDraftQuantitiesData": {
+        "type": "object",
+        "description": "What the item brings to the stock, by the unit of the product chosen",
+        "required": [
+          "kilogram",
+          "liter",
+          "unit"
+        ],
+        "properties": {
+          "kilogram": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Grams; `null` when the note doesn't say the kilograms",
+            "example": 10000000
+          },
+          "liter": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Milliliters; `null` for an item that isn't in L"
+          },
+          "unit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` for an item that isn't in UN"
+          }
+        }
       },
       "InputPurchaseFreightBody": {
         "type": "object",

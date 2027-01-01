@@ -14,17 +14,19 @@ impl FakeProductCatalog {
         self.with_category(company_id, id, name, "grain")
     }
 
-    pub fn with_category(mut self, company_id: Uuid, id: Uuid, name: &str, category: &str) -> Self {
-        self.products.push((
-            company_id,
-            ProductInfo {
-                id,
-                name: name.to_string(),
-                category: category.to_string(),
-                subcategory: Some("corn".to_string()),
-                unit: "kilogram".to_string(),
-            },
-        ));
+    pub fn with_category(self, company_id: Uuid, id: Uuid, name: &str, category: &str) -> Self {
+        let product = ProductInfo {
+            id,
+            name: name.to_string(),
+            category: category.to_string(),
+            subcategory: Some("corn".to_string()),
+            unit: "kilogram".to_string(),
+        };
+        self.with_product(company_id, product)
+    }
+
+    pub fn with_product(mut self, company_id: Uuid, product: ProductInfo) -> Self {
+        self.products.push((company_id, product));
         self
     }
 }

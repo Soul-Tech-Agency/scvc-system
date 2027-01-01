@@ -15,6 +15,7 @@ import { serveAreas, serveMemberNames, serveSectors } from "@/features/tasks/tes
 import { serveTask } from "@/features/tasks/test/render-page";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { productQueryOptions } from "@/lib/records/products";
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany, aPartner, aProduct } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
@@ -846,6 +847,31 @@ describe("marking a purchase with its bill", () => {
       showOrder(MARIA);
       const dialog = await fromOrder();
       await waitFor(() => expect(dialog.queryByText("Carregando…")).not.toBeInTheDocument());
+      await expectTodaysWindow(dialog, world);
+    });
+
+    it("is today's window for grain, which no purchase of inputs accepts", async () => {
+      serveProducts([{ ...FERTILIZER, category: "grain", subcategory: "soybean" }]);
+      const world = serveOrder(ofStock(gloves()));
+      const { queryClient } = showOrder(MARIA);
+      const dialog = await fromOrder();
+      await waitFor(() => expect(queryClient.getQueryData(productQueryOptions(FERTILIZER.id).queryKey)).toBeDefined());
+      await waitFor(() => expect(dialog.queryByText("Carregando…")).not.toBeInTheDocument());
+      await expectTodaysWindow(dialog, world);
+    });
+
+    it("shows no loading while the receiving is off, even with the product being read elsewhere", async () => {
+      serveFinanceSettings(someSettings({ input_receipts_active: false }));
+      server.use(
+        mswHttp.get(`${API_URL}/products/${FERTILIZER.id}`, async () => {
+          await delay("infinite");
+        }),
+      );
+      const world = serveOrder(ofStock(gloves()));
+      const { queryClient } = showOrder(MARIA);
+      void queryClient.prefetchQuery(productQueryOptions(FERTILIZER.id));
+      const dialog = await fromOrder();
+      expect(dialog.queryByText("Carregando…")).not.toBeInTheDocument();
       await expectTodaysWindow(dialog, world);
     });
 
