@@ -465,10 +465,39 @@ async fn the_note_of_a_sale_asks_while_a_trip_that_names_it_is_in_a_purchase(poo
         asked["error"]["registered"],
         json!([{ "kind": "input_purchase", "id": bought,
             "label": "Compra de insumos de 02/10/2026", "date": "2026-10-02",
-            "amount": 500_000 }])
+            "amount": 500_000, "reason": "sale_trip" }])
     );
     assert_eq!(freed["data"]["trips_in_purchases"], json!([]));
     created(&world, "/input-purchases", whole).await;
+}
+
+#[sqlx::test]
+async fn a_trip_whose_note_was_removed_still_asks_while_its_purchase_is_in_force(pool: PgPool) {
+    let (world, purchase) = start(pool).await;
+    let sale = sale_of(&world, SALE, "30000.00").await;
+    let trip = trip_of(&world, NOTE, "5000.00", Some(SALE)).await;
+    let bought = created(
+        &world,
+        "/input-purchases",
+        of_amount(&purchase, &trip, 500_000),
+    )
+    .await;
+    remove(&world, &trip).await;
+
+    let draft = format!("/invoices/{sale}/input-purchase-draft");
+    let (_, draft) = world.call("GET", &draft, None).await;
+    let whole = of_amount(&purchase, &sale, 3_000_000);
+    let (status, asked) = world.call("POST", "/input-purchases", Some(whole)).await;
+    let (_, listed) = world.call("GET", "/invoices", None).await;
+
+    assert_eq!(
+        draft["data"]["trips_in_purchases"][0]["purchase_id"],
+        bought
+    );
+    assert_eq!(status, StatusCode::CONFLICT, "{asked}");
+    assert_eq!(asked["error"]["registered"][0]["id"], bought);
+    assert_eq!(listed["meta"]["total"], 1);
+    assert_eq!(listed["data"][0]["id"], sale);
 }
 
 #[sqlx::test]

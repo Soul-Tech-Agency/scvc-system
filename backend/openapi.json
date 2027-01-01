@@ -32746,7 +32746,7 @@
             }
           },
           "409": {
-            "description": "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date, or the note is of a whole sale for future delivery and one that names it is already in a purchase (`possible_duplicate_title`, each in `error.registered`): nothing is saved, ask the person",
+            "description": "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date, or the note is of a whole sale for future delivery and one that names it is already in a purchase (`possible_duplicate_title`, each in `error.registered` with its `reason`): nothing is saved, ask the person",
             "content": {
               "application/json": {
                 "schema": {
@@ -32767,6 +32767,16 @@
           },
           "500": {
             "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage of the received note could not be read in time (`gateway_error`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -106477,9 +106487,12 @@
         ],
         "properties": {
           "amount": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "The total, in cents"
+            "description": "The total, in cents; of a `sale_trip`, `null` without the permission to read its kind or\nwhile the purchase has no price"
           },
           "date": {
             "type": "string",
@@ -106505,6 +106518,14 @@
             ],
             "description": "`null` without the permission to read its kind",
             "example": "Compra de insumos de 10/12/2026"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`same_amount`, or `sale_trip` for the purchase of a delivery of the note's sale",
+            "example": "same_amount"
           }
         }
       },

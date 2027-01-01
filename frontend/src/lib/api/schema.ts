@@ -15025,9 +15025,10 @@ export interface components {
         ErrorRegistered: {
             /**
              * Format: int64
-             * @description The total, in cents
+             * @description The total, in cents; of a `sale_trip`, `null` without the permission to read its kind or
+             *     while the purchase has no price
              */
-            amount: number;
+            amount: number | null;
             /** Format: date */
             date: string;
             /**
@@ -15045,6 +15046,11 @@ export interface components {
              * @example Compra de insumos de 10/12/2026
              */
             label: string | null;
+            /**
+             * @description `same_amount`, or `sale_trip` for the purchase of a delivery of the note's sale
+             * @example same_amount
+             */
+            reason?: string | null;
         };
         /** @enum {string} */
         EventActorKindData: "user" | "system" | "integration";
@@ -54110,7 +54116,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date, or the note is of a whole sale for future delivery and one that names it is already in a purchase (`possible_duplicate_title`, each in `error.registered`): nothing is saved, ask the person */
+            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date, or the note is of a whole sale for future delivery and one that names it is already in a purchase (`possible_duplicate_title`, each in `error.registered` with its `reason`): nothing is saved, ask the person */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -54130,6 +54136,15 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage of the received note could not be read in time (`gateway_error`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
