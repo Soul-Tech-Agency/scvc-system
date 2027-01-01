@@ -7,8 +7,11 @@ import { livePurchaseOf } from "@/features/fiscal/lib/note-purchase";
 import type { PurchaseOfNote } from "@/features/weighing/api/ticket-note";
 import { TicketPage } from "@/features/weighing/components/ticket-page";
 
-const purchaseOfNote: PurchaseOfNote = (note) =>
-  noteImportFields(note).purchase === undefined ? undefined : livePurchaseOf(note);
+const purchaseOfNote: PurchaseOfNote = (note) => {
+  if (noteImportFields(note).purchase === undefined) return undefined;
+  const purchase = livePurchaseOf(note);
+  return purchase?.operation === "input_purchase" ? { id: null } : purchase;
+};
 
 export function TicketRouteView({ id }: { id: string }) {
   return (

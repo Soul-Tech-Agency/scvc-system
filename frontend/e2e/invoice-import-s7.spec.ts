@@ -158,7 +158,7 @@ test.describe("Invoice import S7: notes", () => {
       "GET /invoices/*": () => ({ status: 200, body: { data: { ...base, ...read, ...now } } }),
     });
     const offer = page.getByRole("region", { name: "O que fazer com esta nota" });
-    await expect(offer.getByRole("link", { name: "Registrar compra a partir da nota" })).toHaveAttribute(
+    await expect(offer.getByRole("link", { name: "Registrar compra de grão a partir da nota" })).toHaveAttribute(
       "href",
       `/comercial/compras/nova?nota=${ID}`,
     );
@@ -188,6 +188,35 @@ test.describe("Invoice import S7: notes", () => {
     await expect(
       page.getByText("Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra."),
     ).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("a farm's free note offers the purchase of supplies, which then takes the place of the offer", { tag: "@visual" }, async ({ page }) => {
+    const registered = { id: OP, purchased_on: "2026-11-12", status: "registered", opened_from_note: true };
+    const read = { source: "xml", signature: "valid", purchase: null };
+    let now: object = { input_purchase: null };
+    await open(page, `/fiscal/notas/${ID}`, read, {
+      ...signedIn({ companies: [{ ...owner, kind: "farm" }] }),
+      "GET /invoices/*": () => ({ status: 200, body: { data: { ...base, ...read, ...now } } }),
+    });
+    const offer = page.getByRole("region", { name: "O que fazer com esta nota" });
+    await expect(offer.getByRole("link")).toHaveText(["Registrar compra de insumos a partir da nota"]);
+    await expectAccessible(page);
+
+    now = { input_purchase: registered, operation: "input_purchase", operation_id: OP };
+    await page.reload();
+    await waitForHydration(page);
+    await expect(page.getByText("Compra de insumos de 12/11/2026")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ver a compra" })).toHaveAttribute(
+      "href",
+      `/financeiro/compras-de-insumos/${OP}`,
+    );
+    await expect(offer).toHaveCount(0);
+    await page.getByRole("button", { name: "Remover nota" }).click();
+    const question = page.getByRole("alertdialog", { name: "Remover a nota 4821?" });
+    await expect(question.getByText(/o estoque e a conta não mudam/)).toBeVisible();
+    await expect(question.getByRole("button", { name: "Cancelar" })).toBeFocused();
+    expect(await dialogOverflow(question)).toBeLessThanOrEqual(0);
     await expectAccessible(page);
   });
 

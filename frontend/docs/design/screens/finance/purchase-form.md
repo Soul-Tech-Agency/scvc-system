@@ -440,7 +440,7 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 
 ## Opened from a received note (user, 2026-12-29)
 
-`docs/product/features/note-to-purchase.md`, AC-8 to AC-20, AC-31 to AC-37 and AC-44. "Registrar compra a partir da nota" on the note's page (`screens/fiscal/invoice.md`) opens `/comercial/compras/nova?nota={id}`. It needs `purchase:create` and `invoice:read` (without the second, `ForbiddenState` and no request). Reads `GET /invoices/{id}/purchase-draft` once, and never again after the purchase is saved, when the note is no longer free; and `GET /tickets/{id}` (`ticket:read`) when the note is tied to a ticket. Nothing is saved before "Registrar compra", whose request also carries `fiscal_invoice_id`. With `ticket` or `contrato` in the same address, the note wins.
+`docs/product/features/note-to-purchase.md`, AC-8 to AC-20, AC-31 to AC-37 and AC-44. "Registrar compra de grão a partir da nota" on the note's page (`screens/fiscal/invoice.md`) opens `/comercial/compras/nova?nota={id}`. It needs `purchase:create` and `invoice:read` (without the second, `ForbiddenState` and no request). Reads `GET /invoices/{id}/purchase-draft` once, and never again after the purchase is saved, when the note is no longer free; and `GET /tickets/{id}` (`ticket:read`) when the note is tied to a ticket. Nothing is saved before "Registrar compra", whose request also carries `fiscal_invoice_id`. With `ticket` or `contrato` in the same address, the note wins.
 
 ```
 | (i) Preenchido pela nota 4821. Confira antes de registrar:       |

@@ -164,6 +164,18 @@ describe("the purchase of the sale (#109, AC-11 and AC-12)", () => {
     expect(screen.getByRole("link", { name: "nota 1234" })).toBeInTheDocument();
   });
 
+  it("keeps on the page why the note of a ticket can't be linked (#184, AC-12)", async () => {
+    const message = "Esta nota está ligada ao ticket 48250, que já dá entrada da carga no estoque.";
+    serve(received(), bought);
+    server.use(
+      http.patch("/invoices/{id}", ({ response }) => response(422).json(errorBody("invoice_has_ticket", message))),
+    );
+    renderPage(<InvoicePage id={ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
   it("waits for the sale before suggesting by value, so that one never takes the place of the other", async () => {
     let release = () => {};
     const held = new Promise<void>((resolve) => {

@@ -571,6 +571,47 @@ describe("A note that can't open a purchase of supplies", () => {
     expect(screen.queryByRole("link", { name: "Ver a compra" })).not.toBeInTheDocument();
   });
 
+  it.each<[string, string, string[], string]>([
+    [
+      "can link the note",
+      "invoice_sale_has_purchase",
+      ["invoice:update", "purchase:read", "input_purchase:read"],
+      "Na página da nota, use “Vincular” ou, se ele não aparecer, “Editar”.",
+    ],
+    [
+      "may not see the other purchase",
+      "invoice_sale_has_purchase",
+      ["invoice:update"],
+      "Na página da nota, use “Vincular”. Se ele não aparecer, peça a quem pode editar notas e ver compras.",
+    ],
+    [
+      "can't edit notes",
+      "invoice_sale_has_purchase",
+      ["purchase:read", "input_purchase:read"],
+      "Para ligar a nota, peça a quem pode editar notas e ver compras.",
+    ],
+    [
+      "can't untie the note",
+      "invoice_has_ticket",
+      ["ticket:read"],
+      "Você não pode desligar a nota do ticket: peça a quem pode editar notas e ver tickets.",
+    ],
+  ])("tells who %s the way out of %s, before and after filling (AC-12, AC-14)", async (_who, code, more, text) => {
+    const membership = restrictedTo(...CREATES_ONLY, ...more);
+    setup({ status: 422, code, message: "Recusada." });
+    const first = open({ membership });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Voltar para a nota" })).toHaveAttribute("href", NOTE_PAGE);
+    first.unmount();
+
+    setup();
+    refuseRegister({ status: 422, code, message: "Recusada." });
+    open({ membership });
+    await readyToRegister();
+    await press(SUBMIT);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it("says that a removed note wasn't found", async () => {
     setup({ status: 404, code: "not_found", message: "Registro não encontrado." });
     open();

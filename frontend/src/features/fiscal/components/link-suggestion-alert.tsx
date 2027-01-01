@@ -26,11 +26,14 @@ export const LINK_SUGGESTION_TEXTS = {
   seeTitle: "Ver a conta",
 } as const;
 
-type Failure = { kind: "has_title" | "conflict" | "other"; message: string };
+type Failure = { kind: "refused" | "conflict" | "other"; message: string };
 
 function failureOf(error: unknown): Failure {
   if (isApiError(error) && error.code === "invoice_has_title") {
-    return { kind: "has_title", message: LINK_SUGGESTION_TEXTS.hasTitle };
+    return { kind: "refused", message: LINK_SUGGESTION_TEXTS.hasTitle };
+  }
+  if (isApiError(error) && ["invoice_has_ticket", "invoice_has_purchase"].includes(error.code)) {
+    return { kind: "refused", message: errorMessage(error) };
   }
   if (isApiError(error) && error.status === 409) return { kind: "conflict", message: errorMessage(error) };
   return { kind: "other", message: errorMessage(error) };

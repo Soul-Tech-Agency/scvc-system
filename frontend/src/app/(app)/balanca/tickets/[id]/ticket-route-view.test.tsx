@@ -134,6 +134,16 @@ describe("the purchase of a ticket tied to a note (#176, AC-7)", () => {
     expect(item).not.toHaveAttribute("href");
   });
 
+  it("starts no purchase of grain from a note whose purchase is of supplies (#184)", async () => {
+    serveTicket(aTicket());
+    serveTiedNote({ purchase: null, input_purchase: { ...fromNote, status: "registered" } });
+    const menu = await openMenu();
+
+    const item = await menu.findByRole("menuitem", { name: /A nota deste ticket já tem uma compra\.$/ });
+    expect(item).not.toHaveAttribute("href");
+    expect(menu.queryByRole("menuitem", { name: "Ver a compra" })).not.toBeInTheDocument();
+  });
+
   it("keeps the way to the purchase when the ticket leaves the stock, and starts no other", async () => {
     serveTicket(aTicket({ stock_status: "reverted" }));
     serveTiedNote({ purchase: fromNote });

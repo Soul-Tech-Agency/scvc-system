@@ -33,6 +33,12 @@ const entry = aMovement({
   lines: [aMovementLine({ product_name: "Diesel S10", quantity: 2_000_000 })],
 });
 
+const NOTE_ID = "01960000-0000-7000-8000-0000000000d8";
+const fromNote = anInputPurchase({
+  invoice_number: "5120",
+  fiscal_note: { invoice_id: NOTE_ID, number: "5120" },
+});
+
 function plain(element: HTMLElement): string {
   return (element.textContent ?? "").replace(/ /g, " ");
 }
@@ -125,6 +131,56 @@ describe("InputPurchasePage", () => {
     expect(read("Semente C")).toContain("310 kg");
     expect(read("Semente D")).toContain("800 kg");
     expect(within(items).getAllByText(/embalage/)).toHaveLength(2);
+  });
+
+  it("leads to the note it was opened from, and waits for its link (#184, AC-9)", async () => {
+    serveNoInvoices();
+    serveMovements(() => [entry]);
+    serveInputPurchase(() => fromNote);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    expect(await screen.findByText("Ligando a nota 5120…")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "5120" })).toHaveAttribute("href", `/fiscal/notas/${NOTE_ID}`);
+  });
+
+  it("shows the number as text when the server doesn't tell the note", async () => {
+    serveNoInvoices();
+    serveMovements(() => [entry]);
+    serveInputPurchase(() => ({ ...fromNote, fiscal_note: null }));
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    expect(await screen.findByText("Nenhuma nota anexada a esta compra.")).toBeInTheDocument();
+    expect(screen.getByText("5120")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "5120" })).not.toBeInTheDocument();
+  });
+
+  it("doesn't wait for the note of a canceled purchase", async () => {
+    serveNoInvoices();
+    serveMovements(() => [{ ...entry, reversed_by_id: "r1" }]);
+    serveInputPurchase(() => ({ ...fromNote, status: "canceled" }));
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    expect(await screen.findByText("Nenhuma nota anexada a esta compra.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Ligando a nota/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["says in the estorno that the note is free again", false],
+    ["says nothing of the note, which stays, when the bill has a payment", true],
+  ])("%s (#184, AC-15)", async (_case, settled) => {
+    serveNoInvoices();
+    serveMovements(() => [entry]);
+    serveInputPurchase(() => ({ ...fromNote, title_has_settlements: settled }));
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, {
+      membership: restrictedTo("input_purchase:read", "invoice:read", "movement:read", "movement:create"),
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar compra" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" });
+    const freed = within(dialog).queryByText("A nota 5120 fica livre para outra compra ou conta.");
+    if (settled) expect(freed).not.toBeInTheDocument();
+    else expect(freed).toBeInTheDocument();
   });
 
   it("waits for the stock while the entries do not exist", async () => {
