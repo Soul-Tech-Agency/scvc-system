@@ -213,13 +213,10 @@ async fn each_guide_of_a_month_reads_only_what_is_on_it(pool: PgPool) {
     let first = case.month("2026-09-01").await.unwrap();
     let open = case.purchase("2026-09-07").await;
     let october = case.purchase("2026-10-05").await;
-    sqlx::raw_sql(
-        "DROP INDEX finance.titles_origin_active_key;
-         UPDATE finance.installments SET amount = settled WHERE settled > 0",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::raw_sql("UPDATE finance.installments SET amount = settled WHERE settled > 0")
+        .execute(&pool)
+        .await
+        .unwrap();
     let second = case.guide_after(&first, 1, FUNRURAL).await;
     case.reverse_guide(&second, FUNRURAL, None).await;
     let third = case.guide_after(&first, 2, 2 * FUNRURAL).await;
