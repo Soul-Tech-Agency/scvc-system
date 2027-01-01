@@ -90,7 +90,7 @@ impl TicketDirectory for FakeTicketDirectory {
 
     async fn puts_in_stock(&self, company_id: Uuid, id: Uuid) -> Result<bool, UseCaseError> {
         let ticket = self.weighed(company_id, id).await?;
-        Ok(ticket.is_some_and(|ticket| ticket.inbound) && !self.out_of_stock.contains(&id))
+        Ok(ticket.is_none_or(|ticket| ticket.inbound) && !self.out_of_stock.contains(&id))
     }
 
     async fn vehicles(
