@@ -30,11 +30,11 @@ jobs:
         with:
           workspaces: backend
           cache-on-failure: true
-          key: finance
+          key: audit
       - working-directory: backend
-        run: cargo test -p finance --locked --no-run
+        run: cargo test -p audit --locked --no-run
       - working-directory: backend
         run: |
           failed=0
-          for i in $(seq 1 1); do cargo test -p finance --locked --no-fail-fast -- withholding paid_by_other forced_month guide competence recompute migrations || failed=1; done
+          for i in $(seq 1 1); do cargo test -p audit --locked --no-fail-fast -- change_record || failed=1; done
           exit $failed
