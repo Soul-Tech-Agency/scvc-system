@@ -22,6 +22,7 @@ use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::text::{MAX_LENGTH, shortened};
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 pub struct RegisterRefundRequest {
@@ -46,13 +47,13 @@ pub struct RegisterRefundUseCase {
     repositories: Repositories,
 }
 
-/// Within the 200 characters of a transaction's description. A payroll expense isn't named: who
+/// A short copy of the expense's description. A payroll expense isn't named: who
 /// reads the transactions may not see the payroll.
 fn described(payroll: bool, named: &str) -> String {
     if payroll {
         return "Reembolso no cartão".to_string();
     }
-    format!("Reembolso: {named}").chars().take(200).collect()
+    shortened(&format!("Reembolso: {named}"), MAX_LENGTH)
 }
 
 impl RegisterRefundUseCase {

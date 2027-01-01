@@ -21,7 +21,7 @@ use crate::application::usecases::quality_standard::update::{
 };
 use crate::enterprise::entities::quality_standard::{QualityItems, QualityStandard};
 
-pub const ITEMS_RULES: &str = "Each item is `{ name, limit }`, the whole list in order (at most 50; names unique without case): `limit` is `{ \"kind\": \"maximum\", \"value\", \"unit\" }` (the most allowed: `value` a decimal, as a number or a string, from 0 with up to 2 places, at most 100 for `percent`; `unit` `percent`, `celsius`, or `units`), `{ \"kind\": \"yes_no\", \"allowed\" }` (e.g., `Insetos vivos`: `false`), or `{ \"kind\": \"text\", \"text\" }` (e.g., `Tipo de produto`: `Declarado Intacta`), without the fields of the other kinds; names and texts are trimmed, up to 200 characters, without control characters";
+pub const ITEMS_RULES: &str = "Each item is `{ name, limit }`, the whole list in order (at most 50; names unique without case): `limit` is `{ \"kind\": \"maximum\", \"value\", \"unit\" }` (the most allowed: `value` a decimal, as a number or a string, from 0 with up to 2 places, at most 100 for `percent`; `unit` `percent`, `celsius`, or `units`), `{ \"kind\": \"yes_no\", \"allowed\" }` (e.g., `Insetos vivos`: `false`), or `{ \"kind\": \"text\", \"text\" }` (e.g., `Tipo de produto`: `Declarado Intacta`), without the fields of the other kinds; names (up to 200 characters) and texts (up to 10,000) are trimmed, without control characters";
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -238,7 +238,7 @@ pub async fn get(
         (status = 403, description = "Missing `quality_standard:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A product outside `Grain` (`product_not_grain`), or invalid items (`invalid`, with `field` `items`): a name empty, repeated without case (\"Este item já está no padrão.\"), past 200 characters, or with a control character; a maximum below 0, above 100 for `percent`, or with more than 2 places; a text item without text; more than 50 items", body = ErrorBody),
+        (status = 422, description = "A product outside `Grain` (`product_not_grain`), or invalid items (`invalid`, with `field` `items`): a name empty, repeated without case (\"Este item já está no padrão.\"), past 200 characters, or with a control character; a text past 10,000 characters; a maximum below 0, above 100 for `percent`, or with more than 2 places; a text item without text; more than 50 items", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

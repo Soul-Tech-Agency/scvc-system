@@ -464,7 +464,11 @@ async fn what_any_lancamento_refuses_is_refused_and_saves_nothing(pool: PgPool) 
         (&paid, with("category_id", json!(Uuid::now_v7())), missing),
         (&paid, with("planting_id", json!(Uuid::now_v7())), missing),
         (&paid, with("description", json!("  ")), invalid),
-        (&paid, with("description", json!("x".repeat(201))), invalid),
+        (
+            &paid,
+            with("description", json!("x".repeat(10_001))),
+            invalid,
+        ),
         (&paid, with("amount", json!(1)), bad_request),
         (&paid, with("occurred_on", json!("2026-07-01")), bad_request),
     ] {

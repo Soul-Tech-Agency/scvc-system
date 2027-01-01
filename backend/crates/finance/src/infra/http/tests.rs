@@ -6397,11 +6397,14 @@ impl Api {
 }
 
 #[sqlx::test(migrations = false)]
-async fn every_free_text_is_trimmed_and_refused_with_a_control_character_or_over_200(pool: PgPool) {
+async fn every_free_text_is_trimmed_and_refused_with_a_control_character_or_over_its_size(
+    pool: PgPool,
+) {
     let api = api(&pool).await;
     let energy = api.category("Energia").await;
     let fuel = api.category("Combustível").await;
     let long = "a".repeat(201);
+    let too_long = "a".repeat(10_001);
     let account_body = |name: Value, bank: Value| json!({ "name": name, "kind": "bank", "opening_balance": 0, "opening_on": "2026-01-01", "bank": bank });
     let bank = json!({ "bank_code": "001", "branch": "1234", "number": "98765-0" });
     let cash = api
@@ -6464,7 +6467,7 @@ async fn every_free_text_is_trimmed_and_refused_with_a_control_character_or_over
         (
             "transaction description",
             "/transactions".to_string(),
-            json!({ "account_id": cash["id"], "direction": "out", "amount": 1, "occurred_on": "2026-03-10", "description": long, "category_id": energy }),
+            json!({ "account_id": cash["id"], "direction": "out", "amount": 1, "occurred_on": "2026-03-10", "description": too_long, "category_id": energy }),
             "description",
         ),
         (
@@ -6479,7 +6482,7 @@ async fn every_free_text_is_trimmed_and_refused_with_a_control_character_or_over
             json!({
                 "kind": "sale", "partner_id": api.buyer, "product_id": api.soybean, "harvest_id": api.harvest,
                 "quantity": SACK, "pricing": "fixed", "price_per_sack": 1, "payment_modality": "on_delivery",
-                "delivery_from": "2026-01-01", "delivery_until": "2026-02-01", "notes": long
+                "delivery_from": "2026-01-01", "delivery_until": "2026-02-01", "notes": too_long
             }),
             "notes",
         ),

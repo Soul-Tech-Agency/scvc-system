@@ -2439,6 +2439,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(restored.description(), long);
-        assert!(DESCRIPTION.required(&"a".repeat(201)).is_err());
+        assert!(DESCRIPTION.required(&"a".repeat(10_001)).is_err());
     }
 }

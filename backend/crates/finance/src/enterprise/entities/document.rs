@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::enterprise::value_objects::boleto_line::BoletoLine;
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::document_media::DocumentMedia;
-use crate::enterprise::value_objects::text::TextRules;
+use crate::enterprise::value_objects::text::{MAX_LENGTH, TextRules};
 use crate::enterprise::value_objects::transaction_id::TransactionId;
 use shared_kernel::nfe::{AccessKey, ContentDigest};
 use shared_kernel::storage::OriginalName;
@@ -346,6 +346,7 @@ fn text_rules(field: &'static str) -> TextRules {
         missing: "Informe o valor.",
         invalid: "O texto tem caracteres inválidos.",
         too_long: "O texto deve ter no máximo 200 caracteres.",
+        max: MAX_LENGTH,
     }
 }
 
@@ -749,6 +750,7 @@ pub fn description(doc_type: DocType, input: Option<&str>) -> Result<Option<Stri
         missing: "Informe a descrição.",
         invalid: "A descrição tem caracteres inválidos.",
         too_long: "A descrição deve ter no máximo 200 caracteres.",
+        max: MAX_LENGTH,
     }
     .optional(input)?;
     if value.is_some() && !doc_type.takes_description() {

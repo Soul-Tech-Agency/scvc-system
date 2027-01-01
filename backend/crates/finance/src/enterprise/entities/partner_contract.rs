@@ -546,6 +546,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(restored.notes(), Some(long.as_str()));
-        assert!(restored.set_notes(Some(&"a".repeat(201))).is_err());
+        assert!(restored.set_notes(Some(&"a".repeat(10_001))).is_err());
     }
 }
