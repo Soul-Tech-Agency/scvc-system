@@ -759,7 +759,7 @@ async fn plan_locked(
                 .payable
                 .iter()
                 .chain(month.apart.iter().map(|apart| &apart.guide))
-                .filter(move |guide| guide.loses_by_reversal(month.guide_reversal))
+                .filter(move |guide| guide.moves_by_reversal(month.guide_reversal, mode.forced()))
         })
         .map(|guide| guide.title.id())
         .collect();

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, CallerKind, UseCaseError};
 use uuid::Uuid;
@@ -15,7 +15,9 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::monthly_withholding::{describe, guide_suffix};
 use crate::enterprise::value_objects::calendar::today;
-use crate::enterprise::value_objects::competence_plan::{GuideFigures, Outcome, Plan};
+use crate::enterprise::value_objects::competence_plan::{
+    GuideAmounts, GuideFigures, Outcome, Plan,
+};
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::text::RECOMPUTE_NOTE;
 
@@ -150,7 +152,28 @@ pub fn guide_notice(guide: &GuideFigures) -> Option<String> {
     })
 }
 
-/// The run's own record (Delta 1 §7): the note lives only here, as a personal field.
+fn guides_json<'a>(
+    guides: impl Iterator<Item = &'a GuideFigures>,
+    amounts: impl Fn(&GuideFigures) -> GuideAmounts,
+) -> Value {
+    guides
+        .map(|guide| {
+            let amounts = amounts(guide);
+            json!({
+                "title_id": guide.guide_id,
+                "tax_id": guide.tax_id,
+                "month": guide.month,
+                "number": guide.number,
+                "amount": amounts.original,
+                "reversed": amounts.reversed,
+                "settled": amounts.paid,
+            })
+        })
+        .collect()
+}
+
+/// The run's own record (Delta 1 §7), with the guides it changed (#172, AC-15): the note lives only
+/// here, as a personal field.
 pub fn run_action(actor: &Actor, request: &ApplyRequest, plan: &Plan) -> ActionPerformed {
     let summary = RecomputeSummary::of(plan);
     let scope = &request.plan.scope;
@@ -182,6 +205,20 @@ pub fn run_action(actor: &Actor, request: &ApplyRequest, plan: &Plan) -> ActionP
         },
     }))
     .read_permission("purchase:read");
+    let changed = || {
+        plan.guides
+            .iter()
+            .filter(|guide| guide.before != guide.after)
+    };
+    if let Some(after) = action.after.as_mut().filter(|_| changed().next().is_some()) {
+        after["guides"] = guides_json(changed(), |guide| guide.after);
+        action = action.before(json!({
+            "guides": guides_json(
+                changed().filter(|guide| guide.guide_id.is_some()),
+                |guide| guide.before,
+            ),
+        }));
+    }
     if request.note.is_some() {
         action = action.personal_fields(["/note"]);
     }
@@ -328,7 +365,6 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::competence_mover::FakeCompetenceMover;
     use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
-    use crate::enterprise::value_objects::competence_plan::GuideAmounts;
 
     fn request(mode: &str) -> RecomputeCompetenceRequest {
         RecomputeCompetenceRequest {
@@ -647,5 +683,51 @@ mod tests {
         assert_eq!(after["note"], "Conferido");
         assert_eq!(after["plan_digest"], "abc");
         assert_eq!(after["summary"]["moves"], 0);
+        assert!(after.get("guides").is_none());
+        assert_eq!(action.before, None);
+
+        let untouched = guide(48_900, 0);
+        let mut reversed = guide(20_000, 0);
+        reversed.after.reversed = 16_300;
+        let mut opened = guide(0, 0);
+        opened.guide_id = None;
+        opened.number = 2;
+        opened.before = GuideAmounts::default();
+        let plan = Plan {
+            guides: vec![untouched, reversed.clone(), opened],
+            ..Plan::default()
+        };
+
+        let action = run_action(&actor, &request, &plan);
+
+        let amounts = |guide: &Value| {
+            [
+                guide["title_id"].clone(),
+                guide["amount"].clone(),
+                guide["reversed"].clone(),
+                guide["settled"].clone(),
+            ]
+        };
+        let shown = |state: Option<Value>| -> Vec<[Value; 4]> {
+            state.unwrap()["guides"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(amounts)
+                .collect()
+        };
+        let id = json!(reversed.guide_id);
+        assert_typed_text_is_personal(&action, &["Conferido"]);
+        assert_eq!(
+            shown(action.before),
+            [[id.clone(), json!(48_900), json!(0), json!(20_000)]]
+        );
+        assert_eq!(
+            shown(action.after),
+            [
+                [id, json!(48_900), json!(16_300), json!(20_000)],
+                [Value::Null, json!(48_900), json!(0), json!(0)]
+            ]
+        );
     }
 }

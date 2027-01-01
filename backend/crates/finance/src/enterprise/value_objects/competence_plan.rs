@@ -17,7 +17,7 @@ pub enum PlanMode {
 }
 
 impl PlanMode {
-    fn forced(&self) -> bool {
+    pub fn forced(&self) -> bool {
         matches!(self, Self::Recompute { force: true })
     }
 }
