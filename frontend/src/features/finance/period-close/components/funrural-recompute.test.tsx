@@ -10,7 +10,7 @@ import { restrictedTo } from "@/test/render";
 
 import type { RecomputePlan } from "../lib/funrural";
 import { MONTH, aMonthDetail } from "../test/factories";
-import { aGuide, aPlan, anItem } from "../test/recompute";
+import { aGuide, aPlan, aPlanGuide, anItem, figures } from "../test/recompute";
 import { apiError, closeHttp, serveMonth, serveRecompute } from "../test/serve";
 import { MonthPage } from "./month-page";
 
@@ -177,5 +177,89 @@ describe("the Funrural recompute of a reopened month", () => {
     renderPage(<MonthPage month={MONTH} />, options);
     expect(await screen.findByRole("heading", { name: "O que este mês trava" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Simular recálculo" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the Funrural of the month corrected even with a guide already paid (#172, slice 5)", () => {
+  const CLOSED = "0a200000-0000-4000-8000-000000000004";
+  const leaving = (id: string, amount: number, outcome: string) =>
+    anItem(id, "2026-07-01", "2026-08-01", amount, outcome);
+
+  it("simulates and applies every purchase of the normal simulation with the one reason", async () => {
+    serveMonth(() => aMonthDetail({ state: "open" }));
+    const closed = anItem(CLOSED, "2026-07-01", "2026-05-01", 1_000, "held_period_closed");
+    const bodies = serveRecompute((_, body) => ({
+      ...aPlan(
+        body.force ? "forced" : "held",
+        [leaving(FREE, 16_300, body.force ? "forced_move" : "held_leaving_settled"), closed],
+        [aGuide("2026-07-01", 48_900, 48_900, 20_000, -17_300)],
+      ),
+      guides: body.force
+        ? [
+            aPlanGuide("2026-07-01", figures(48_900, 0, 20_000), figures(48_900, 16_300, 20_000)),
+            aPlanGuide("2026-08-01", figures(32_600), figures(48_900)),
+          ]
+        : [aPlanGuide("2026-07-01", figures(48_900, 0, 20_000), undefined, { held: 16_300, notice: "Fica." })],
+    }));
+    const success = vi.spyOn(notify, "success");
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Simular recálculo" }));
+    await user.click(await screen.findByRole("button", { name: "Corrigir mesmo com guia paga" }));
+    await user.paste("Notas conferidas com o contador.");
+    await user.click(screen.getByRole("button", { name: "Simular com o motivo" }));
+
+    expect(await screen.findByText("2 guias mudam. Nada foi alterado ainda.")).toBeInTheDocument();
+    expect(screen.getAllByText("Há um mês fechado nesta mudança. Reabra-o e simule de novo.")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Aplicar recálculo" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Corrigir mesmo com guia paga?" });
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(within(dialog).getByRole("button", { name: "Aplicar recálculo" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Funrural recalculado."));
+    const forced = { purchase_ids: [FREE, CLOSED], force: true, note: "Notas conferidas com o contador." };
+    expect(bodies.slice(2)).toEqual([
+      { mode: "dry_run", ...forced },
+      { mode: "apply", plan_digest: "forced", ...forced },
+    ]);
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Funrural deste mês" })).toHaveFocus());
+  });
+
+  it("says that the purchases leave a guide together, with the way to correct only one", async () => {
+    serveMonth(() => aMonthDetail({ state: "open" }));
+    const notice =
+      "R$ 489,00 não cabem no que falta pagar desta guia (R$ 289,00). A guia não muda. Confira com o contador.";
+    let guides: RecomputePlan["guides"] = [
+      aPlanGuide("2026-07-01", figures(48_900, 0, 20_000), undefined, { held: 48_900, notice }),
+    ];
+    serveRecompute(() => ({
+      ...aPlan(
+        "together",
+        [leaving(FREE, 16_300, "emptying_settled_month"), leaving(PAID, 32_600, "emptying_settled_month")],
+        [aGuide("2026-07-01", 48_900, 48_900, 20_000, -48_900)],
+      ),
+      guides,
+    }));
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Simular recálculo" }));
+
+    const kept = await screen.findByRole("table", { name: "Guias que não serão alteradas" });
+    expect(rowsOf(kept)[0]).toContain(notice);
+    expect(rowsOf(kept)[0]).toContain("Aqui as compras saem juntas. Para corrigir uma só, abra a compra.");
+    expect(within(kept).getByRole("link", { name: "Ver os impostos retidos de 07/2026" })).toHaveAttribute(
+      "href",
+      "/financeiro/impostos-retidos?periodo=personalizado&de=2026-07-01&ate=2026-07-31",
+    );
+    expect(screen.queryByRole("button", { name: "Corrigir mesmo com guia paga" })).not.toBeInTheDocument();
+
+    guides = undefined;
+    await user.click(screen.getByRole("button", { name: "Simular recálculo" }));
+    await waitFor(() =>
+      expect(rowsOf(screen.getByRole("table", { name: "Guias que não serão alteradas" }))[0]).toContain(
+        "Guia já paga (R$ 200,00). Não é alterada.",
+      ),
+    );
+    expect(screen.queryByText(/Aqui as compras saem juntas/)).not.toBeInTheDocument();
   });
 });

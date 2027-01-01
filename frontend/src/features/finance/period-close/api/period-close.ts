@@ -12,7 +12,14 @@ import { monthEnd } from "@/lib/month";
 import { CHANGED_MONTHS_KEY } from "@/lib/records/changed-months";
 
 import { lineCannotBePosted } from "../lib/errors";
-import { previewFunrural, type FunruralPreview, type RecomputePlan, type RecomputeTarget } from "../lib/funrural";
+import {
+  forcedPreviewOf,
+  previewFunrural,
+  type ForcedPreview,
+  type FunruralPreview,
+  type RecomputePlan,
+  type RecomputeTarget,
+} from "../lib/funrural";
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
 import { periodCloseKeys } from "./keys";
 import type {
@@ -431,7 +438,13 @@ export function useReopenMonth(companyId?: string) {
 }
 
 async function recomputeFunrural(
-  body: { mode: "dry_run" | "apply"; purchase_ids?: string[]; plan_digest?: string },
+  body: {
+    mode: "dry_run" | "apply";
+    purchase_ids?: string[];
+    plan_digest?: string;
+    force?: true;
+    note?: string;
+  },
   companyId?: string,
 ): Promise<RecomputePlan> {
   return dataOf(
@@ -440,6 +453,7 @@ async function recomputeFunrural(
 }
 
 export type FunruralSimulation = FunruralPreview & { companyId?: string };
+export type ForcedSimulation = ForcedPreview & { companyId?: string };
 
 export function useSimulateFunrural() {
   return useMutation({
@@ -453,13 +467,34 @@ export function useSimulateFunrural() {
   });
 }
 
+export function useSimulateForcedFunrural() {
+  return useMutation({
+    mutationFn: async ({
+      purchaseIds,
+      companyId,
+      note,
+    }: Pick<ForcedSimulation, "purchaseIds" | "companyId" | "note">): Promise<ForcedSimulation> => {
+      const plan = await recomputeFunrural(
+        { mode: "dry_run", purchase_ids: purchaseIds, force: true, note },
+        companyId,
+      );
+      return { ...forcedPreviewOf(purchaseIds, note, plan), companyId };
+    },
+  });
+}
+
 export function useApplyFunrural() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
-    mutationFn: async ({ purchaseIds, planDigest, companyId }: FunruralSimulation) => {
+    mutationFn: async (simulation: FunruralSimulation | ForcedSimulation) => {
+      const { purchaseIds, planDigest, companyId } = simulation;
       if (planDigest === null || purchaseIds.length === 0) return null;
-      return recomputeFunrural({ mode: "apply", purchase_ids: purchaseIds, plan_digest: planDigest }, companyId);
+      const forced = "note" in simulation ? { force: true as const, note: simulation.note } : {};
+      return recomputeFunrural(
+        { mode: "apply", purchase_ids: purchaseIds, plan_digest: planDigest, ...forced },
+        companyId,
+      );
     },
     onSettled: (_plan, error) => {
       const reading = queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
