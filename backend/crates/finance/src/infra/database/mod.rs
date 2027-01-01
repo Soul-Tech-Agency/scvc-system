@@ -348,7 +348,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 73] = [
+    const LATEST: [(&str, &str, &str); 74] = [
         (
             "20261202100000",
             include_str!(

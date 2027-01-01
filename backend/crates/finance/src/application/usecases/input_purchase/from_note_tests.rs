@@ -327,6 +327,32 @@ async fn a_note_that_opens_no_purchase_is_refused_each_with_its_code() {
 }
 
 #[tokio::test]
+async fn a_note_that_made_a_payroll_bill_is_not_found_by_who_cant_see_the_payroll() {
+    let case = Case::new();
+    let invoice_id = case.note();
+    let mut bill = case
+        .kit
+        .manual_title(TitleKind::Payable, "2026-03-20", 10_000);
+    bill.name_fiscal_invoice(invoice_id).unwrap();
+    case.kit.store_title(&bill);
+    let plain = case.kit.member(&["input_purchase:create", "invoice:read"]);
+    let refused = code(case.buy_as(&plain, invoice_id).await);
+    assert_eq!(refused, "invoice_has_title");
+
+    case.kit.store.seed(|state| {
+        for category in &mut state.categories {
+            if category.id() == bill.category_id() {
+                category.mark_payroll(true).unwrap();
+            }
+        }
+    });
+
+    let hidden = code(case.buy_as(&plain, invoice_id).await);
+    assert_eq!(hidden, "fiscal_note");
+    assert_eq!(case.refused(invoice_id).await, "invoice_has_title");
+}
+
+#[tokio::test]
 async fn it_needs_to_read_notes_besides_registering_purchases() {
     let case = Case::new();
     let invoice_id = case.note();
