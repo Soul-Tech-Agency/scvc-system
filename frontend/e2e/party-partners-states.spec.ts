@@ -422,6 +422,7 @@ test.describe("Parceiros: the form", () => {
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
+    await city.scrollIntoViewIfNeeded();
     await page.getByRole("option", { name: "Marília · SP" }).click();
     await expect(city).toHaveText("Marília");
     await expect(city).toBeFocused();
