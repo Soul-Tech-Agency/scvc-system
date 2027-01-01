@@ -38,6 +38,7 @@ const duplicatas = { state: "read", count: 2, total: 3_150_000 };
 const fromNote = { id: PURCHASE_ID, purchased_on: "2026-11-12", status: "registered", opened_from_note: true };
 const byHand = { ...fromNote, opened_from_note: false };
 const canceled = { ...fromNote, status: "canceled" };
+const reverted = { ...fromNote, status: "reverted" };
 const ticket = {
   id: "01960000-0000-7000-8000-000000000801",
   code: "48250",
@@ -175,8 +176,8 @@ describe("a note that has a purchase of supplies (AC-9, AC-12 and AC-16)", () =>
   it.each([
     ["opened from it", fromNote, "Compra de insumos de 12/11/2026"],
     ["linked by hand", byHand, "Compra de insumos de 12/11/2026"],
-    ["undone with a payment on its bill", { ...fromNote, status: "reverted" }, "Compra de insumos de 12/11/2026 · Desfeita"],
-  ])("shows the purchase %s and starts nothing else", async (_case, purchase, text) => {
+    ["undone with a payment on its bill", reverted, "Compra de insumos de 12/11/2026 · Desfeita"],
+  ])("shows the purchase %s and starts no other", async (_case, purchase, text) => {
     serve(linked(purchase, { duplicatas }));
     renderPage(<InvoicePage id={ID} />);
 
@@ -185,8 +186,20 @@ describe("a note that has a purchase of supplies (AC-9, AC-12 and AC-16)", () =>
     expect(screen.getByRole("link", { name: "Ver a compra" })).toHaveAttribute("href", PURCHASE);
     expect(options()).toBeNull();
     expect(screen.queryByRole("button", { name: BILL })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Ligar a um ticket" })).toBeNull();
     expect((await openMenu()).getByRole("menuitem", { name: "Ver a compra" })).toHaveAttribute("href", PURCHASE);
+  });
+
+  it.each([
+    ["opened from it is in force", fromNote, false],
+    ["linked by hand is in force", byHand, false],
+    ["can't be read", { hidden: true }, false],
+    ["was undone with a payment on its bill", reverted, true],
+  ])("offers a ticket only while the stock has no goods of it: the purchase %s", async (_case, purchase, offers) => {
+    serve(linked(purchase));
+    renderPage(<InvoicePage id={ID} />);
+
+    await loaded();
+    expect(screen.queryAllByRole("button", { name: "Ligar a um ticket" })).toHaveLength(offers ? 1 : 0);
   });
 
   it("says only that there is one to who can't read it", async () => {
@@ -240,14 +253,18 @@ describe("a note that has a purchase of supplies (AC-9, AC-12 and AC-16)", () =>
     expect(notePurchaseOf(note)).toMatchObject({ operation: "input_purchase", id: PURCHASE_ID });
   });
 
-  it("lets a ticket tied before be untied, and not changed", async () => {
-    serve(linked(byHand, { ticket }));
+  it.each([
+    ["not changed while the purchase is in force", byHand, false],
+    ["not changed when the purchase can't be read", { hidden: true }, false],
+    ["changed once the purchase was undone with a payment on its bill", reverted, true],
+  ])("lets a ticket tied before be untied, and %s", async (_case, purchase, changes) => {
+    serve(linked(purchase, { ticket }));
     renderPage(<InvoicePage id={ID} />);
 
     await screen.findByRole("link", { name: /^Ticket 48250 · / });
     const menu = await openMenu();
     expect(menu.getByRole("menuitem", { name: "Desligar do ticket" })).toBeInTheDocument();
-    expect(menu.queryByRole("menuitem", { name: "Trocar ticket" })).toBeNull();
+    expect(menu.queryAllByRole("menuitem", { name: "Trocar ticket" })).toHaveLength(changes ? 1 : 0);
   });
 });
 
@@ -279,6 +296,19 @@ describe("removing a note that has a purchase of supplies (AC-17)", () => {
 
     expect(dialog).toHaveTextContent(`${STAYS}peça a quem pode estornar a compra.`);
     expect(within(dialog).queryByRole("link", { name: "Ver a compra" })).toBeNull();
+  });
+
+  it("doesn't ask to undo again a purchase already undone with a payment on its bill", async () => {
+    const dialog = await askToRemove(linked(reverted));
+
+    expect(dialog).toHaveAccessibleDescription(
+      expect.stringContaining(
+        "A compra desta nota já foi desfeita, mas a conta dela ainda tem baixa. Remover a nota não muda o estoque nem a conta.",
+      ),
+    );
+    expect(dialog).not.toHaveTextContent("continua valendo");
+    expect(dialog).not.toHaveTextContent("estorne a compra");
+    expect(within(dialog).getByRole("link", { name: "Ver a compra" })).toHaveAttribute("href", PURCHASE);
   });
 
   it("says nothing of a canceled purchase", async () => {

@@ -67,6 +67,48 @@ describe("what the question says of the files (AC-36)", () => {
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
   });
 
+  it.each([
+    [
+      "comes back linked to the one opened from it",
+      { ...purchase, status: "registered" },
+      `Ela sai da lista. ${COMES_BACK}, ligada à compra, se a compra ainda valer.`,
+    ],
+    [
+      "comes back without the one linked by hand",
+      { ...purchase, status: "registered", opened_from_note: false },
+      `${LEAVES} ${COMES_BACK}, sem vínculo.`,
+    ],
+    [
+      "may come back linked to one that can't be read",
+      { hidden: true },
+      `Ela sai da lista. ${COMES_BACK}, ligada à compra, se ela foi registrada a partir desta nota e não for cancelada.`,
+    ],
+  ])("says that the note of a purchase of supplies in force %s", async (_case, supplies, text) => {
+    const dialog = ask({ ...bought, operation: "input_purchase", purchase: null, input_purchase: supplies } as Note);
+
+    expect(await within(dialog).findByText(/^A compra desta nota continua valendo: o estoque/)).toBeInTheDocument();
+    expect(within(dialog).getByText(text)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["supplies opened from the note", "input_purchase", true, true],
+    ["supplies linked by hand", "input_purchase", false, false],
+    ["grain linked by hand", "purchase", false, true],
+  ])("says whether the note comes back linked to an undone purchase: %s", async (_case, operation, opened, linked) => {
+    const reverted = { ...purchase, status: "reverted", opened_from_note: opened };
+    const dialog = ask({ ...bought, operation, purchase: null, [operation]: reverted });
+
+    expect(
+      await within(dialog).findByText(
+        linked
+          ? `Ela sai da lista. ${COMES_BACK}, ligada à compra, se a conta dela ainda tiver baixa.`
+          : `${LEAVES} ${COMES_BACK}, sem vínculo.`,
+      ),
+    ).toBeInTheDocument();
+    expect(await within(dialog).findByText(/^A compra desta nota já foi desfeita/)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("continua valendo");
+  });
+
   it("says that the note of a canceled purchase comes back without it", async () => {
     const dialog = ask(undone);
 
