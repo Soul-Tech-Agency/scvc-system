@@ -87,6 +87,10 @@ export function inputPurchasePath(id: string): string {
   return `${OPERATION_PATHS.inputPurchases}/${id}`;
 }
 
+export function inputPurchaseFromNotePath(noteId: string): string {
+  return `${OPERATION_PATHS.newInputPurchase}?nota=${encodeURIComponent(noteId)}`;
+}
+
 export function purchaseRequestPath(id: string): string {
   return `/comercial/compras/pedidos/${id}`;
 }

@@ -9,7 +9,8 @@ import { brasiliaParts } from "./moment";
 import type { PurchaseTicket } from "./purchase-from-ticket";
 
 type DraftNote = PurchaseDraft["note"];
-type DraftItem = PurchaseDraft["items"][number];
+type DraftItem = Pick<PurchaseDraft["items"][number], "quantity" | "unit" | "unit_price">;
+type DescribedItem = PurchaseDraft["items"][number];
 
 export const NOTE_HAS_PURCHASE = "invoice_has_purchase";
 export const NOTE_HAS_TITLE = "invoice_has_title";
@@ -49,21 +50,21 @@ export function filledByNoteText(
   return nothingSaved ? `${filled} Confira antes de ${action}: nada foi salvo ainda.` : filled;
 }
 
-function amountText({ quantity, unit, unit_price }: DraftItem): string {
+export function amountText({ quantity, unit, unit_price }: DraftItem): string {
   const price = formatDecimalString(unit_price, { minDecimals: 2, maxDecimals: 10 });
   return `${formatDecimalString(quantity, { maxDecimals: 4 })} ${unit} a R$\u00a0${price}`;
 }
 
-export function noteItemText(item: DraftItem): string {
+export function noteItemText(item: DescribedItem): string {
   return `${item.description} · ${amountText(item)}`;
 }
 
-export function unreadableItemsText({ note, items_state }: PurchaseDraft): string {
+export function unreadableItemsText({ note, items_state }: Pick<PurchaseDraft, "note" | "items_state">): string {
   const text = `Os itens desta nota não puderam ser lidos. Total da nota: ${formatMoney(note.total)}.`;
   return items_state === "unreadable" ? `${text} Confira se é uma venda para você antes de registrar.` : text;
 }
 
-export function futureDeliveryText({ future_delivery }: PurchaseDraft): string | null {
+export function futureDeliveryText({ future_delivery }: Pick<PurchaseDraft, "future_delivery">): string | null {
   return FUTURE_DELIVERY_TEXTS[future_delivery ?? ""] ?? null;
 }
 
@@ -72,7 +73,7 @@ function withTicketText(noted: string | null, onTicket: string | null): string |
 }
 
 export function noteProducerText(
-  { producer, issuer_name }: PurchaseDraft,
+  { producer, issuer_name }: Pick<PurchaseDraft, "producer" | "issuer_name">,
   chosen: string | null,
   ticket: PurchaseTicket | null = null,
 ): string | null {

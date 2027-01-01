@@ -10,6 +10,7 @@ import {
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
+import { invoiceKeys } from "@/lib/records/invoices";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
@@ -28,6 +29,7 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 export type InputPurchase = components["schemas"]["InputPurchaseData"];
 export type InputPurchaseItem = components["schemas"]["InputPurchaseItemData"];
 export type InputPurchasePage = components["schemas"]["InputPurchaseListBody"];
+export type InputPurchaseDraft = components["schemas"]["InputPurchaseDraftData"];
 export type RegisterInputPurchaseBody = components["schemas"]["RegisterInputPurchaseBody"];
 
 export async function fetchInputPurchases(
@@ -96,6 +98,14 @@ export function inputPurchaseQueryOptions(id: string) {
   });
 }
 
+export function inputPurchaseDraftQueryOptions(noteId: string) {
+  return queryOptions({
+    queryKey: ["input-purchase-draft-of-note", noteId] as const,
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/invoices/{id}/input-purchase-draft", { params: { path: { id: noteId } }, signal })).data,
+  });
+}
+
 export function alikeInputPurchasesQueryOptions(supplierId: string | null, categoryId: string | null) {
   const params = { supplier_id: supplierId ?? undefined, category_id: categoryId ?? undefined };
   return queryOptions({
@@ -129,6 +139,7 @@ function refreshAfterInputPurchase(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
     queryClient.invalidateQueries({ queryKey: cardKeys.all }),
     queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
+    queryClient.invalidateQueries({ queryKey: invoiceKeys.all }),
   ]);
 }
 
