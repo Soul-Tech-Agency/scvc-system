@@ -56,6 +56,7 @@ export function purchaseOfRefusedNote(error: unknown): string | null {
 export function NoteNotOpened({
   noteId,
   error,
+  message = errorMessage(error),
   reading,
   otherWay,
   focused = false,
@@ -63,6 +64,7 @@ export function NoteNotOpened({
 }: {
   noteId: string;
   error: unknown;
+  message?: string;
   reading: boolean;
   otherWay?: { href: string; label: string } | null;
   focused?: boolean;
@@ -79,7 +81,7 @@ export function NoteNotOpened({
     <Alert variant="warning" role="status" {...(focused ? { ref: takeFocus, tabIndex: -1 } : {})}>
       <TriangleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
-        <span>{missing ? TEXTS.notFound : errorMessage(error)}</span>
+        <span>{missing ? TEXTS.notFound : message}</span>
         <span className="flex flex-wrap gap-2 max-md:w-full">
           <Button asChild variant="outline" className={button}>
             <Link href={missing ? INVOICES_PATH : invoicePath(noteId)}>{missing ? TEXTS.list : TEXTS.back}</Link>

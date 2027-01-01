@@ -180,7 +180,7 @@ Spec: `docs/product/features/note-to-stock-and-contracts.md`, AC-1, AC-12, AC-14
 |---|---|
 | "Abrir contrato com os dados da nota" (`outline`, the last of the section; also in "Mais ações", after the purchase) | goes to `/comercial/contratos/novo?nota={id}` (`finance/contract-form.md`) |
 
-Above the buttons, only while this one shows: "Se for grão, abra o contrato agora e registre a compra de cada carga quando ela chegar." The button and the sentence wait for that answer and, being the last, move no other button when they come; while it is read, or when it fails, neither shows and nothing is said. They don't show on a farm, an ordinary note, the note of a trip, or a used note. The page can't tell grain from supplies here, so a supplier's note for future delivery has the button too.
+Above the buttons, only while this one shows: "Se for grão, confira se esta venda ainda não tem contrato e crie um novo agora. Registre a compra de cada carga quando ela chegar." The button and the sentence wait for that answer and, being the last, move no other button when they come; while it is read, or when it fails, neither shows and nothing is said. They don't show on a farm, an ordinary note, the note of a trip, or a used note. The page can't tell grain from supplies here, so a supplier's note for future delivery has the button too.
 
 **Slice 6: the supplies.** "Registrar compra de insumos a partir da nota" goes to `/financeiro/compras-de-insumos/nova?nota={id}` (`finance/input-purchase-form.md`), for who has `input_purchase:create` and `invoice:read`, on a free note that isn't a CT-e, an entry note, or issued by the company.
 
