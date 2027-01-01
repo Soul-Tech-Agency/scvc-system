@@ -124,8 +124,9 @@ class Estado(r9.Estado):
         if erros := self.confere_guia():
             raise Parada(f"a guia do mês na antiga: {erros[0]}")
         funcionario = self.funcionario_com_salario(e, "Funcionário Exemplo")
+        parceiro = self.sql(f"SELECT partner_id FROM staff.employees WHERE id = '{funcionario}'")[0][0]
         self.api("POST", "/employee-payments", {
-            "employee_id": funcionario, "kind": "advance", "reference_month": self.hoje.strftime("%Y-%m"),
+            "employee_id": parceiro, "kind": "advance", "reference_month": self.hoje.strftime("%Y-%m"),
             "amount": 50_000, "category_id": self.alvos[e]["despesa"], "due_on": self.hoje.isoformat()}, empresa=e)
         self.servico = self.contrato_de_servico()
         self.membro = self.api("POST", "/members", {
