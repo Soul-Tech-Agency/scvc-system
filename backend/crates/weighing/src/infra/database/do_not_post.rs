@@ -1,17 +1,19 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, TicketStockRequested};
 use shared_kernel::{Actor, RepositoryError, outbox};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::manual_exits::{ManualExit, ManualExits};
+use crate::application::ports::note_supplies::NoteSupplies;
 use crate::application::repositories::traits::ticket_repository::{
     CoveredTicket, CoveringExit, ExitChoice, NearestExits, PossibleDuplicate, Recorded,
 };
-use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, Ticket};
+use crate::enterprise::entities::ticket::{NOTE_HAS_PURCHASE, POSSIBLE_DUPLICATE, Ticket};
+use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
 
 const COVERING_EXITS: usize = 50;
@@ -19,7 +21,7 @@ const COVERING_EXITS_READ: i64 = 51;
 
 pub(super) type Record<'a> = (&'a ActionPerformed, &'a [EventEnvelope]);
 
-/// A ticket the comparison kept out of the stock, and what tells it in the audit.
+/// A ticket just sent that was kept out of the stock, and what tells it in the audit.
 pub(super) struct Held {
     ticket: Ticket,
     action: ActionPerformed,
@@ -151,36 +153,67 @@ pub(super) async fn hold_possible_duplicate(
     if found.is_empty() {
         return Ok(None);
     }
+    let compared: Value = found
+        .iter()
+        .map(|other| json!({ "ticket_id": other.other_id, "scale_code": other.other_code }))
+        .collect();
+    let (code, name) = (POSSIBLE_DUPLICATE, "weighing.ticket.possible_duplicate");
+    let held = hold(conn, ticket, code, name, ("possible_duplicates", compared)).await?;
+    Ok(Some(held))
+}
+
+/// Keeps an entry just written as `Requested` out of the stock when the purchase of supplies of
+/// its note puts the goods there.
+pub(super) async fn hold_note_with_supplies(
+    conn: &mut PgConnection,
+    ticket: &Ticket,
+    supplies: Option<&dyn NoteSupplies>,
+) -> Result<Option<Held>, RepositoryError> {
+    let Some(supplies) = supplies.filter(|_| ticket.direction() == Direction::Inbound) else {
+        return Ok(None);
+    };
+    let Some(note) = supplies.note_of(ticket.company_id(), ticket.id()).await? else {
+        return Ok(None);
+    };
+    let (code, name) = (NOTE_HAS_PURCHASE, "weighing.ticket.note_has_purchase");
+    let held = hold(conn, ticket, code, name, ("invoice_id", json!(note.id))).await?;
+    Ok(Some(held))
+}
+
+async fn hold(
+    conn: &mut PgConnection,
+    ticket: &Ticket,
+    code: &str,
+    name: &str,
+    (key, why): (&str, Value),
+) -> Result<Held, RepositoryError> {
     sqlx::query(
         "UPDATE weighing.ticket_stock SET stock_status = 'rejected', stock_rejection = $2
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
-    .bind(POSSIBLE_DUPLICATE)
+    .bind(code)
     .execute(conn)
     .await?;
-    let compared: Vec<_> = found
-        .iter()
-        .map(|other| json!({ "ticket_id": other.other_id, "scale_code": other.other_code }))
-        .collect();
     let mut held = ticket.clone();
-    held.record_rejected(POSSIBLE_DUPLICATE);
+    held.record_rejected(code);
+    let mut after = json!({
+        "stock_status": held.stock().status().as_str(),
+        "stock_rejection": held.stock().rejection(),
+    });
+    after[key] = why;
     let action = ActionPerformed::new(
         &Actor::system(None, ticket.company_id()),
-        "weighing.ticket.possible_duplicate",
+        name,
         "ticket",
         ticket.id(),
     )
     .before(json!({ "stock_status": ticket.stock().status().as_str(), "stock_rejection": null }))
-    .after(json!({
-        "stock_status": held.stock().status().as_str(),
-        "stock_rejection": held.stock().rejection(),
-        "possible_duplicates": compared,
-    }));
-    Ok(Some(Held {
+    .after(after);
+    Ok(Held {
         ticket: held,
         action,
-    }))
+    })
 }
 
 /// Writes the records of a save; when the ticket was held, without its request to

@@ -1924,6 +1924,36 @@ async fn applying_on_a_ticket_out_of_the_stock_applies_at_once_and_reposts() {
 }
 
 #[tokio::test]
+async fn applying_sends_no_entry_to_the_stock_while_its_note_has_a_purchase_of_supplies() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    bench.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+    });
+    bench.world.store.tie_to_supplies(ticket.id(), "4820");
+    bench.world.store.forget_writes();
+    let owner = owner(bench.world.company_id);
+
+    let refused = bench
+        .decide(&owner, &ticket, ScaleChangeDecision::Apply)
+        .await;
+    let after = bench.stored(&ticket);
+    let written = bench.actions();
+    let declined = bench
+        .decide(&owner, &ticket, ScaleChangeDecision::Decline)
+        .await;
+
+    assert_eq!(rule(refused), "ticket_note_has_purchase");
+    assert_eq!(after.gross_weight_kg(), 33_000);
+    assert_eq!(after.stock().status(), StockStatus::Reverted);
+    assert!(after.pending_scale_change().is_some());
+    assert!(written.is_empty());
+    assert!(declined.is_ok());
+}
+
+#[tokio::test]
 async fn deciding_needs_ticket_update_a_user_and_a_change_in_review_of_the_company() {
     let bench = Bench::switched_off();
     let ticket = bench.weight_change_held().await;

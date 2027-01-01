@@ -140,6 +140,7 @@ impl Bench {
         crate::infra::jobs::request_ticket_stock(
             self.pg.pool.clone(),
             crate::infra::database::testing::open_months(),
+            self.pg.supplies.clone(),
             None,
         )
         .await

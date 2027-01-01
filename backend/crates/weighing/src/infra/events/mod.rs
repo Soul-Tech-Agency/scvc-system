@@ -13,6 +13,7 @@ use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
 use crate::application::ports::closed_months::ClosedMonths;
+use crate::application::ports::note_supplies::NoteSupplies;
 
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
 use crate::application::usecases::participant_alias::unlink_partner::UnlinkPurgedPartnerUseCase;
@@ -36,8 +37,9 @@ use ticket_stock_reversed::TicketStockReversedSubscriber;
 pub fn subscribers(
     pool: PgPool,
     closed_months: Arc<dyn ClosedMonths>,
+    note_supplies: Arc<dyn NoteSupplies>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    let tickets = Arc::new(PgTicketRepository::new(pool.clone()));
+    let tickets = Arc::new(PgTicketRepository::new(pool.clone()).with_note_supplies(note_supplies));
     let participant_aliases = Arc::new(PgParticipantAliasRepository::new(pool.clone()));
     let product_aliases = Arc::new(PgProductAliasRepository::new(pool.clone()));
     let aliases = super::alias_readers(&pool, closed_months);
@@ -80,6 +82,7 @@ mod tests {
         subscribers(
             PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap(),
             crate::infra::database::testing::open_months(),
+            crate::infra::database::testing::no_supplies(),
         )
     }
 
@@ -167,7 +170,11 @@ mod tests {
             async fn new(pool: PgPool) -> Self {
                 let pg = PgWorld::new(pool.clone()).await;
                 Self {
-                    subscribers: subscribers(pool, crate::infra::database::testing::open_months()),
+                    subscribers: subscribers(
+                        pool,
+                        crate::infra::database::testing::open_months(),
+                        crate::infra::database::testing::no_supplies(),
+                    ),
                     pg,
                 }
             }
@@ -191,6 +198,7 @@ mod tests {
                 crate::infra::jobs::request_ticket_stock(
                     self.pg.pool.clone(),
                     crate::infra::database::testing::open_months(),
+                    self.pg.supplies.clone(),
                     None,
                 )
                 .await

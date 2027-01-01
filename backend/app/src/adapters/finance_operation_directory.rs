@@ -116,7 +116,7 @@ fn sale_info(sale: finance::SaleSummary) -> Result<fiscal::SaleInfo, UseCaseErro
     })
 }
 
-fn purchase_ref(purchase: finance::FiscalNotePurchase) -> fiscal::PurchaseRef {
+pub(super) fn purchase_ref(purchase: finance::FiscalNotePurchase) -> fiscal::PurchaseRef {
     fiscal::PurchaseRef {
         id: purchase.id,
         purchased_on: purchase.purchased_on,

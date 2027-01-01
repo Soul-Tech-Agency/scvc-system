@@ -2404,6 +2404,7 @@ mod tests {
             )),
             actor: &actor,
             idle_ticket: None,
+            removed_ticket: None,
         };
         let to_supplies = |note: &Invoice| {
             let mut note = note.clone();

@@ -72,6 +72,7 @@ fn another(pool: &PgPool) -> PgWorld {
         pool: pool.clone(),
         world: World::new(),
         closed_months: crate::infra::database::testing::open_months(),
+        supplies: crate::infra::database::testing::no_supplies(),
     }
 }
 

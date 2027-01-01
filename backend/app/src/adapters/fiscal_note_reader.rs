@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::closed_months::connections_apart;
 use super::finance_operation_directory::FinanceOperationDirectory;
+use super::weighing_ticket_directory::WeighingTicketDirectory;
 
 /// `finance::FiscalNoteReader` over fiscal's public query and party's partners (ADR 0018
 /// Decision 9): the note "Criar conta a partir das duplicatas" and the purchase opened from a note
@@ -135,6 +136,7 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
             &self.pool,
             self.file_storage.as_ref(),
             &FinanceOperationDirectory::new(self.pool.clone()),
+            &WeighingTicketDirectory::new(self.pool.clone()),
             actor,
             invoice_id,
         )
@@ -142,7 +144,8 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
     }
 
     async fn refuse_tied(&self, actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
-        fiscal::refuse_tied_note(&self.pool, actor, invoice_id).await
+        let tickets = WeighingTicketDirectory::new(self.pool.clone());
+        fiscal::refuse_tied_note(&self.pool, &tickets, actor, invoice_id).await
     }
 }
 

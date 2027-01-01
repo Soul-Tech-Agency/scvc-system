@@ -8,6 +8,7 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::note_supplies::TicketNote;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -569,6 +570,14 @@ pub trait TicketRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<(Uuid, String)>, RepositoryError>;
+
+    /// The note tied to the ticket whose purchase of supplies puts the goods in the stock, if
+    /// any (`NoteSupplies`). Every write that sends an entry to the stock asks it again.
+    async fn note_with_supplies(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TicketNote>, RepositoryError>;
 
     /// The exits typed by hand of `product_id`, manual `Exit`s and `Posted`
     /// manual tickets of the company's own stock, the 50 of each nearest to

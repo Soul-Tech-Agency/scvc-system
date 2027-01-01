@@ -19,6 +19,8 @@ pub mod list_refused;
 pub mod mark_do_not_post;
 #[cfg(test)]
 mod mark_do_not_post_tests;
+#[cfg(test)]
+mod note_supplies_tests;
 pub mod purge;
 pub mod redo;
 pub mod register;
@@ -79,7 +81,7 @@ use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::scale_change::ScaleChange;
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{
-    Discount, RemovalChange, StockRequest, Ticket, TicketLinks,
+    Discount, NOTE_HAS_PURCHASE, RemovalChange, StockRequest, Ticket, TicketLinks,
 };
 use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
@@ -1084,6 +1086,36 @@ pub async fn ensure_covers_no_ticket(
         Some((id, code)) => Err(covers_ticket(id, &code)),
         None => Ok(()),
     }
+}
+
+/// An entry a person sends to the stock: its load is already there when the purchase of supplies of
+/// its note puts it (#184). The repository holds it again as it saves. The number is for who reads
+/// notes.
+pub async fn ensure_note_without_supplies(
+    tickets: &dyn TicketRepository,
+    actor: &Actor,
+    ticket: &Ticket,
+) -> Result<(), UseCaseError> {
+    if ticket.direction() != Direction::Inbound {
+        return Ok(());
+    }
+    let Some(note) = tickets
+        .note_with_supplies(ticket.company_id(), ticket.id())
+        .await?
+    else {
+        return Ok(());
+    };
+    let note = if actor.has("invoice:read") {
+        format!("A nota {}, ligada a este ticket,", note.number)
+    } else {
+        "Uma nota ligada a este ticket".to_string()
+    };
+    Err(rule(
+        NOTE_HAS_PURCHASE,
+        &format!(
+            "{note} já tem uma compra de insumos, que dá entrada no estoque. Para o ticket entrar no estoque, desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
+        ),
+    ))
 }
 
 fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {

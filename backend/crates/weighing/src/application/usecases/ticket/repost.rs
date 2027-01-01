@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::register_manual::MANUAL_APPROVAL_ACTIVE;
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, ensure_old_one_reviewed,
-    possible_duplicate_message, rule, stock_json, stock_requested,
+    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, ensure_note_without_supplies,
+    ensure_old_one_reviewed, possible_duplicate_message, rule, stock_json, stock_requested,
 };
 use crate::application::repositories::traits::ticket_repository::{
     Admission, PossibleDuplicate, TicketRepository,
@@ -131,6 +131,9 @@ impl RepostTicketUseCase {
             events,
             ..
         } = reposted(actor, ticket, harvest_id, &aliases)?;
+        if !events.is_empty() {
+            ensure_note_without_supplies(self.ticket_repository.as_ref(), actor, &ticket).await?;
+        }
         action.before = Some(before);
         if !compared.is_empty()
             && let Some(after) = action.after.as_mut()

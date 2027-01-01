@@ -158,23 +158,32 @@ pub async fn find_note_reading(
     }))
 }
 
-/// The id and the number of the received note tied to the ticket.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct NoteOfTicket {
+    pub id: Uuid,
+    pub number: String,
+    /// The purchase of supplies the note is linked to.
+    pub input_purchase_id: Option<Uuid>,
+}
+
+/// The received note tied to the ticket.
 pub async fn find_note_of_ticket(
     pool: &PgPool,
     company_id: Uuid,
     ticket_id: Uuid,
-) -> Result<Option<(Uuid, String)>, UseCaseError> {
+) -> Result<Option<NoteOfTicket>, RepositoryError> {
     Ok(sqlx::query_as(
-        "SELECT i.id, i.number
+        "SELECT i.id, i.number, o.operation_id AS input_purchase_id
          FROM fiscal.invoice_tickets t
          JOIN fiscal.invoices i ON i.id = t.invoice_id
+         LEFT JOIN fiscal.invoice_operations o
+           ON o.invoice_id = i.id AND o.operation = 'input_purchase'
          WHERE t.company_id = $1 AND t.ticket_id = $2 AND i.deleted_at IS NULL",
     )
     .bind(company_id)
     .bind(ticket_id)
     .fetch_optional(pool)
-    .await
-    .map_err(RepositoryError::from)?)
+    .await?)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

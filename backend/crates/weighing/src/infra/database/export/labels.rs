@@ -127,6 +127,7 @@ pub fn stock_rejection(code: &str) -> &str {
         "product_unit_not_kilogram" => "Produto não está em quilos",
         "movement_not_found" => "Movimento não encontrado",
         "possible_duplicate" => "Possível duplicado",
+        "ticket_note_has_purchase" => "Nota com compra de insumos",
         "awaiting_approval" => "Esperando aprovação",
         "approval_refused" => "Recusado na aprovação",
         "application_required" => "Só sai por aplicação",

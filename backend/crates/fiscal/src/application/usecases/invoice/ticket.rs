@@ -166,6 +166,7 @@ impl TieTicketUseCase {
                     finance: self.finance.clone(),
                     actor,
                     idle_ticket: None,
+                    removed_ticket: None,
                 });
             self.invoice_repository
                 .save_ticket(
