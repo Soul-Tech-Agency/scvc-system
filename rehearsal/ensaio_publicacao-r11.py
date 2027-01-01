@@ -10,6 +10,7 @@ import datetime as dt
 import importlib.util
 import sys
 import time
+from decimal import Decimal
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -19,10 +20,11 @@ _spec.loader.exec_module(r10)
 r9, r7, r1 = r10.r9, r10.r7, r10.r1
 Parada, T, MOTIVO = r10.Parada, r10.T, r10.MOTIVO
 
-r7.NOVA = "2e7cc11da9cf605d0bb2a1aee9cea3b29ebec58a"
+r7.NOVA = "e8f9e6c54aac010912dc233b58a5936e93d092b5"
 r7.VOLTA = "799fed04dbc78ef9ccd7eb67f6a2d55a7d232716"
 
 TABELA, LIGACAO = "finance.input_purchase_fiscal_notes", "InputPurchaseOpenedFromNote"
+COPIA = "finance.fiscal_notes"
 TEM_COMPRA, TEM_TICKET, TICKET_PRESO = "invoice_has_purchase", "invoice_has_ticket", "ticket_note_has_purchase"
 REPETIDA, VENDA_COMPRADA = "possible_duplicate_title", "invoice_sale_has_purchase"
 ITENS = (
@@ -93,6 +95,44 @@ class Estado(r10.Estado):
             "tractor_plate": f"KLM{n}N2{n}", "reason": "paper_ticket"}, empresa=self.f)["id"]
         self.espera(120, "o ticket no estoque", lambda: self.ticket_lancado(self.f, ticket))
         return ticket
+
+    # ---------- o que o proprio ensaio muda entre uma leitura e a outra ----------
+
+    def perdas(self, antes, depois):
+        """A nota 504 e a unica que pode mudar: de sem ligacao para a compra dela, quando o aviso preso chega."""
+        linhas = dict(antes.get(COPIA, {}))
+        for chave, linha in linhas.items():
+            agora = depois.get(COPIA, {}).get(chave, {})
+            if (linha["invoice_id"] == self.nfes.get(504) and linha["operation"] is linha["operation_id"] is None
+                    and (agora.get("operation"), agora.get("operation_id")) == (
+                        "input_purchase", self.compras_de_nfe.get(504))):
+                linhas[chave] = {**linha, "operation": agora["operation"], "operation_id": agora["operation_id"]}
+        return super().perdas({**antes, COPIA: linhas} if linhas else antes, depois)
+
+    def abre_tudo(self):
+        return self.sem_o_que_muda(super().abre_tudo())
+
+    def sem_o_que_muda(self, vieram):
+        """O saldo do ticket preso sem as contagens de `grava_mais`, e, com o aviso da nota 504 ainda na fila, a
+        sugestao de ligar a nota a propria compra, que a volta da e a nova nao. O resto e comparado como veio."""
+        contado = sum(int(quantos) for e, _, _, quantos in self.gravados if e == self.f) // 1_000
+        for (n, endereco), (codigo, corpo) in vieram.items():
+            caminho = endereco.split("?")[0]
+            if n or codigo != 200:
+                continue
+            if caminho == "/tickets/refused":
+                for linha in corpo["data"]:
+                    if linha["ticket"]["id"] == self.preso and linha["balance_kg"] is not None:
+                        linha.update({campo: str(Decimal(linha[campo]) - contado)
+                                      for campo in ("balance_kg", "balance_after_kg")})
+            elif 504 in self.nfes and caminho == f"/invoices/{self.nfes[504]}" and self.sugere_a_propria(corpo["data"]):
+                corpo["data"]["link_suggestion"] = None
+        return vieram
+
+    def sugere_a_propria(self, nota):
+        sugestao = nota["link_suggestion"] or {}
+        return (nota["operation"], sugestao.get("kind"), sugestao.get("id")) == (
+            None, "input_purchase", self.compras_de_nfe.get(504))
 
     # ---------- a nota e a compra dela ----------
 
@@ -313,7 +353,10 @@ class Estado(r10.Estado):
     def volta_aviso(self):
         self.sql(f"UPDATE outbox.events SET next_attempt_at = now() WHERE event_type = '{LIGACAO}'")
         time.sleep(30)
-        self.confere(V_AVISO, self.aviso_parado(), "meio minuto depois, igual")
+        erros = self.aviso_parado()
+        if not self.sugere_a_propria(nota := self.api("GET", f"/invoices/{self.nfes[504]}", empresa=self.f)):
+            erros.append(f"a página da nota sugere {nota['link_suggestion']}, e não a compra dela")
+        self.confere(V_AVISO, erros, "meio minuto depois, igual; a página da nota sugere a própria compra")
 
     def volta_limites(self):
         """O que volta-r21.md diz que a volta aceita, para ninguem descobrir depois."""
@@ -366,6 +409,40 @@ r7.ESCRITAS["nova"] += (r7.rotas("post", "/invoices", "/contracts", "/tickets/{i
 r7.ESCRITAS["volta"] += r7.rotas("post", "/tickets/{id}/repost") + r7.rotas("patch", "/invoices/{id}")
 
 
+def autoteste_do_que_muda():
+    e = Estado.__new__(Estado)
+    e.f, e.preso, e.nfes, e.compras_de_nfe = "e", "t", {504: "n", 602: "v"}, {504: "c", 602: "d"}
+    e.gravados = [("e", "", "", 1_000_000), ("outra", "", "", 9_000_000)]
+
+    def foto(nota, *ligacao):
+        return {COPIA: {nota: {"invoice_id": nota, "operation": ligacao[0], "operation_id": ligacao[1],
+                               "source_version": 1, "updated_at": ""}}}
+
+    solta, ligada = (None, None), ("input_purchase", "c")
+    for nota, antes, depois, passa in (
+            ("n", solta, ligada, True), ("n", solta, solta, True), ("n", solta, ("input_purchase", "d"), False),
+            ("n", ("input_purchase", "d"), ligada, False), ("v", solta, ("input_purchase", "d"), False)):
+        assert (not e.perdas(foto(nota, *antes), foto(nota, *depois))) == passa, (nota, antes, depois)
+
+    def recusados(ticket, saldo):
+        return {(0, "/tickets/refused?per_page=100"): (200, {"data": [
+            {"ticket": {"id": ticket}, "balance_kg": saldo, "balance_after_kg": saldo}]})}
+
+    def saldo(ticket):
+        return e.sem_o_que_muda(recusados(ticket, "5000.5"))[0, "/tickets/refused?per_page=100"][1]["data"][0]
+
+    assert (saldo("t")["balance_kg"], saldo("t")["balance_after_kg"], saldo("u")["balance_kg"]) == (
+        "4000.5", "4000.5", "5000.5")
+
+    def sugestao(nota, operacao, compra):
+        veio = e.sem_o_que_muda({(0, f"/invoices/{nota}"): (200, {"data": {
+            "operation": operacao, "link_suggestion": {"kind": "input_purchase", "id": compra}}})})
+        return veio[0, f"/invoices/{nota}"][1]["data"]["link_suggestion"]
+
+    assert sugestao("n", None, "c") is None
+    assert sugestao("n", None, "d") and sugestao("n", "sale", "c") and sugestao("v", None, "d")
+
+
 def autoteste():
     r9.autoteste_da_rede()
     r9.autoteste_da_comparacao()
@@ -377,6 +454,7 @@ def autoteste():
     lido = {no.tag.split("}")[1]: no.text for no in nota.iter()}
     assert lido["refNFe"] == r9.chave_da_nota(dia, 601) and len(lido["refNFe"]) == 44
     assert (lido["vNF"], lido["CFOP"], lido["nNF"]) == ("5000.05", "5117", "602")
+    autoteste_do_que_muda()
     print("autoteste 11: certo")
 
 
