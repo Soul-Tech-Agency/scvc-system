@@ -5557,6 +5557,7 @@ async fn a_direct_recompute_leaves_a_guide_paid_in_part_as_it_is_and_answers_the
         .await;
 
     for answer in [&dry["data"], &applied["data"]] {
+        assert!(answer.get("guides").is_none());
         assert_eq!(answer["items"].as_array().unwrap().len(), 1);
         assert_eq!(answer["items"][0]["purchase_id"], moved["id"]);
         assert_eq!(answer["items"][0]["outcome"], "held_leaving_settled");

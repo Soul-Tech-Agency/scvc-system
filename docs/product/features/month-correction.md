@@ -1,6 +1,6 @@
 # Correcting the month of a purchase's withheld tax (backlog #172)
 
-**Status:** slices 1 and 2 built (2026-12-30), for the big release; slices 3 to 5 wait for the guides (#155); no new question for the owner · **Track:** Full (money) · **Modules:** frontend (`finance`), then `finance` · **Company kinds:** grain merchant (a farm withholds nothing) · **Input:** user, 2026-12-29 (FIS-14, FIS-15, FIS-P4) · **Known as:** F7 in the guides' spec, which leaves it out ([What F7 will need](withholding-guides-history.md#what-f7-will-need)) · **Rules:** [Moves, Recompute](../../../backend/crates/finance/docs/withholdings.md#moves)
+**Status:** slices 1 and 2 built (2026-12-30), for the big release; slices 3 and 4 built (2027-01-01), behind the two switches of the guides (#155), off; slice 5, the screen, waits for both on; no new question for the owner · **Track:** Full (money) · **Modules:** frontend (`finance`), then `finance` · **Company kinds:** grain merchant (a farm withholds nothing) · **Input:** user, 2026-12-29 (FIS-14, FIS-15, FIS-P4) · **Known as:** F7 in the guides' spec, which leaves it out ([What F7 will need](withholding-guides-history.md#what-f7-will-need)) · **Rules:** [Moves, Recompute](../../../backend/crates/finance/docs/withholdings.md#moves)
 
 All names and figures here are invented. The Funrural is 1,63%.
 
@@ -80,7 +80,7 @@ The guide of 11/2026 has João's R$ 163,00 and Ana's R$ 326,00: R$ 489,00. The g
 
 ## What exists, and what an older version does
 
-Slices 1 and 2 store nothing new and have no migration; purchases that wait today only gain the right sentence, and none moves until the owner applies. Slices 3 to 5 write only what #155 writes (the reversal `withholding_left_month` and the second guide), which its release 2 already reads: they go live only after its two switches are on, so they need no reading release of their own. This feature replaces no database check or index. #155 does: its part 4 must replace `offsets_reason_code_check` to accept that reason code, and no approval of the owner for it was found on 2026-12-30; the index of its part 10 he approved (G-5).
+Slices 1 and 2 store nothing new and have no migration; purchases that wait today only gain the right sentence, and none moves until the owner applies. Slices 3 to 5 write only what #155 writes (the reversal `withholding_left_month` and the second guide), which its release 2 already reads: they go live only after its two switches are on, so they need no reading release of their own. The one thing new is a guide with a payment and a reversal by the owner's move: the older version already reads what was paid, what was reversed and what is left of each guide, whatever came first. This feature replaces no database check or index. #155 does: its part 4 must replace `offsets_reason_code_check` to accept that reason code, and no approval of the owner for it was found on 2026-12-30; the index of its part 10 he approved (G-5).
 
 ## Notes for the Architect
 
@@ -94,8 +94,8 @@ Slices 1 and 2 store nothing new and have no migration; purchases that wait toda
 |---|---|---|---|
 | 1 | The month and the reason, on the purchase and on the list (AC-1, AC-2) | frontend | nothing |
 | 2 | Simulate and apply from the purchase and in an open month (AC-3 to AC-8) | frontend | 1 |
-| 3 | The forced simulation, guide by guide (AC-9 to AC-13, reading) | `finance` | #155, parts 4, 5, 8 and 10 |
-| 4 | The forced application (AC-9 to AC-15, writing) | `finance` | 3 |
+| 3 | Built: the forced simulation, guide by guide (AC-9 to AC-13, reading) | `finance` | #155, parts 4, 5, 8 and 10 |
+| 4 | Built: the forced application (AC-9 to AC-15, writing) | `finance` | 3 |
 | 5 | "Corrigir mesmo com guia paga", with the reason | frontend | 4 and both switches on |
 
 **Out of scope:** typing a month by hand; crediting or offsetting a guide paid too much (accountant, C-2 of #155); how a second guide of an overdue month is paid (C-1); moving by itself into a paid month (Q-1 of #155, still with the owner).

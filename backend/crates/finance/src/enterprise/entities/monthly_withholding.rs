@@ -54,6 +54,15 @@ pub fn describe(tax_name: &str, month: NaiveDate) -> String {
     format!("{tax_name} retido em {}", format_month(month))
 }
 
+/// What tells a guide of a month from its first one, in its description.
+pub fn guide_suffix(number: usize) -> String {
+    if number > 1 {
+        format!(" (guia {number})")
+    } else {
+        String::new()
+    }
+}
+
 /// One of a month's payables to the government (guias).
 #[derive(Debug, Clone)]
 pub struct MonthGuide {
@@ -84,6 +93,13 @@ impl MonthGuide {
     /// first one even when it no longer is (AC-48).
     pub fn loses_by_reversal(&self, active: bool) -> bool {
         (active || self.reversed > 0) && !self.has_payment()
+    }
+
+    /// The same for a move between months: `forced`, by the owner, what leaves one with a payment is
+    /// a reversal too, of what it still owes (G-3).
+    pub fn moves_by_reversal(&self, active: bool, forced: bool) -> bool {
+        self.loses_by_reversal(active)
+            || (forced && (active || self.reversed > 0) && !self.title.is_reimbursed())
     }
 
     /// Whether `value` can leave it: by a reversal, all it still has.
