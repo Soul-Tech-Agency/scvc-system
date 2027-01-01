@@ -92,6 +92,7 @@ describe("what the server writes in the history", () => {
         "staff.partner_purged",
         "inventory.movement.reverse_ticket_stock",
         "weighing.ticket.possible_duplicate",
+        "weighing.ticket.note_has_purchase",
         "printable_forms.template.draft.start",
       ]),
     );

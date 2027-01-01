@@ -255,7 +255,9 @@ function SituationNotice({
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
           <AlertDescription className="flex flex-col gap-1 [&_p:not(:last-child)]:mb-0">
-            <p>O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket.</p>
+            {cause.fix === "note" ? null : (
+              <p>O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket.</p>
+            )}
             <p>{cause.text}</p>
             {cause.code ? <p>{`Código: ${cause.code}`}</p> : null}
           </AlertDescription>

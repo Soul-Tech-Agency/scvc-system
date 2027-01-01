@@ -156,6 +156,33 @@ describe("RefusedLoadsPage", () => {
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
+  it("sends to the note, not to the repost, the load whose note has a purchase, and leaves it out of the many", async () => {
+    const other = "01960000-0000-7000-8000-00000000e0a1";
+    const held = anEntry();
+    serveStock([
+      { ...held, ticket: { ...held.ticket, stock_rejection: "ticket_note_has_purchase" } },
+      aLoad({ ticket: { id: other, scale_code: "48214" } }),
+    ]);
+    renderPage(<RefusedLoadsPage />);
+
+    const row = (await screen.findByRole("link", { name: "48213" })).closest("tr") as HTMLElement;
+    expect(row).toHaveTextContent("Quando foi recusada: a nota do ticket já tinha uma compra de insumos, que dá entrada no estoque.");
+    expect(row).toHaveTextContent(
+      "Desligue a nota do ticket (na página da nota, “Mais ações” e “Desligar do ticket”). Depois, abra o ticket e relance.",
+    );
+    expect(row).not.toHaveTextContent("código");
+    expect(within(row).getByRole("link", { name: "Abrir ticket 48213" })).toHaveAttribute(
+      "href",
+      `/balanca/tickets/${TICKET_ID}`,
+    );
+    expect(within(row).queryByRole("button", { name: /^Relançar/ })).not.toBeInTheDocument();
+    expect(within(row).queryByRole("checkbox")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Marcar todas" }));
+    expect(screen.getByRole("checkbox", { name: "Marcar o ticket 48214" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Relançar 1 marcada" })).toBeEnabled();
+  });
+
   it("asks nothing without ticket:read and shows the forbidden state when the API refuses", async () => {
     const stock = serveStock([aLoad()]);
     const { unmount } = renderPage(<RefusedLoadsPage />, { membership: restrictedTo("stock_balance:read") });

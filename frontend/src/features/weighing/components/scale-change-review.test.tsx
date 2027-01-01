@@ -141,6 +141,49 @@ describe("ScaleReviewPage, Alterações", () => {
     expect(within(dialog).queryByText(/continua emitida/)).not.toBeInTheDocument();
   });
 
+  it.each<[string, "posted" | "rejected", boolean, number]>([
+    ["warns, on a posted ticket with a note,", "posted", true, 1],
+    ["says nothing, on a ticket with no note,", "posted", false, 0],
+    ["says nothing, on a ticket out of the stock,", "rejected", true, 0],
+  ])("%s that a purchase of the note keeps it out of the stock", async (_what, stock_status, tied, sentences) => {
+    serveSummary();
+    serveScales([aScale()]);
+    serveTickets(() => [aB3Ticket({ stock_status, scale_change: aScaleChange() })]);
+    const links = serveLinks(tied ? [{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }] : []);
+    const { queryClient } = renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
+    await waitFor(() => expect(links.reads).toBe(1));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(
+      within(dialog).queryAllByText(
+        "Se ela já tiver uma compra de insumos, o ticket sai do estoque e não volta: a compra é que dá entrada na mercadoria.",
+      ),
+    ).toHaveLength(sentences);
+  });
+
+  it("keeps the API's message in the dialog when the note already has a purchase", async () => {
+    serveSummary();
+    serveScales([aScale()]);
+    serveTickets(() => [aB3Ticket({ stock_status: "rejected", scale_change: aScaleChange() })]);
+    serveLinks([]);
+    const message = "Uma nota ligada a este ticket já tem uma compra de insumos, que dá entrada no estoque.";
+    server.use(
+      b3Http.post("/tickets/{id}/scale-change/apply", ({ response }) =>
+        response(422).json(errorBody("ticket_note_has_purchase", message)),
+      ),
+    );
+    renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Conferido no papel");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Aceitar" }));
+
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+  });
+
   it("keeps the dialog open with the API's message and Atualizar on scale_change_not_in_review", async () => {
     serveSummary();
     serveScales([aScale()]);

@@ -15,6 +15,8 @@ export const UNDO_LABEL = "Desfazer lançamento";
 export const AGREE_LABEL = "Eu concordo, desfazer";
 export const NOTHING_LINKED = "Nada está ligado a este ticket.";
 export const NOTE_STAYS = "A nota continua ligada ao ticket.";
+export const IF_NOTE_HAS_PURCHASE =
+  "Se ela já tiver uma compra de insumos, o ticket sai do estoque e não volta: a compra é que dá entrada na mercadoria.";
 export const LINKS_ERROR = "Não foi possível ver o que está ligado a este ticket.";
 
 export type LinksQuery = ReturnType<typeof useTicketLinks>;
@@ -31,10 +33,15 @@ function receivedNoteOf(links: LinksQuery) {
   return links.data?.data.find(({ kind, detail }) => kind === "nfe" && !detail);
 }
 
-export function NoteStays({ links }: { links: LinksQuery }) {
+export function NoteStays({ links, leavesStock = false }: { links: LinksQuery; leavesStock?: boolean }) {
   const note = receivedNoteOf(links);
   if (!note) return null;
-  return <p role="status">{note.reference ? `A nota ${note.reference} continua ligada ao ticket.` : NOTE_STAYS}</p>;
+  return (
+    <>
+      <p role="status">{note.reference ? `A nota ${note.reference} continua ligada ao ticket.` : NOTE_STAYS}</p>
+      {leavesStock ? <p role="status">{IF_NOTE_HAS_PURCHASE}</p> : null}
+    </>
+  );
 }
 
 export function UndoLinks({ links }: { links: LinksQuery }) {

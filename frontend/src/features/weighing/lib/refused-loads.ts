@@ -19,12 +19,14 @@ import {
   ticketHref,
 } from "./labels";
 import { REMOVALS_HREF, SEE_REMOVALS } from "./scale-removal";
-import { participantOf, rejectionCause } from "./ticket-view";
+import { NOTE_HAS_PURCHASE, participantOf, rejectionCause } from "./ticket-view";
 
 export const REPOST_MANY_ACTIVE: boolean = true;
 
 const NO_BALANCE = "insufficient_stock";
 const UNKNOWN_BLOCKER = "Não dá para relançar agora. Abra o ticket para ver o motivo.";
+const NOTE_BLOCKER =
+  "Desligue a nota do ticket (na página da nota, “Mais ações” e “Desligar do ticket”). Depois, abra o ticket e relance.";
 const SAME_AS_THE_CAUSE: readonly string[] = ["product_not_found", "product_unit_not_kilogram", "owner_not_found"];
 const BLOCKERS: Readonly<Record<string, string>> = {
   awaiting_links: "Confira o produto e o produtor, vincule ou corrija, e relance.",
@@ -79,6 +81,9 @@ export function loadView(load: RefusedLoad, waiting: readonly Ticket[] = [], can
   }
   if (!load.can_repost && !(month && lacksBalance(load))) {
     return { canRepost: false, text: blockerText(load.repost_blocker, ticket, canRegister), link: ticketLink(ticket) };
+  }
+  if (ticket.stock_rejection === NOTE_HAS_PURCHASE) {
+    return { canRepost: false, text: NOTE_BLOCKER, link: ticketLink(ticket) };
   }
   if (month && waitsForMonth(ticket)) return { canRepost: false, text: waitingText(month), link: null };
   const sent = waiting.find(({ product }) => product?.product_id === ticket.product?.product_id);

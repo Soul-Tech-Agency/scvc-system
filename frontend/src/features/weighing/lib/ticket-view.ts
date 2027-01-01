@@ -7,7 +7,9 @@ import { isManualTicket } from "./manual-ticket";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import { IN_STOCK_STATUSES, missingStockText, type PartnerType } from "./labels";
 
-export type RejectionFix = "product" | "producer" | "correct" | "manual" | null;
+export type RejectionFix = "product" | "producer" | "correct" | "manual" | "note" | null;
+
+export const NOTE_HAS_PURCHASE = "ticket_note_has_purchase";
 
 export type RejectionCause = {
   text: string;
@@ -61,6 +63,11 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
     text: "Possível duplicado de outro ticket. Confira antes de lançar.",
     short: "possível duplicado de outro ticket.",
     fix: null,
+  },
+  [NOTE_HAS_PURCHASE]: {
+    text: "O ticket não entrou porque a nota dele já tinha uma compra de insumos, que dá entrada no estoque. Para ele entrar, desligue a nota (na página da nota, “Mais ações” e “Desligar do ticket”) e depois relance.",
+    short: "a nota do ticket já tinha uma compra de insumos, que dá entrada no estoque.",
+    fix: "note",
   },
 };
 
