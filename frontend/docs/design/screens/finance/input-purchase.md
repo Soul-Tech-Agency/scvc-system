@@ -179,3 +179,12 @@ None (no feature spec). Derived from `InputPurchase` and the stock: the purchase
 - The nota's XML or PDF is attached in `fiscal` (#11): the block "Notas fiscais" above lists them and opens the attach form. The "Nota" row of "A compra" is still the number typed in the purchase (`invoice_number`).
 
 **Troca por insumos (barter, #60 slice 1):** the line "Troca" (the contract that pays this purchase in sacas) is specified in `contract-barter.md`.
+
+## Registered from a note (#184, slice 6)
+
+`docs/product/features/note-to-stock-and-contracts.md`, AC-9, AC-15 and AC-19, as on the grain purchase (`purchase.md`, "Notas fiscais"). For who has `invoice:read`:
+
+- **"Notas fiscais":** until the list brings the note, the block says "Ligando a nota 5120…" (`role="status"`), never that there is none. A canceled purchase doesn't say it.
+- **"Nota"** in "A compra" is the number, as a link to the note's page once it is linked. Without `invoice:read`, the number as text.
+- **"Estornar compra":** the dialog adds "A nota 5120 fica livre para outra compra ou conta." (**proposed**), only when the purchase will be canceled, since one left Desfeita keeps its note.
+- **Needs from the server:** the note that opened the purchase (its id and number), as `fiscal_note` of the grain purchase.
