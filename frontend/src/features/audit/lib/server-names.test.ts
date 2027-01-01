@@ -40,7 +40,7 @@ const SHOWN_AS_THEY_COME = [
   "lines", "next_number", "next_production_number", "number", "paid", "pay_day", "payable_version",
   "payment_term_days", "position", "producer_payment_business_days", "receivable", "received_tickets",
   "received_with_two_moistures", "reported", "retention_days", "row", "series", "share",
-  "shortfall_charge_term_business_days", "template_version", "third_parties", "titles", "version", "weekdays",
+  "shortfall_charge_term_business_days", "template_version", "third_parties", "titles", "unit", "version", "weekdays",
   "width", "withheld",
 ];
 
