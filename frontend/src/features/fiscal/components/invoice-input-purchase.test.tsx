@@ -147,6 +147,8 @@ describe("Registrar compra de insumos a partir da nota (#184, AC-1)", () => {
     ["a note linked to a freight", received({ operation: "freight", operation_id: OTHER_ID })],
     ["a note with a purchase of grain", received({ purchase: { ...fromNote, status: "pending" } })],
     ["a note linked by hand to one of supplies", linked(byHand)],
+    ["an entry its issuer issued", received({ is_entry: true })],
+    ["a note tied to a ticket", received({ ticket })],
   ])("isn't offered on %s", async (_case, note) => {
     serve(note);
     renderPage(<InvoicePage id={ID} />, farm);
@@ -154,6 +156,22 @@ describe("Registrar compra de insumos a partir da nota (#184, AC-1)", () => {
     await loaded();
     expect(options()).toBeNull();
     expect((await openMenu()).queryByRole("menuitem", { name: SUPPLIES })).toBeNull();
+  });
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    ["an entry its issuer issued, which opens no purchase", { is_entry: true }, [BILL, LINK]],
+    ["a note tied to a ticket, which only the supplies refuse", { ticket }, [GRAIN, BILL, LINK]],
+    ["an exit", { is_entry: false }, [GRAIN, SUPPLIES, BILL, LINK]],
+    ["a note whose XML can't be read", { is_entry: null }, [GRAIN, SUPPLIES, BILL, LINK]],
+  ])("in a grain merchant, on %s, offers what its forms accept", async (_case, extra, expected) => {
+    serve(received({ duplicatas, ...extra }));
+    renderPage(<InvoicePage id={ID} />);
+
+    await loaded();
+    expect(offered()).toEqual(expected);
+    const menu = await openMenu();
+    expect(menu.queryAllByRole("menuitem", { name: GRAIN })).toHaveLength(expected.includes(GRAIN) ? 1 : 0);
+    expect(menu.queryAllByRole("menuitem", { name: SUPPLIES })).toHaveLength(expected.includes(SUPPLIES) ? 1 : 0);
   });
 
   it("completes the sentence of the contract on a note for future delivery", async () => {

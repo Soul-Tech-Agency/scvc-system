@@ -5,7 +5,18 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Plus, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -171,6 +182,8 @@ const EMPTY_ITEM: InputPurchaseItemInput = {
   fromPackages: false,
   cost: null,
 };
+
+const SUPPLIER_TOTAL_FIELDS = ["items", "freight", "freightValue"] as const;
 
 const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
   codes: {
@@ -374,6 +387,285 @@ function PackagesField({
   );
 }
 
+const describedBy = (base: string | undefined, ...extra: string[]) =>
+  [base, ...extra].filter(Boolean).join(" ") || undefined;
+
+const ItemRow = memo(function ItemRow({
+  form,
+  index,
+  preset,
+  draft,
+  notedPackages,
+  isDesktop,
+  isOnly,
+  helpId,
+  totalId,
+  onRemove,
+  onSpeak,
+}: {
+  form: PurchaseForm;
+  index: number;
+  preset: Preset | null;
+  draft: InputPurchaseDraft | null;
+  notedPackages: Readonly<Record<string, number | null>>;
+  isDesktop: boolean;
+  isOnly: boolean;
+  helpId: string;
+  totalId: string;
+  onRemove: (index: number) => void;
+  onSpeak: (text: string) => void;
+}) {
+  const item: InputPurchaseItemInput | undefined = useWatch({ control: form.control, name: `items.${index}` });
+  const packageGramsOf = (each: InputPurchaseItemInput | undefined): number | null =>
+    (each?.packageGrams === undefined ? notedPackages[each?.product ?? ""] : each.packageGrams) ?? null;
+  const notedItemOf = (each: InputPurchaseItemInput | undefined) =>
+    each?.noteItem === undefined ? undefined : draft?.items[each.noteItem];
+  const live = () => index < form.getValues("items").length;
+  const noted = notedItemOf(item);
+  const notedId = `${helpId}-noted-${index}`;
+  const unit = item?.unit ?? null;
+  const quantity = typeof item?.quantity === "number" ? item.quantity : null;
+  const cost = typeof item?.cost === "number" ? item.cost : null;
+  const perUnit = unit ? unitCost(cost, quantity, unit) : null;
+  const perUnitId = `${helpId}-per-${index}`;
+  const packageGrams = packageGramsOf(item);
+  const packages = wholePackages(quantity, packageGrams);
+  const perPackage = unitCost(cost, packages, "un");
+  const packagesId = `${helpId}-packages-${index}`;
+  const perPackageId = `${packagesId}-per`;
+  const ofItem = <span className="sr-only">{`do item ${index + 1}`}</span>;
+
+  const typePackages = (grams: number | null) => {
+    if (grams !== null && !Number.isSafeInteger(grams)) return;
+    form.setValue(`items.${index}.fromPackages`, grams !== null);
+    form.setValue(`items.${index}.quantity`, grams, { shouldDirty: true, shouldValidate: grams !== null });
+    onSpeak(grams === null ? "" : `Item ${index + 1}: ${formatQuantity(grams, "kg")}`);
+  };
+
+  const leavePackages = () => {
+    const name = `items.${index}.quantity` as const;
+    form.setValue(name, form.getValues(name), { shouldTouch: true, shouldValidate: true });
+  };
+
+  const productField = (
+    <FormField
+      control={form.control}
+      name={`items.${index}.product`}
+      hideLabel={isDesktop}
+      label={<>Produto {ofItem}</>}
+      errorHint={(type) => (type === "product_is_grain" ? INPUT_PURCHASE_FORM_TEXTS.grainHint : null)}
+      note={
+        noted ? (
+          <span id={notedId} className="wrap-anywhere">
+            {notedItemText(noted)}
+            {noted.is_grain && item?.product === null ? (
+              <span className="block">{INPUT_PURCHASE_FORM_TEXTS.grain}</span>
+            ) : null}
+          </span>
+        ) : undefined
+      }
+      render={({ field, controlProps }) => (
+        <ProductCombobox
+          {...controlProps}
+          ref={field.ref}
+          value={field.value}
+          createInNewTab={draft !== null}
+          optionState={(product) =>
+            product.category === "grain" ? { disabled: true, note: INPUT_PURCHASE_FORM_TEXTS.grain } : undefined
+          }
+          onChange={(next, product) => {
+            const current = form.getValues(`items.${index}`);
+            const nextUnit = product ? productUnitSymbol(product.unit) : null;
+            const nextGrams = product?.package_grams ?? null;
+            if (nextUnit !== current.unit || (current.fromPackages && nextGrams !== packageGramsOf(current))) {
+              const converted = notedQuantity(notedItemOf(current), nextUnit);
+              form.setValue(`items.${index}.unit`, nextUnit);
+              form.setValue(`items.${index}.quantity`, converted, { shouldValidate: converted !== null });
+              if (converted !== null && nextUnit) {
+                form.setValue(`items.${index}.fromPackages`, false);
+                onSpeak(`Item ${index + 1}: ${formatQuantity(converted, nextUnit)}`);
+              } else if (current.fromPackages && nextUnit) {
+                onSpeak(`Item ${index + 1}: ${INPUT_PURCHASE_FORM_TEXTS.quantityCleared}`);
+              }
+            }
+            form.setValue(`items.${index}.packageGrams`, nextGrams);
+            field.onChange(next);
+          }}
+          onBlur={rowBlur(field.onBlur, live)}
+        />
+      )}
+    />
+  );
+
+  const quantityField = (
+    <div className="flex flex-col gap-1">
+      <FormField
+        control={form.control}
+        name={`items.${index}.quantity`}
+        hideLabel={isDesktop}
+        note={
+          unit && item?.fromPackages && quantity === null
+            ? INPUT_PURCHASE_FORM_TEXTS.quantityCleared
+            : item?.fromRequest
+              ? requestQuantityNote(preset, unit)
+              : noted && unit
+                ? notConvertedText(noted, unit)
+                : undefined
+        }
+        label={<>Quantidade {ofItem}</>}
+        render={({ field, controlProps }) =>
+          unit ? (
+            <QuantityInput
+              {...controlProps}
+              aria-describedby={describedBy(
+                controlProps["aria-describedby"],
+                noted ? notedId : "",
+                perUnit !== null ? perUnitId : "",
+              )}
+              ref={field.ref}
+              name={field.name}
+              unit={unit}
+              value={field.value}
+              onChange={(next) => {
+                if (item?.fromPackages) {
+                  form.setValue(`items.${index}.fromPackages`, false);
+                  onSpeak("");
+                }
+                field.onChange(next);
+              }}
+              onBlur={(event) => {
+                if (event.relatedTarget?.id !== packagesId) rowBlur(field.onBlur, live)();
+              }}
+            />
+          ) : (
+            <Input {...controlProps} ref={field.ref} name={field.name} value="" disabled readOnly />
+          )
+        }
+      />
+      {unit && packageGrams ? (
+        <PackagesField
+          id={packagesId}
+          label={
+            <>
+              {`Embalagens de ${formatQuantity(packageGrams, "kg")}`} {ofItem}
+            </>
+          }
+          value={packages}
+          hasQuantity={item?.quantity != null}
+          describedBy={perPackage === null ? undefined : perPackageId}
+          onChange={(next) => typePackages(next === null ? null : next * packageGrams)}
+          onBlur={(event) => {
+            if (event.relatedTarget?.getAttribute("name") !== `items.${index}.quantity`) {
+              rowBlur(leavePackages, live)();
+            }
+          }}
+        />
+      ) : null}
+      {perUnit !== null && unit ? (
+        <p id={perUnitId} className="text-sm text-muted-foreground">
+          <Money value={perUnit} per={unit} />
+        </p>
+      ) : null}
+      {perPackage !== null ? (
+        <p id={perPackageId} className="text-sm text-muted-foreground">
+          <Money value={perPackage} /> {INPUT_PURCHASE_FORM_TEXTS.perPackage}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const costField = (
+    <FormField
+      control={form.control}
+      name={`items.${index}.cost`}
+      hideLabel={isDesktop}
+      label={<>Custo total {ofItem}</>}
+      description={isDesktop ? undefined : INPUT_PURCHASE_FORM_TEXTS.costHelp}
+      render={({ field, controlProps }) => (
+        <MoneyInput
+          {...controlProps}
+          aria-describedby={describedBy(
+            controlProps["aria-describedby"],
+            noted ? notedId : "",
+            isDesktop ? helpId : "",
+            totalId,
+          )}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={rowBlur(field.onBlur, live)}
+        />
+      )}
+    />
+  );
+
+  const removeButton = isOnly ? null : (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      aria-label={`Remover o item ${index + 1}`}
+      onClick={() => onRemove(index)}
+      className="max-md:h-11 max-md:w-full"
+    >
+      Remover
+    </Button>
+  );
+
+  return isDesktop ? (
+    <TableRow className="hover:bg-transparent">
+      <TableCell className="w-2/5 px-3 py-2 align-top whitespace-normal">{productField}</TableCell>
+      <TableCell className="px-3 py-2 align-top whitespace-normal">{quantityField}</TableCell>
+      <TableCell className="px-3 py-2 align-top whitespace-normal">{costField}</TableCell>
+      <TableCell className="px-3 py-2 text-right align-top">{removeButton}</TableCell>
+    </TableRow>
+  ) : (
+    <li className="flex flex-col gap-3 surface p-3">
+      <p className="text-sm font-medium">{`Item ${index + 1}`}</p>
+      {productField}
+      {quantityField}
+      {costField}
+      {removeButton}
+    </li>
+  );
+});
+
+function ItemsTotal({ form, id, spoken }: { form: PurchaseForm; id: string; spoken: string }) {
+  const totalLine = useRef<HTMLParagraphElement | null>(null);
+  const total = useWatch({ control: form.control, name: "items", compute: (items) => itemsTotal(items ?? []) });
+  const { submitCount } = useFormState({ control: form.control });
+  const totalText = `Total da compra: ${formatMoney(total)}`;
+  const polite = usePoliteText(totalText);
+  const quantityStatus = usePoliteText(spoken);
+  const totalInvalid = submitCount > 0 && total <= 0;
+  useFocusOnSubmit(totalLine, totalInvalid, submitCount);
+  return (
+    <div className="flex flex-col gap-1">
+      <p
+        id={id}
+        ref={totalLine}
+        tabIndex={-1}
+        data-invalid={totalInvalid ? "true" : undefined}
+        className={cn(
+          "rounded-sm font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          totalInvalid && "text-destructive",
+        )}
+      >
+        {totalInvalid ? <CircleAlert aria-hidden="true" className="mr-1.5 inline size-4" /> : null}
+        {totalText}
+      </p>
+      <p role="status" className="sr-only">
+        {polite}
+      </p>
+      <p role="status" className="sr-only">
+        {quantityStatus}
+      </p>
+      {totalInvalid ? <FieldErrorMessage id={`${id}-error`} message={INPUT_PURCHASE_MESSAGES.total} /> : null}
+    </div>
+  );
+}
+
 function ItemsField({
   form,
   preset,
@@ -386,254 +678,44 @@ function ItemsField({
   const canReadProducts = useCan("product:read");
   const helpId = useId();
   const totalId = useId();
-  const totalLine = useRef<HTMLParagraphElement | null>(null);
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" });
-  const items = useWatch({ control: form.control, name: "items" });
-  const { submitCount } = useFormState({ control: form.control });
-  const total = itemsTotal(items ?? []);
-  const totalText = `Total da compra: ${formatMoney(total)}`;
-  const polite = usePoliteText(totalText);
-  const totalInvalid = submitCount > 0 && total <= 0;
-  useFocusOnSubmit(totalLine, totalInvalid, submitCount);
   const [spoken, setSpoken] = useState("");
-  const quantityStatus = usePoliteText(spoken);
 
   const notedProducts = [...new Set((draft?.items ?? []).flatMap(({ product }) => (product ? [product.id] : [])))];
-  const packagings = useQueries({
+  const notedPackages = useQueries({
     queries: notedProducts.map((id) => ({ ...productQueryOptions(id), enabled: canReadProducts })),
+    combine: (results): Record<string, number | null> =>
+      Object.fromEntries(results.map(({ data }, place) => [notedProducts[place], data?.package_grams ?? null])),
   });
-  const packageGramsOf = (item: InputPurchaseItemInput | undefined): number | null =>
-    (item?.packageGrams === undefined
-      ? packagings[notedProducts.indexOf(item?.product ?? "")]?.data?.package_grams
-      : item.packageGrams) ?? null;
-  const notedItemOf = (item: InputPurchaseItemInput | undefined) =>
-    item?.noteItem === undefined ? undefined : draft?.items[item.noteItem];
-  const notedId = (index: number) => `${helpId}-noted-${index}`;
 
-  const live = (index: number) => () => index < form.getValues("items").length;
-
-  const describedBy = (base: string | undefined, ...extra: string[]) =>
-    [base, ...extra].filter(Boolean).join(" ") || undefined;
-
-  const typePackages = (index: number, packageGrams: number, packages: number | null) => {
-    const grams = packages === null ? null : packages * packageGrams;
-    if (grams !== null && !Number.isSafeInteger(grams)) return;
-    form.setValue(`items.${index}.fromPackages`, grams !== null);
-    form.setValue(`items.${index}.quantity`, grams, { shouldDirty: true, shouldValidate: grams !== null });
-    setSpoken(grams === null ? "" : `Item ${index + 1}: ${formatQuantity(grams, "kg")}`);
-  };
-
-  const leavePackages = (index: number) => {
-    const name = `items.${index}.quantity` as const;
-    form.setValue(name, form.getValues(name), { shouldTouch: true, shouldValidate: true });
-  };
-
-  const notedLine = (index: number) => {
-    const noted = notedItemOf(items?.[index]);
-    if (!noted) return undefined;
-    return (
-      <span id={notedId(index)} className="wrap-anywhere">
-        {notedItemText(noted)}
-        {noted.is_grain && items[index].product === null ? (
-          <span className="block">{INPUT_PURCHASE_FORM_TEXTS.grain}</span>
-        ) : null}
-      </span>
-    );
-  };
-
-  const productField = (index: number, hideLabel: boolean) => (
-    <FormField
-      control={form.control}
-      name={`items.${index}.product`}
-      hideLabel={hideLabel}
-      label={
-        <>
-          Produto{" "}
-          <span className="sr-only">{`do item ${index + 1}`}</span>
-        </>
-      }
-      errorHint={(type) => (type === "product_is_grain" ? INPUT_PURCHASE_FORM_TEXTS.grainHint : null)}
-      note={notedLine(index)}
-      render={({ field, controlProps }) => (
-        <ProductCombobox
-          {...controlProps}
-          ref={field.ref}
-          value={field.value}
-          createInNewTab={draft !== null}
-          optionState={(product) =>
-            product.category === "grain" ? { disabled: true, note: INPUT_PURCHASE_FORM_TEXTS.grain } : undefined
-          }
-          onChange={(next, product) => {
-            const item = form.getValues(`items.${index}`);
-            const unit = product ? productUnitSymbol(product.unit) : null;
-            const packageGrams = product?.package_grams ?? null;
-            if (unit !== item.unit || (item.fromPackages && packageGrams !== packageGramsOf(item))) {
-              const noted = notedQuantity(notedItemOf(item), unit);
-              form.setValue(`items.${index}.unit`, unit);
-              form.setValue(`items.${index}.quantity`, noted, { shouldValidate: noted !== null });
-              if (noted !== null && unit) {
-                form.setValue(`items.${index}.fromPackages`, false);
-                setSpoken(`Item ${index + 1}: ${formatQuantity(noted, unit)}`);
-              } else if (item.fromPackages && unit) {
-                setSpoken(`Item ${index + 1}: ${INPUT_PURCHASE_FORM_TEXTS.quantityCleared}`);
-              }
-            }
-            form.setValue(`items.${index}.packageGrams`, packageGrams);
-            field.onChange(next);
-          }}
-          onBlur={rowBlur(field.onBlur, live(index))}
-        />
-      )}
-    />
+  const removeItem = useCallback(
+    (index: number) => {
+      const last = form.getValues("items").length - 1;
+      remove(index);
+      if (draft) setSpoken(`Item ${index + 1} removido.`);
+      const target = Math.max(Math.min(index, last - 1), 0);
+      window.setTimeout(() => form.setFocus(`items.${target}.product`), 0);
+    },
+    [form, remove, draft],
   );
 
-  const quantityField = (index: number, hideLabel: boolean) => {
-    const item = items?.[index];
-    const unit = item?.unit ?? null;
-    const quantity = typeof item?.quantity === "number" ? item.quantity : null;
-    const cost = typeof item?.cost === "number" ? item.cost : null;
-    const perUnit = unit ? unitCost(cost, quantity, unit) : null;
-    const perUnitId = `${helpId}-per-${index}`;
-    const packageGrams = packageGramsOf(item);
-    const noted = notedItemOf(item);
-    const packages = wholePackages(quantity, packageGrams);
-    const perPackage = unitCost(cost, packages, "un");
-    const packagesId = `${helpId}-packages-${index}`;
-    const perPackageId = `${packagesId}-per`;
-    return (
-      <div className="flex flex-col gap-1">
-        <FormField
-          control={form.control}
-          name={`items.${index}.quantity`}
-          hideLabel={hideLabel}
-          note={
-            unit && item?.fromPackages && quantity === null
-              ? INPUT_PURCHASE_FORM_TEXTS.quantityCleared
-              : item?.fromRequest
-                ? requestQuantityNote(preset, unit)
-                : noted && unit
-                  ? notConvertedText(noted, unit)
-                  : undefined
-          }
-          label={
-            <>
-              Quantidade{" "}
-          <span className="sr-only">{`do item ${index + 1}`}</span>
-            </>
-          }
-          render={({ field, controlProps }) =>
-            unit ? (
-              <QuantityInput
-                {...controlProps}
-                aria-describedby={describedBy(
-                  controlProps["aria-describedby"],
-                  noted ? notedId(index) : "",
-                  perUnit !== null ? perUnitId : "",
-                )}
-                ref={field.ref}
-                name={field.name}
-                unit={unit}
-                value={field.value}
-                onChange={(next) => {
-                  if (item?.fromPackages) {
-                    form.setValue(`items.${index}.fromPackages`, false);
-                    setSpoken("");
-                  }
-                  field.onChange(next);
-                }}
-                onBlur={(event) => {
-                  if (event.relatedTarget?.id !== packagesId) rowBlur(field.onBlur, live(index))();
-                }}
-              />
-            ) : (
-              <Input {...controlProps} ref={field.ref} name={field.name} value="" disabled readOnly />
-            )
-          }
-        />
-        {unit && packageGrams ? (
-          <PackagesField
-            id={packagesId}
-            label={
-              <>
-                {`Embalagens de ${formatQuantity(packageGrams, "kg")}`}{" "}
-                <span className="sr-only">{`do item ${index + 1}`}</span>
-              </>
-            }
-            value={packages}
-            hasQuantity={item?.quantity != null}
-            describedBy={perPackage === null ? undefined : perPackageId}
-            onChange={(next) => typePackages(index, packageGrams, next)}
-            onBlur={(event) => {
-              if (event.relatedTarget?.getAttribute("name") !== `items.${index}.quantity`) {
-                rowBlur(() => leavePackages(index), live(index))();
-              }
-            }}
-          />
-        ) : null}
-        {perUnit !== null && unit ? (
-          <p id={perUnitId} className="text-sm text-muted-foreground">
-            <Money value={perUnit} per={unit} />
-          </p>
-        ) : null}
-        {perPackage !== null ? (
-          <p id={perPackageId} className="text-sm text-muted-foreground">
-            <Money value={perPackage} /> {INPUT_PURCHASE_FORM_TEXTS.perPackage}
-          </p>
-        ) : null}
-      </div>
-    );
-  };
-
-  const costField = (index: number, hideLabel: boolean) => (
-    <FormField
-      control={form.control}
-      name={`items.${index}.cost`}
-      hideLabel={hideLabel}
-      label={
-        <>
-          Custo total{" "}
-          <span className="sr-only">{`do item ${index + 1}`}</span>
-        </>
-      }
-      description={hideLabel ? undefined : INPUT_PURCHASE_FORM_TEXTS.costHelp}
-      render={({ field, controlProps }) => (
-        <MoneyInput
-          {...controlProps}
-          aria-describedby={describedBy(
-            controlProps["aria-describedby"],
-            notedItemOf(items?.[index]) ? notedId(index) : "",
-            hideLabel ? helpId : "",
-            totalId,
-          )}
-          ref={field.ref}
-          name={field.name}
-          value={field.value}
-          onChange={field.onChange}
-          onBlur={rowBlur(field.onBlur, live(index))}
-        />
-      )}
+  const rows = fields.map((row, index) => (
+    <ItemRow
+      key={row.id}
+      form={form}
+      index={index}
+      preset={preset}
+      draft={draft}
+      notedPackages={notedPackages}
+      isDesktop={isDesktop}
+      isOnly={fields.length === 1}
+      helpId={helpId}
+      totalId={totalId}
+      onRemove={removeItem}
+      onSpeak={setSpoken}
     />
-  );
-
-  const removeButton = (index: number) =>
-    fields.length > 1 ? (
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-label={`Remover o item ${index + 1}`}
-        onClick={() => {
-          remove(index);
-          if (draft) setSpoken(`Item ${index + 1} removido.`);
-          const target = Math.max(Math.min(index, fields.length - 2), 0);
-          window.setTimeout(() => form.setFocus(`items.${target}.product`), 0);
-        }}
-        className="max-md:h-11 max-md:w-full"
-      >
-        Remover
-      </Button>
-    ) : null;
+  ));
 
   return (
     <FieldSet className="min-w-0 gap-3">
@@ -663,31 +745,12 @@ function ItemsField({
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {fields.map((row, index) => (
-                <TableRow key={row.id} className="hover:bg-transparent">
-                  <TableCell className="w-2/5 px-3 py-2 align-top whitespace-normal">
-                    {productField(index, true)}
-                  </TableCell>
-                  <TableCell className="px-3 py-2 align-top whitespace-normal">{quantityField(index, true)}</TableCell>
-                  <TableCell className="px-3 py-2 align-top whitespace-normal">{costField(index, true)}</TableCell>
-                  <TableCell className="px-3 py-2 text-right align-top">{removeButton(index)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
+            <TableBody>{rows}</TableBody>
           </Table>
         </div>
       ) : (
         <ul aria-label={INPUT_PURCHASE_FORM_TEXTS.items} className="flex flex-col gap-3">
-          {fields.map((row, index) => (
-            <li key={row.id} className="flex flex-col gap-3 surface p-3">
-              <p className="text-sm font-medium">{`Item ${index + 1}`}</p>
-              {productField(index, false)}
-              {quantityField(index, false)}
-              {costField(index, false)}
-              {removeButton(index)}
-            </li>
-          ))}
+          {rows}
         </ul>
       )}
       <div>
@@ -701,44 +764,26 @@ function ItemsField({
           {INPUT_PURCHASE_FORM_TEXTS.add}
         </Button>
       </div>
-      <div className="flex flex-col gap-1">
-        <p
-          id={totalId}
-          ref={totalLine}
-          tabIndex={-1}
-          data-invalid={totalInvalid ? "true" : undefined}
-          className={cn(
-            "rounded-sm font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            totalInvalid && "text-destructive",
-          )}
-        >
-          {totalInvalid ? <CircleAlert aria-hidden="true" className="mr-1.5 inline size-4" /> : null}
-          {totalText}
-        </p>
-        <p role="status" className="sr-only">
-          {polite}
-        </p>
-        <p role="status" className="sr-only">
-          {quantityStatus}
-        </p>
-        {totalInvalid ? (
-          <FieldErrorMessage id={`${totalId}-error`} message={INPUT_PURCHASE_MESSAGES.total} />
-        ) : null}
-      </div>
+      <ItemsTotal form={form} id={totalId} spoken={spoken} />
     </FieldSet>
   );
 }
 
 function NoteDifference({
+  form,
   note,
-  items,
   total,
 }: {
+  form: PurchaseForm;
   note: InputPurchaseDraft["note"];
-  items: readonly InputPurchaseItemInput[];
   total: number;
 }) {
-  const text = items.every(({ cost }) => typeof cost === "number") ? suppliesDifferenceText(note, total) : null;
+  const hasEveryCost = useWatch({
+    control: form.control,
+    name: "items",
+    compute: (items) => items.every(({ cost }) => typeof cost === "number"),
+  });
+  const text = hasEveryCost ? suppliesDifferenceText(note, total) : null;
   const polite = usePoliteText(text ?? "");
   return (
     <div>
@@ -993,16 +1038,17 @@ export function InputPurchaseForm({
   const [enteredStock, setEnteredStock] = useState<string | null>(null);
   const enteredAlert = useRef<HTMLDivElement>(null);
   const [taken, setTaken] = useState(false);
-  const values = useWatch({ control: form.control });
-  const payment = values.payment ?? "installments";
-  const date = values.date ?? today;
-  const items = useWatch({ control: form.control, name: "items" });
-  const freight = useWatch({ control: form.control, name: "freight" });
-  const freightValue = useWatch({ control: form.control, name: "freightValue" });
-  const total = supplierTotal({ items, freight, freightValue });
+  const payment = useWatch({ control: form.control, name: "payment" });
+  const date = useWatch({ control: form.control, name: "date" });
+  const invoice = useWatch({ control: form.control, name: "invoice" });
+  const supplier = useWatch({ control: form.control, name: "supplier" });
+  const total = useWatch({
+    control: form.control,
+    name: SUPPLIER_TOTAL_FIELDS,
+    compute: ([items, freight, freightValue]) => supplierTotal({ items, freight, freightValue }),
+  });
   const overApproval = overApprovalText(total, preset?.approvalFrom);
-  const preview = titleDescriptionPreview(date, values.invoice ?? "");
-  const supplier = values.supplier ?? null;
+  const preview = titleDescriptionPreview(date, invoice);
   const supplierText = draft
     ? noteProducerText({ producer: draft.supplier, issuer_name: draft.issuer_name }, supplier)
     : null;
@@ -1417,7 +1463,7 @@ export function InputPurchaseForm({
         ) : null}
         <ItemsField key={`items-${resetKey}`} form={form} preset={preset} draft={draft} />
         <FreightFields key={`freight-${resetKey}`} form={form} total={total} />
-        {draft ? <NoteDifference note={draft.note} items={items} total={total} /> : null}
+        {draft ? <NoteDifference form={form} note={draft.note} total={total} /> : null}
         {preset?.approvalFrom ? <div role="status">{overApproval ? <WarningNote>{overApproval}</WarningNote> : null}</div> : null}
         <RadioField
           control={form.control}
