@@ -30,11 +30,14 @@ export type ReferencePrice = Schemas["ReferencePrice"];
 export type BillMarkInput = Schemas["BillMarkInput"];
 export type BillMark = Schemas["BillMark"];
 export type TitleShareholderMark = Schemas["TitleShareholderMark"];
+export type ShareholderFarm = Schemas["ShareholderFarm"];
+export type ShareholderFarmInput = Schemas["ShareholderFarmInput"];
 
 export const shareholderKeys = {
   all: [FINANCE_SCOPE, "shareholder-positions"] as const,
   list: () => shareholderListKey,
   detail: (partnerId: string) => [...shareholderKeys.all, "detail", partnerId] as const,
+  farms: () => [...shareholderKeys.all, "farms"] as const,
 };
 
 export { fetchShareholderPositions };
@@ -74,6 +77,14 @@ export async function unmarkBill(id: string, reason: string): Promise<BillMark> 
   ).data;
 }
 
+export async function fetchShareholderFarms(signal?: AbortSignal): Promise<ShareholderFarm[]> {
+  return dataOf(await api.GET("/shareholder-farms", { signal })).data;
+}
+
+export async function setShareholderFarm(body: ShareholderFarmInput): Promise<ShareholderFarm> {
+  return dataOf(await api.PUT("/shareholder-farms", { body })).data;
+}
+
 export function shareholderPositionsQueryOptions() {
   return queryOptions({
     queryKey: shareholderKeys.list(),
@@ -96,6 +107,10 @@ export function useShareholderPosition(partnerId: string, { enabled = true }: { 
   return useQuery({ ...shareholderPositionQueryOptions(partnerId), enabled });
 }
 
+export function useShareholderFarms() {
+  return useQuery({ queryKey: shareholderKeys.farms(), queryFn: ({ signal }) => fetchShareholderFarms(signal) });
+}
+
 function refreshAfterWrite(queryClient: QueryClient, titleId?: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: shareholderKeys.all }),
@@ -116,6 +131,20 @@ export function useSetReferencePrice() {
       if (mayHaveBeenSaved(error)) void refreshAfterWrite(queryClient);
       return refreshPermissionsOnForbidden(queryClient, error);
     },
+  });
+}
+
+export function useSetShareholderFarm() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: setShareholderFarm,
+    onSuccess: (saved) => {
+      queryClient.setQueryData<ShareholderFarm[]>(shareholderKeys.farms(), (farms) =>
+        farms?.map((farm) => (farm.farm_company_id === saved.farm_company_id ? saved : farm)),
+      );
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshAfterWrite(queryClient),
   });
 }
 

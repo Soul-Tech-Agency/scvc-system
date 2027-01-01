@@ -1,6 +1,7 @@
 import { http } from "@/test/msw/http";
 
 import type {
+  ShareholderFarm,
   ShareholderGrainDebtLine,
   ShareholderPaidBillLine,
   ShareholderPayableLine,
@@ -13,6 +14,9 @@ export const shareholderHttp = http;
 export const PARTNER_ID = "0c000000-0000-4000-8000-000000000001";
 export const PARTNER_NAME = "Magno Antônio Moreira Lemos";
 export const MILHO_ID = "0c000000-0000-4000-8000-000000000030";
+export const FARM_ID = "0c000000-0000-4000-8000-000000000040";
+export const JOAO = { partner_id: "0c000000-0000-4000-8000-000000000041", partner_name: "João" };
+export const MARIA = { partner_id: "0c000000-0000-4000-8000-000000000042", partner_name: "Maria" };
 
 export function aSummary(overrides: Partial<ShareholderPositionSummary> = {}): ShareholderPositionSummary {
   return {
@@ -74,6 +78,21 @@ export function aGrainLine(overrides: Partial<ShareholderGrainDebtLine> = {}): S
     reference_value: 19405980,
     ...overrides,
   };
+}
+
+export function aFarm(overrides: Partial<ShareholderFarm> = {}): ShareholderFarm {
+  return {
+    farm_company_id: FARM_ID,
+    farm_name: "Fazenda Exemplo",
+    by_cpf: JOAO,
+    by_cpf_reason: null,
+    choice: null,
+    ...overrides,
+  };
+}
+
+export function aFarmChoice(overrides: Partial<NonNullable<ShareholderFarm["choice"]>> = {}) {
+  return { ...MARIA, in_force: true, linked_by_name: "Ana", linked_at: "2026-12-30T18:00:00Z", ...overrides };
 }
 
 export function aPosition(overrides: Partial<ShareholderPosition> = {}): ShareholderPosition {

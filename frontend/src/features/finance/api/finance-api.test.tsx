@@ -58,6 +58,7 @@ import {
   usePendingWithdrawalCount,
   useUpdateFinanceSettings,
 } from "./settings";
+import { shareholderKeys } from "./shareholder-positions";
 import {
   registerTransaction,
   removeTransaction,
@@ -447,6 +448,6 @@ describe("settings api", () => {
     await update.result.current.mutateAsync({ drying_cleaning_fee_per_sack: 300 });
     expect(bodies).toEqual([{ withdrawal_markup_per_sack: 1_200 }, { drying_cleaning_fee_per_sack: 300 }]);
     expect(client.getQueryData(financeSettingsKeys.detail())).toEqual(someSettings());
-    expect(invalidatedKeys(invalidate)).toEqual([withdrawalKeys.all, titleKeys.all]);
+    expect(invalidatedKeys(invalidate)).toEqual([withdrawalKeys.all, titleKeys.all, shareholderKeys.all]);
   });
 });

@@ -346,7 +346,11 @@ function PositionView({
             />
           </div>
         </PositionSection>
-        <FarmsSection debts={position.farm_debts ?? []} notLinked={position.farms_not_linked ?? []} />
+        <FarmsSection
+          debts={position.farm_debts ?? []}
+          notLinked={position.farms_not_linked ?? []}
+          canChoose={access.isOwner}
+        />
         {position.not_charged.length > 0 ? (
           <>
             <Separator />

@@ -6327,17 +6327,23 @@ mod tests {
                 Some(json!({})),
             )
             .await;
-        for method in ["GET", "PUT"] {
-            let (chooses_at_farm, _, _) = api
-                .call(
-                    method,
-                    "/shareholder-farms",
-                    Some(&token),
-                    Some(&farm),
-                    (method == "PUT").then(|| json!({})),
-                )
-                .await;
-            assert_eq!(chooses_at_farm, StatusCode::NOT_FOUND, "{method}");
+        for (method, of_the_merchant) in [("GET", StatusCode::OK), ("PUT", StatusCode::BAD_REQUEST)]
+        {
+            for (company, expected) in [
+                (&grain_merchant, of_the_merchant),
+                (&farm, StatusCode::NOT_FOUND),
+            ] {
+                let (status, _, body) = api
+                    .call(
+                        method,
+                        "/shareholder-farms",
+                        Some(&token),
+                        Some(company),
+                        (method == "PUT").then(|| json!({})),
+                    )
+                    .await;
+                assert_eq!(status, expected, "{method} {body}");
+            }
         }
 
         assert_eq!(of_merchant, StatusCode::OK, "{merchant_body}");

@@ -582,9 +582,11 @@ export function GrainDebtList({
 export function FarmsSection({
   debts,
   notLinked,
+  canChoose,
 }: {
   debts: readonly ShareholderFarmDebtLine[];
   notLinked: readonly { farm_name: string; reason: string }[];
+  canChoose: boolean;
 }) {
   if (debts.length === 0 && notLinked.length === 0) return null;
   return (
@@ -608,6 +610,14 @@ export function FarmsSection({
         ))}
       </ul>
       <p className="text-sm text-muted-foreground">{t.farmsFootnote}</p>
+      {canChoose ? (
+        <TextLink
+          href={t.chooseFarmsPath}
+          className="self-start text-sm max-md:inline-flex max-md:min-h-11 max-md:items-center print:hidden"
+        >
+          {t.chooseFarms}
+        </TextLink>
+      ) : null}
     </section>
   );
 }

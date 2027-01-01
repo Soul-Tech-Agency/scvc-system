@@ -98,6 +98,7 @@ impl Case {
 async fn the_owner_chooses_sees_it_in_the_position_and_goes_back_to_the_cpf(pool: PgPool) {
     let case = Case::new(&pool).await;
     let api = &case.api;
+    api.ok(Method::GET, "/categories", None).await;
     owed_by_company(api, case.farm, 125_000).await;
     case.insert(Uuid::now_v7(), case.farm, Uuid::now_v7()).await;
     let debts = async |partner: Uuid| {

@@ -86,7 +86,7 @@ All computed at the request, from one read-only `REPEATABLE READ` read of `finan
 
 `finance.shareholder_reference_price.set` (before: the previous current price or `null`; after: the new one; `/price_per_sack` and `/partner_id` personal), `finance.shareholder_bill_mark.create` (after), `.unmark` (before and after) and `.purge` (before; one per unmarked mark deleted with a title), each with `/partner_id`, `/description` (the title's) and `/unmark_reason` personal, so a reader with only `change_record:read` sees neither amounts nor who the sócio is. Subjects: the sócio (and, on `create`, the title's payee). `read_permission` `shareholder_account:read` on every record. Reads write none.
 
-`finance.settings.set_farm`, on the entity `settings`, only in the company that chose: `farm_name` and `partner_id` before and after (`null` = by the CPF), `/partner_id` personal, both sócios as subjects, the same `read_permission`. The farm's id is never in it, and the farm gets no copy, which would tell its members who the sócios are.
+`finance.settings.set_farm`, on the entity `settings`, only in the company that chose: `farm_name` and `partner_id` before and after (`null` = by the CPF), both personal, since a farm is often named after a person; both sócios as subjects, the same `read_permission`. An integration key and the assistant never read `farm_name`, whatever their permissions (`audit`, For people only), and the purge of one of the two sócios anonymizes the farm's name too in the records that name him. The farm's id is never in it, and the farm gets no copy, which would tell its members who the sócios are.
 
 ## Tables
 

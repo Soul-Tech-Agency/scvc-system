@@ -240,10 +240,10 @@ What was paid of bills whose operation was undone. Each only when it comes and i
 
 | Line | Text | API field |
 |---|---|---|
-| A farm with the sócio's CPF | "{fazenda} deve à Cerealista: R$ {valor}. Fora do total." | `farm_debts[].farm_name`, `open_amount` |
+| A farm of this sócio: the owner chose him in Configurações or, without a choice, it has his CPF | "{fazenda} deve à Cerealista: R$ {valor}. Fora do total." | `farm_debts[].farm_name`, `open_amount` |
 | A farm that owes and is linked to no sócio (`text-muted-foreground`, screen only), on every sócio's page. No amount | by `reason`: `other_cpf` "Não ligada a nenhum sócio pelo CPF: {fazenda}."; `several_partners` "Não ligada: {fazenda} tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela."; `other_partner` "Não ligada: {fazenda} tem o CPF de um sócio, mas o sócio nas Configurações dela não tem esse CPF no cadastro." | `farms_not_linked[]` |
 
-- Footnote (`text-muted-foreground`): "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele, a não ser que as Configurações dela digam outro sócio ou mais de um. Só contas entram aqui: nada muda no saldo."
+- Footnote (`text-muted-foreground`): "A fazenda é do sócio que o dono escolheu em Configurações. Sem escolha, é de quem tem o CPF dela, a não ser que as Configurações dela digam outro sócio ou mais de um. Só contas entram aqui: nada muda no saldo." Under it, only for an owner and not in print, the link "Escolher o sócio de cada fazenda" (`/financeiro/configuracoes#fazendas-dos-socios`, `settings.md`)
 - The API answers only for who reads contas in both companies, so the section is absent for anyone else: nothing says that something was hidden. No link: the bills are in Contas a receber. No CPF on the screen, in the CSV or in print.
 - The sócio's farms are printed, and in the CSV each has a row before the totals: "Fazendas do sócio (fora do total);{fazenda};Fora do total;;;{valor}". The ones not linked are in neither, as the paper goes to the sócio and they may be someone else's; with only those, the whole section is `print:hidden`.
 
