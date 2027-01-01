@@ -13,11 +13,12 @@ const ASSISTANT_HIDDEN_PREFIXES: &[&str] = &["partner_contract:"];
 const ABSENCE_ACTIONS: &str = "staff.employee.absence_";
 /// The actions whose `before` and `after` are a movement.
 pub const MOVEMENT_ACTIONS: &str = "inventory.movement.";
+const RECOMPUTE_COMPETENCE: &str = "finance.purchase_withholding.recompute_competence";
 /// The values that only a person reads, as in the answer of the record itself, and how their
 /// actions start: the grain merchant's ticket copied on a harvest record, and why the company took
 /// its grain, who received it and who said so, why a purchase of farm inputs or its receipt was
-/// undone, its rest closed or reopened, or more received than was bought, and why a broker's debit
-/// was declined.
+/// undone, its rest closed or reopened, or more received than was bought, why a broker's debit was
+/// declined, and why the months of withheld taxes were corrected.
 const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
     ("farming.harvest_record.", &["/ticket"]),
     (
@@ -38,6 +39,7 @@ const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
     ("finance.input_receipt.undo", &["/reason"]),
     ("finance.input_receipt.register", &["/excess_reason"]),
     ("finance.broker_debit.decline", &["/reason"]),
+    (RECOMPUTE_COMPETENCE, &["/note"]),
 ];
 
 fn hidden_from_assistant(actor: &Actor, permission: &str) -> bool {
@@ -81,6 +83,9 @@ fn readable_by(actor: &Actor, mut record: ChangeRecord) -> ChangeRecord {
         .find(|(action, _)| record.action().starts_with(action));
     if let Some((_, paths)) = for_people.filter(|_| !is_a_person(actor)) {
         record.restrict_values(paths);
+    }
+    if record.action() == RECOMPUTE_COMPETENCE && !actor.has("title:read") {
+        record.restrict_values(&["/guides"]);
     }
     if record.action().starts_with(MOVEMENT_ACTIONS) {
         record.restrict_other_companies_lines();

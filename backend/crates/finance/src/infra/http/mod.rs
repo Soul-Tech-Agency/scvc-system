@@ -1715,6 +1715,8 @@ pub struct StatementsApiDoc;
         withholding::RecomputeAmountData,
         withholding::RecomputeItemData,
         withholding::RecomputeMonthData,
+        withholding::RecomputeGuideAmountsData,
+        withholding::RecomputeGuideData,
         withholding::IgnoredNoteData,
         withholding::RecomputeSummaryData,
         withholding::RecomputeCompetenceData,

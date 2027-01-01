@@ -1,6 +1,6 @@
 # Correcting the month of a purchase's withheld tax (backlog #172)
 
-**Status:** slices 1 and 2 built (2026-12-30), for the big release; slices 3 to 5 wait for the guides (#155); no new question for the owner · **Track:** Full (money) · **Modules:** frontend (`finance`), then `finance` · **Company kinds:** grain merchant (a farm withholds nothing) · **Input:** user, 2026-12-29 (FIS-14, FIS-15, FIS-P4) · **Known as:** F7 in the guides' spec, which leaves it out ([What F7 will need](withholding-guides-history.md#what-f7-will-need)) · **Rules:** [Moves, Recompute](../../../backend/crates/finance/docs/withholdings.md#moves)
+**Status:** slices 1 and 2 built (2026-12-30), for the big release; slices 3 to 5 built (2027-01-01), behind the two switches of the guides (#155), off: the screen of slice 5 shows only with both on; no new question for the owner · **Track:** Full (money) · **Modules:** frontend (`finance`), then `finance` · **Company kinds:** grain merchant (a farm withholds nothing) · **Input:** user, 2026-12-29 (FIS-14, FIS-15, FIS-P4) · **Known as:** F7 in the guides' spec, which leaves it out ([What F7 will need](withholding-guides-history.md#what-f7-will-need)) · **Rules:** [Moves, Recompute](../../../backend/crates/finance/docs/withholdings.md#moves)
 
 All names and figures here are invented. The Funrural is 1,63%.
 
@@ -28,7 +28,7 @@ João's purchase of 28/11/2026 withheld R$ 163,00 in 11/2026. His note is of 02/
 |---|---|---|
 | Why the amount stayed, on the purchase and on the list | built | the API already answered `competence_pending_reason` in both |
 | Simulate and apply, in an open month and from the purchase | built | the route exists and, without `force`, never touches a paid guide |
-| "Corrigir mesmo com guia paga" | after parts 4, 5, 8 and 10 of [#155](withholding-guides-history.md), with `GUIDE_REVERSAL_ACTIVE` and `SECOND_GUIDE_ACTIVE` on | today's forced mode rewrites the paid guide in place, which #155 ends (G-3, G-4); a screen now would offer what is about to change. Until then `force` stays as it is: owner, API only |
+| "Corrigir mesmo com guia paga" | built; shows after parts 4, 5, 8 and 10 of [#155](withholding-guides-history.md), with `GUIDE_REVERSAL_ACTIVE` and `SECOND_GUIDE_ACTIVE` on | today's forced mode rewrites the paid guide in place, which #155 ends (G-3, G-4); shown before, the screen would offer what is about to change. Until then `force` stays as it is: owner, API only |
 
 ## What the purchase and the list say
 
@@ -65,7 +65,7 @@ The guide of 11/2026 has João's R$ 163,00 and Ana's R$ 326,00: R$ 489,00. The g
 - **AC-7** Given a purchase or a payment saved between the simulation and "Aplicar", then 409 `recompute_plan_changed`, the text that exists, and nothing changes.
 - **AC-8** Given someone who isn't the owner, on a purchase with a mark, then he reads the reason and "Só o dono pode corrigir o mês do imposto.", with no button; the API answers 403.
 
-### Waits for the guides: "Corrigir mesmo com guia paga"
+### Shows once the guides' switches are on: "Corrigir mesmo com guia paga"
 
 - **AC-9** Given R$ 200,00 paid on 11/2026, when the owner simulates João's purchase and writes a reason, then it shows each guide apart: 11/2026 with original R$ 489,00, "Estornado" R$ 163,00, paid R$ 200,00 and R$ 126,00 to pay; 12/2026 grows to R$ 489,00. Applying writes that.
 - **AC-10** Given the same guide and Ana's R$ 326,00, then it stays: "R$ 326,00 não cabem no que falta pagar desta guia (R$ 289,00). A guia não muda. Confira com o contador." An amount moves whole or not at all.
@@ -80,7 +80,7 @@ The guide of 11/2026 has João's R$ 163,00 and Ana's R$ 326,00: R$ 489,00. The g
 
 ## What exists, and what an older version does
 
-Slices 1 and 2 store nothing new and have no migration; purchases that wait today only gain the right sentence, and none moves until the owner applies. Slices 3 to 5 write only what #155 writes (the reversal `withholding_left_month` and the second guide), which its release 2 already reads: they go live only after its two switches are on, so they need no reading release of their own. This feature replaces no database check or index. #155 does: its part 4 must replace `offsets_reason_code_check` to accept that reason code, and no approval of the owner for it was found on 2026-12-30; the index of its part 10 he approved (G-5).
+Slices 1 and 2 store nothing new and have no migration; purchases that wait today only gain the right sentence, and none moves until the owner applies. Slices 3 to 5 write only what #155 writes (the reversal `withholding_left_month` and the second guide), which its release 2 already reads: they go live only after its two switches are on, so they need no reading release of their own. The one thing new is a guide with a payment and a reversal by the owner's move: the older version already reads what was paid, what was reversed and what is left of each guide, whatever came first. This feature replaces no database check or index. #155 does: its part 4 must replace `offsets_reason_code_check` to accept that reason code, and no approval of the owner for it was found on 2026-12-30; the index of its part 10 he approved (G-5).
 
 ## Notes for the Architect
 
@@ -94,8 +94,8 @@ Slices 1 and 2 store nothing new and have no migration; purchases that wait toda
 |---|---|---|---|
 | 1 | The month and the reason, on the purchase and on the list (AC-1, AC-2) | frontend | nothing |
 | 2 | Simulate and apply from the purchase and in an open month (AC-3 to AC-8) | frontend | 1 |
-| 3 | The forced simulation, guide by guide (AC-9 to AC-13, reading) | `finance` | #155, parts 4, 5, 8 and 10 |
-| 4 | The forced application (AC-9 to AC-15, writing) | `finance` | 3 |
-| 5 | "Corrigir mesmo com guia paga", with the reason | frontend | 4 and both switches on |
+| 3 | Built: the forced simulation, guide by guide (AC-9 to AC-13, reading) | `finance` | #155, parts 4, 5, 8 and 10 |
+| 4 | Built: the forced application (AC-9 to AC-15, writing) | `finance` | 3 |
+| 5 | Built: "Corrigir mesmo com guia paga", with the reason (AC-9 to AC-15, screen); shows only when the API answers `guides` | frontend | 4; both switches on to be seen |
 
 **Out of scope:** typing a month by hand; crediting or offsetting a guide paid too much (accountant, C-2 of #155); how a second guide of an overdue month is paid (C-1); moving by itself into a paid month (Q-1 of #155, still with the owner).

@@ -88,6 +88,14 @@ Phone: each account is a list item: name and state badge on the first line; "Ext
 
 Only for the owner of a grain merchant, while the month is not Fechado (#172, AC-6), between "Contas" and "O que este mês trava". Reaberto: "Reabrir o mês não recalcula o Funrural. Simule para ver o que mudaria nas guias. Nada é alterado antes de você confirmar." Aberto: "Use quando o imposto de uma compra ficou no mês errado. Simule para ver o que mudaria nas guias. Nada é alterado antes de você confirmar." "Simular recálculo" (`outline`) writes nothing and shows two tables: "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), where every guide already paid, even in part, stays. Both come from the server's answer (`held_difference` for the second). "Aplicar recálculo" shows only when there is something to apply and opens a `ConfirmDialog`, whose text names the guides of other open months that also change, each "de R$ X para R$ Y". A refusal or a lost answer reads the month again too. Below 768 px the two tables are lists, one item per guide with its values as pairs. A purchase's page has the same simulation for that purchase alone (`purchase.md`, "Impostos retidos"). Rules: Recompute in `backend/crates/finance/docs/withholdings.md`.
 
+**Correcting a month already paid** (#172, slice 5). The step "Corrigir mesmo com guia paga" of `purchase.md` ("Correcting a month already paid") is here too, under "Guias que não serão alteradas", with the same conditions, field, result, confirmation, refusals and accessibility. What is different:
+
+- It simulates again the purchases of the normal simulation, all with the one reason. The buttons are "Simular com o motivo" and "Aplicar recálculo", and the toast is "Funrural recalculado.". Focus after applying: the heading "Funrural deste mês".
+- When no guide changes, "Nenhuma guia muda de valor. Só o mês registrado nas compras é acertado."
+- **Several purchases leave the guide together, or none does.** João's R$ 163,00 and Ana's R$ 326,00 are R$ 489,00, and the guide owes R$ 289,00: both stay, though João's alone would fit. When more than one purchase is held on a guide and the sum doesn't fit in what it still owes (`held` > `before.open` > 0), a line under its `notice` says: "Aqui as compras saem juntas. Para corrigir uma só, abra a compra." with the link "Ver os impostos retidos de 11/2026" (`/financeiro/impostos-retidos` of that month). It shows in the normal result too, when `guides` is present.
+- The confirmation names every guide that changes, the page's month included, because more than one month with a payment may be among them. Above 5 lines the list scrolls inside the dialog and takes keyboard focus.
+- With the month Fechado the whole block is absent, as today.
+
 ## "O que este mês trava"
 
 A short list, in plain words, that says what a closed month locks, with the state in front of it:
@@ -128,6 +136,7 @@ None on the page. The month comes from the route; an invalid `{aaaa-mm}` shows "
 | Fechar mês | `CloseMonthDialog` | `POST /period-closes/months/{yyyy-MM}/close` |
 | Reabrir mês | `ReopenMonthDialog` | `POST /period-closes/months/{yyyy-MM}/reopen` `{ reason }` |
 | Configurar fechamento | `AccountCloseSettingsDialog` | `PATCH /accounts/{id}/close-settings`, sending the row's `close_settings_version` |
+| Simular recálculo; Aplicar recálculo; Simular com o motivo (owner, grain merchant) | the month's withheld tax; with the reason, also what a payment held | `POST /purchase-withholdings/recompute-competence`: `dry_run`, then `apply` with the `plan_digest`; with the reason, `force: true` and `note` in both |
 
 (Routes proposed; names are the Architect's. After any write the page reads the month again; focus goes to the page heading.)
 
@@ -161,6 +170,8 @@ Header: the month name wraps; the month button goes under it, full width, 44 px.
 ## Acceptance criteria covered
 
 AC-11 and AC-12 and AC-13 (pre-checks and texts, with the dialogs), AC-18, AC-20 (month closes with the last account), AC-26 (reopen through an account), AC-29 (states), AC-36 (the dialog says who is told), AC-37, AC-38, AC-39 (the mark), AC-14 (owner only).
+
+From `docs/product/features/month-correction.md`: AC-6, and AC-9 to AC-15 in "Funrural deste mês".
 
 ## Open points
 

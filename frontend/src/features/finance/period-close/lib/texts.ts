@@ -1,7 +1,7 @@
 import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/formatters";
 import { formatYearMonth, spokenMonth } from "@/lib/month";
 
-import type { FunruralGuide, KeptReason } from "./funrural";
+import type { ForcedPreview, FunruralGuide, KeptReason, PlanGuide } from "./funrural";
 
 function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
@@ -116,6 +116,72 @@ export const TAX_MONTH_TEXTS = {
   confirmTitle: "Aplicar a mudança do mês?",
   applied: "Mês do imposto corrigido.",
   ownerOnly: "Só o dono pode corrigir o mês do imposto.",
+} as const;
+
+function forcedGuideName(guide: PlanGuide): string {
+  if (guide.description) return guide.description;
+  const place = guide.number > 1 ? ` (guia ${guide.number})` : "";
+  return `${guide.tax_name ?? "Imposto"} retido em ${formatYearMonth(guide.month.slice(0, 7))}${place}`;
+}
+
+function forcedCount(count: number): string {
+  return count === 1 ? "1 guia muda" : `${formatCount(count)} guias mudam`;
+}
+
+export const FORCED_TEXTS = {
+  offer: "O dono pode corrigir mesmo assim, com um motivo. Simule antes: nada muda sem você confirmar.",
+  open: "Corrigir mesmo com guia paga",
+  reasonLabel: "Motivo da correção",
+  reasonHelp: "Fica no histórico, com o seu nome.",
+  reasonRequired: "Informe o motivo para mover meses já pagos.",
+  simulate: "Simular com o motivo",
+  back: "Voltar",
+  title: "Simulação com o motivo",
+  reasonLine: (note: string) => `Motivo: ${note}`,
+  changeReason: "Mudar o motivo",
+  backToNormal: "Voltar à simulação sem motivo",
+  summary: ({ changed, kept, planDigest, onlyUndone }: ForcedPreview, onlyPurchases: string) => {
+    if (planDigest === null) return "Mesmo com o motivo, nenhuma guia muda.";
+    if (changed.length === 0) {
+      return onlyUndone
+        ? "Nenhuma guia muda de valor. O imposto da compra desfeita continua na guia, como Revertido."
+        : onlyPurchases;
+    }
+    const staying =
+      kept.length === 0 ? "" : kept.length === 1 ? " e 1 fica como está" : ` e ${formatCount(kept.length)} ficam como estão`;
+    return `${forcedCount(changed.length)}${staying}. Nada foi alterado ainda.`;
+  },
+  guideName: forcedGuideName,
+  figures: [
+    ["original", "Original"],
+    ["reversed", "Estornado"],
+    ["paid", "Pago"],
+    ["open", "A pagar"],
+  ],
+  opens: "Será aberta",
+  opensDue: "O vencimento aparece depois de aplicar. Ela pode já nascer vencida.",
+  heldAmount: (held: number) => `Valor que fica: ${formatMoney(held)}`,
+  periodClosed: "Há um mês fechado nesta mudança. Reabra-o e simule de novo.",
+  together: "Aqui as compras saem juntas. Para corrigir uma só, abra a compra.",
+  monthLink: (month: string) => `Ver os impostos retidos de ${formatYearMonth(month)}`,
+  confirmTitle: "Corrigir mesmo com guia paga?",
+  confirmIntro: (count: number) => `${forcedCount(count)}:`,
+  confirmLine: (guide: PlanGuide) => {
+    const { before, after } = guide;
+    const name = forcedGuideName(guide);
+    if (guide.title_id === null) return `${name}: é aberta com ${formatMoney(after.original)}.`;
+    const entered = after.original - before.original;
+    const reversed = after.reversed - before.reversed;
+    const changes = [
+      entered > 0 ? `entram ${formatMoney(entered)}` : "",
+      entered < 0 ? `saem ${formatMoney(-entered)}` : "",
+      reversed > 0 ? `saem ${formatMoney(reversed)}, como estorno` : "",
+    ].filter(Boolean);
+    return `${name}: ${changes.join("; ")}. A pagar: de ${formatMoney(before.open)} para ${formatMoney(after.open)}.`;
+  },
+  confirmEnd:
+    "O que já foi pago não muda. Não há botão para desfazer: o mês só muda de novo se o mês da nota fiscal mudar.",
+  todayClosed: "O estorno da guia leva a data de hoje. Nada foi alterado.",
 } as const;
 
 export const MONTH_TEXTS = {

@@ -33,6 +33,8 @@ pub const GUIDE_REVERSAL_ACTIVE: bool = false;
 /// A purchase of a month whose guide has a payment opens another guide. While `false` that guide
 /// grows, as before.
 pub const SECOND_GUIDE_ACTIVE: bool = false;
+/// One alone would let a forced correction shrink a guide already paid in part (#172).
+const _: () = assert!(GUIDE_REVERSAL_ACTIVE == SECOND_GUIDE_ACTIVE);
 
 pub async fn choose_taxes(
     repositories: &Repositories,

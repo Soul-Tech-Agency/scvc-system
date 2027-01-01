@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, CallerKind, UseCaseError};
 use uuid::Uuid;
@@ -11,10 +11,13 @@ use crate::application::repositories::traits::competence_mover::{
     ApplyRequest, CompetenceMover, PlanRequest, Planned, RecomputeScope, Recomputed,
 };
 use crate::application::usecases::{
-    LabelIds, Labels, Ports, Repositories, invalid, load_labels, rule, system_category,
+    LabelIds, Labels, Ports, Repositories, brl, invalid, load_labels, rule, system_category,
 };
+use crate::enterprise::entities::monthly_withholding::{describe, guide_suffix};
 use crate::enterprise::value_objects::calendar::today;
-use crate::enterprise::value_objects::competence_plan::{Outcome, Plan};
+use crate::enterprise::value_objects::competence_plan::{
+    GuideAmounts, GuideFigures, HeldBy, Outcome, Plan,
+};
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::text::RECOMPUTE_NOTE;
 
@@ -132,7 +135,59 @@ fn scope_of(request: &RecomputeCompetenceRequest) -> Result<RecomputeScope, UseC
     })
 }
 
-/// The run's own record (Delta 1 §7): the note lives only here, as a personal field.
+/// Why what a guide holds stays on it (#172, AC-10 and AC-11); `None` only when it holds nothing.
+pub fn guide_notice(guide: &GuideFigures) -> Option<String> {
+    let held_by = guide.held_by?;
+    let (paid, open) = (guide.before.paid, guide.before.open());
+    if paid > 0 && open > 0 && guide.held > open {
+        return Some(format!(
+            "{} não cabem no que falta pagar desta guia ({}). A guia não muda. Confira com o contador.",
+            brl(guide.held),
+            brl(open)
+        ));
+    }
+    let text = match held_by {
+        _ if paid > 0 && open == 0 => {
+            "Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador."
+        }
+        HeldBy::Payment => {
+            "Esta guia já tem pagamento. Sem o motivo do dono, o imposto fica nela. Simule com o motivo para ver se sai."
+        }
+        HeldBy::NewerGuide => {
+            "Esta guia já tem pagamento e o mês já tem outra guia. O imposto fica nesta. Confira com o contador."
+        }
+        HeldBy::Installments => {
+            "As parcelas desta guia, ou de outra guia da mesma compra, não deixam tirar o valor. Acerte as parcelas e simule de novo."
+        }
+        HeldBy::OtherGuide => {
+            "A compra também tem imposto em outra guia, que não pode mudar. Os impostos de uma compra mudam de mês juntos, então esta guia também não muda."
+        }
+    };
+    Some(text.to_string())
+}
+
+fn guides_json<'a>(
+    guides: impl Iterator<Item = &'a GuideFigures>,
+    amounts: impl Fn(&GuideFigures) -> GuideAmounts,
+) -> Value {
+    guides
+        .map(|guide| {
+            let amounts = amounts(guide);
+            json!({
+                "title_id": guide.guide_id,
+                "tax_id": guide.tax_id,
+                "month": guide.month,
+                "number": guide.number,
+                "amount": amounts.original,
+                "reversed": amounts.reversed,
+                "settled": amounts.paid,
+            })
+        })
+        .collect()
+}
+
+/// The run's own record (Delta 1 §7), with the guides it changed (#172, AC-15): the note lives only
+/// here, as a personal field that goes with any producer of the purchases answered.
 pub fn run_action(actor: &Actor, request: &ApplyRequest, plan: &Plan) -> ActionPerformed {
     let summary = RecomputeSummary::of(plan);
     let scope = &request.plan.scope;
@@ -164,8 +219,28 @@ pub fn run_action(actor: &Actor, request: &ApplyRequest, plan: &Plan) -> ActionP
         },
     }))
     .read_permission("purchase:read");
+    let changed = || {
+        plan.guides
+            .iter()
+            .filter(|guide| guide.before != guide.after)
+    };
+    if let Some(after) = action.after.as_mut().filter(|_| changed().next().is_some()) {
+        after["guides"] = guides_json(changed(), |guide| guide.after);
+        action = action.before(json!({
+            "guides": guides_json(
+                changed().filter(|guide| guide.guide_id.is_some()),
+                |guide| guide.before,
+            ),
+        }));
+    }
     if request.note.is_some() {
-        action = action.personal_fields(["/note"]);
+        let producers: BTreeSet<Uuid> = plan
+            .items
+            .iter()
+            .filter(|item| item.outcome.is_some())
+            .map(|item| item.producer_id)
+            .collect();
+        action = action.personal_fields(["/note"]).subject_ids(producers);
     }
     action
 }
@@ -228,7 +303,7 @@ impl RecomputeCompetenceUseCase {
                     .await?
             }
         };
-        let planned = match answer {
+        let mut planned = match answer {
             Recomputed::Planned(planned) => planned,
             Recomputed::TooLarge(count) => {
                 return Err(rule(
@@ -255,7 +330,7 @@ impl RecomputeCompetenceUseCase {
             .collect();
         tax_ids.sort();
         tax_ids.dedup();
-        let tax_names = if tax_ids.is_empty() {
+        let tax_names: HashMap<Uuid, String> = if tax_ids.is_empty() {
             HashMap::new()
         } else {
             self.repositories
@@ -266,6 +341,13 @@ impl RecomputeCompetenceUseCase {
                 .map(|tax| (tax.id(), tax.name().to_string()))
                 .collect()
         };
+        for guide in &mut planned.plan.guides {
+            if guide.description.is_none() {
+                guide.description = tax_names
+                    .get(&guide.tax_id)
+                    .map(|name| describe(name, guide.month) + &guide_suffix(guide.number));
+            }
+        }
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -296,13 +378,13 @@ impl RecomputeCompetenceUseCase {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::repositories::fakes::competence_mover::FakeCompetenceMover;
     use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
+    use crate::enterprise::value_objects::competence::Competence;
+    use crate::enterprise::value_objects::competence_plan::PlanItem;
 
     fn request(mode: &str) -> RecomputeCompetenceRequest {
         RecomputeCompetenceRequest {
@@ -506,6 +588,118 @@ mod tests {
         assert_eq!(applies[0].2.as_deref(), Some("Conferido com o contador"));
     }
 
+    fn guide(paid: i64, held: i64) -> GuideFigures {
+        let before = GuideAmounts {
+            original: 48_900,
+            reversed: 0,
+            paid,
+        };
+        GuideFigures {
+            tax_id: Uuid::nil(),
+            month: date("2026-11-01"),
+            number: 1,
+            guide_id: Some(Uuid::now_v7()),
+            version: Some(1),
+            description: Some("Funrural retido em 11/2026".to_string()),
+            before,
+            after: before,
+            held,
+            held_by: (held > 0).then_some(HeldBy::Payment),
+        }
+    }
+
+    #[test]
+    fn a_guide_says_why_what_it_holds_cannot_leave_it() {
+        for (paid, held, expected) in [
+            (0, 0, None),
+            (20_000, 0, None),
+            (48_900, 0, None),
+            (
+                20_000,
+                28_900,
+                Some(
+                    "Esta guia já tem pagamento. Sem o motivo do dono, o imposto fica nela. Simule com o motivo para ver se sai.",
+                ),
+            ),
+            (
+                20_000,
+                32_600,
+                Some(
+                    "R$ 326,00 não cabem no que falta pagar desta guia (R$ 289,00). A guia não muda. Confira com o contador.",
+                ),
+            ),
+            (
+                48_900,
+                16_300,
+                Some("Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador."),
+            ),
+        ] {
+            assert_eq!(guide_notice(&guide(paid, held)).as_deref(), expected);
+        }
+        for (by, paid, text) in [
+            (HeldBy::NewerGuide, 20_000, "o mês já tem outra guia"),
+            (HeldBy::Installments, 0, "As parcelas desta guia"),
+            (HeldBy::OtherGuide, 0, "imposto em outra guia"),
+        ] {
+            let mut held = guide(paid, 16_300);
+            held.held_by = Some(by);
+            assert!(guide_notice(&held).unwrap().contains(text));
+        }
+    }
+
+    #[test]
+    fn the_run_note_goes_with_each_producer_of_the_purchases_answered_once() {
+        let actor = crate::application::usecases::fixtures::owner(Uuid::now_v7());
+        let (joao, ana, untouched) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let purchased_on = date("2026-11-28");
+        let item = |producer_id: Uuid, outcome: Option<Outcome>| PlanItem {
+            purchase_id: Uuid::now_v7(),
+            producer_id,
+            purchased_on,
+            competence: date("2026-11-01"),
+            resolved: Some(date("2026-12-01")),
+            source: None,
+            warnings: vec![],
+            amounts: vec![],
+            reverted: vec![],
+            leaves: vec![],
+            outcome,
+            before: Competence::of_purchase(purchased_on),
+            after: None,
+        };
+        let mut items = vec![
+            item(joao, Some(Outcome::ForcedMove)),
+            item(ana, Some(Outcome::HeldLeavingSettled)),
+            item(untouched, None),
+        ];
+        items.extend((0..4_997).map(|_| item(joao, Some(Outcome::Move))));
+        let plan = Plan {
+            items,
+            ..Plan::default()
+        };
+        let request = |note: Option<&str>| ApplyRequest {
+            plan: PlanRequest {
+                company_id: actor.company_id(),
+                scope: RecomputeScope::default(),
+                force: note.is_some(),
+                today: date("2026-12-10"),
+            },
+            plan_digest: "abc".to_string(),
+            run_id: Uuid::now_v7(),
+            actor: actor.clone(),
+            category_id: Uuid::now_v7(),
+            note: note.map(str::to_string),
+        };
+
+        let told = run_action(&actor, &request(Some("Conferido")), &plan);
+        let silent = run_action(&actor, &request(None), &plan);
+
+        let mut expected = vec![joao, ana];
+        expected.sort();
+        assert_eq!(told.subject_ids, expected);
+        assert!(silent.subject_ids.is_empty());
+    }
+
     #[tokio::test]
     async fn the_mover_refusals_answer_their_codes() {
         let kit = Kit::new();
@@ -578,5 +772,51 @@ mod tests {
         assert_eq!(after["note"], "Conferido");
         assert_eq!(after["plan_digest"], "abc");
         assert_eq!(after["summary"]["moves"], 0);
+        assert!(after.get("guides").is_none());
+        assert_eq!(action.before, None);
+
+        let untouched = guide(48_900, 0);
+        let mut reversed = guide(20_000, 0);
+        reversed.after.reversed = 16_300;
+        let mut opened = guide(0, 0);
+        opened.guide_id = None;
+        opened.number = 2;
+        opened.before = GuideAmounts::default();
+        let plan = Plan {
+            guides: vec![untouched, reversed.clone(), opened],
+            ..Plan::default()
+        };
+
+        let action = run_action(&actor, &request, &plan);
+
+        let amounts = |guide: &Value| {
+            [
+                guide["title_id"].clone(),
+                guide["amount"].clone(),
+                guide["reversed"].clone(),
+                guide["settled"].clone(),
+            ]
+        };
+        let shown = |state: Option<Value>| -> Vec<[Value; 4]> {
+            state.unwrap()["guides"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(amounts)
+                .collect()
+        };
+        let id = json!(reversed.guide_id);
+        assert_typed_text_is_personal(&action, &["Conferido"]);
+        assert_eq!(
+            shown(action.before),
+            [[id.clone(), json!(48_900), json!(0), json!(20_000)]]
+        );
+        assert_eq!(
+            shown(action.after),
+            [
+                [id, json!(48_900), json!(16_300), json!(20_000)],
+                [Value::Null, json!(48_900), json!(0), json!(0)]
+            ]
+        );
     }
 }

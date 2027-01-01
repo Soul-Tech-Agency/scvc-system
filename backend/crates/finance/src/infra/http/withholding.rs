@@ -38,6 +38,7 @@ use crate::application::usecases::purchase_withholding::purchases_waiting::{
 };
 use crate::application::usecases::withholding_competence::recompute::{
     RecomputeCompetenceRequest, RecomputeCompetenceUseCase, RecomputeMode, RecomputeResult,
+    guide_notice,
 };
 use crate::application::usecases::withholding_tax::get::{
     GetWithholdingTaxRequest, GetWithholdingTaxUseCase,
@@ -59,6 +60,7 @@ use crate::enterprise::entities::withholding_notice::{WithholdingChange, Withhol
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::competence::NoteRef;
+use crate::enterprise::value_objects::competence_plan::GuideAmounts;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterWithholdingTaxBody {
@@ -941,6 +943,61 @@ pub struct RecomputeMonthData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct RecomputeGuideAmountsData {
+    /// Everything that entered it
+    #[schema(example = 48_900)]
+    original: i64,
+    /// What reversals took from it; never a payment
+    #[schema(example = 16_300)]
+    reversed: i64,
+    #[schema(example = 20_000)]
+    paid: i64,
+    /// `original` less `reversed` and `paid`
+    #[schema(example = 12_600)]
+    open: i64,
+}
+
+impl From<GuideAmounts> for RecomputeGuideAmountsData {
+    fn from(amounts: GuideAmounts) -> Self {
+        Self {
+            original: amounts.original,
+            reversed: amounts.reversed,
+            paid: amounts.paid,
+            open: amounts.open(),
+        }
+    }
+}
+
+/// One guide of a month of the plan, before and after it
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecomputeGuideData {
+    tax_id: Uuid,
+    #[schema(required = true, example = "Funrural")]
+    tax_name: Option<String>,
+    #[schema(example = "2026-11-01")]
+    month: NaiveDate,
+    /// `null` for a guide that only opens when the plan is applied
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+    #[schema(required = true, example = "Funrural retido em 11/2026")]
+    description: Option<String>,
+    /// Its place among the month's, 1 the first
+    #[schema(example = 1)]
+    number: i64,
+    before: RecomputeGuideAmountsData,
+    after: RecomputeGuideAmountsData,
+    /// What would leave it and stays
+    #[schema(example = 0)]
+    held: i64,
+    /// Why `held` stays; `null` only when it is 0
+    #[schema(
+        required = true,
+        example = "Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador."
+    )]
+    notice: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct IgnoredNoteData {
     purchase_id: Uuid,
     #[schema(required = true)]
@@ -970,6 +1027,9 @@ pub struct RecomputeCompetenceData {
     plan_digest: String,
     items: Vec<RecomputeItemData>,
     months: Vec<RecomputeMonthData>,
+    /// Each guide of those months; absent while guides don't lose by reversal nor open a next one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guides: Option<Vec<RecomputeGuideData>>,
     ignored_notes: Vec<IgnoredNoteData>,
     link_suggestions: Vec<Uuid>,
     summary: RecomputeSummaryData,
@@ -1040,6 +1100,23 @@ impl RecomputeCompetenceData {
                     held_difference: month.held_difference,
                 })
                 .collect(),
+            guides: (!plan.guides.is_empty()).then(|| {
+                plan.guides
+                    .iter()
+                    .map(|guide| RecomputeGuideData {
+                        tax_id: guide.tax_id,
+                        tax_name: tax_name(&guide.tax_id),
+                        month: guide.month,
+                        title_id: guide.guide_id,
+                        description: guide.description.clone(),
+                        number: guide.number as i64,
+                        before: guide.before.into(),
+                        after: guide.after.into(),
+                        held: guide.held,
+                        notice: guide_notice(guide),
+                    })
+                    .collect()
+            }),
             ignored_notes: result
                 .planned
                 .ignored
@@ -1083,13 +1160,13 @@ impl RecomputeCompetenceData {
         description = "`mode` `dry_run` (writes nothing) or `apply` (with the dry run's `plan_digest`); optional `from` and `to` (both or neither) on `purchased_on`; optional `purchase_ids` (up to 500); `force` (default false) with a `note` (required when forced: trimmed, 1 to 10,000 characters, no control characters)"
     ),
     responses(
-        (status = 200, description = "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move), and `held_difference`, what the held purchases would change in it if they moved (shown, never applied); without `force`, a month with anything paid never changes and the purchases that would change it are held; `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending", body = RecomputeCompetenceResultBody),
+        (status = 200, description = "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move), and `held_difference`, what the held purchases would change in it if they moved (shown, never applied); `guides`, each guide apart (see `RecomputeGuideData`); without `force`, a month with anything paid never changes and the purchases that would change it are held; `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending", body = RecomputeCompetenceResultBody),
         (status = 400, description = "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A purchase in `purchase_ids` that the company doesn't have (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The data changed since the dry run (`recompute_plan_changed`, \"Os dados mudaram desde a simulação. Simule de novo antes de aplicar.\"), or a lock wait or a concurrent change (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`)", body = ErrorBody),
+        (status = 422, description = "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`); or what leaves a guide would be reversed today and today's month is closed (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

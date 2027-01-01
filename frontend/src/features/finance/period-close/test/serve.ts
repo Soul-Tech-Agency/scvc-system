@@ -48,15 +48,17 @@ export function serveMonth(read: () => MonthDetail): Served {
   return record;
 }
 
-export type RecomputeBody = { mode: string; purchase_ids?: string[]; plan_digest?: string; force?: boolean };
+export type RecomputeBody = { mode: string; purchase_ids?: string[]; plan_digest?: string; force?: boolean; note?: string };
 
-export function serveRecompute(plan: (purchaseIds: string[] | undefined) => RecomputePlan): RecomputeBody[] {
+export function serveRecompute(
+  plan: (purchaseIds: string[] | undefined, body: RecomputeBody) => RecomputePlan,
+): RecomputeBody[] {
   const bodies: RecomputeBody[] = [];
   server.use(
     closeHttp.post("/purchase-withholdings/recompute-competence", async ({ request, response }) => {
       const body = (await request.json()) as RecomputeBody;
       bodies.push(body);
-      return response(200).json({ data: plan(body.purchase_ids) });
+      return response(200).json({ data: plan(body.purchase_ids, body) });
     }),
   );
   return bodies;

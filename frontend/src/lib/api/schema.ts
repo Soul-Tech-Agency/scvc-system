@@ -21412,6 +21412,8 @@ export interface components {
             to?: string | null;
         };
         RecomputeCompetenceData: {
+            /** @description Each guide of those months; absent while guides don't lose by reversal nor open a next one */
+            guides?: components["schemas"]["RecomputeGuideData"][] | null;
             ignored_notes: components["schemas"]["IgnoredNoteData"][];
             items: components["schemas"]["RecomputeItemData"][];
             link_suggestions: string[];
@@ -21423,6 +21425,69 @@ export interface components {
         };
         RecomputeCompetenceResultBody: {
             data: components["schemas"]["RecomputeCompetenceData"];
+        };
+        RecomputeGuideAmountsData: {
+            /**
+             * Format: int64
+             * @description `original` less `reversed` and `paid`
+             * @example 12600
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @description Everything that entered it
+             * @example 48900
+             */
+            original: number;
+            /**
+             * Format: int64
+             * @example 20000
+             */
+            paid: number;
+            /**
+             * Format: int64
+             * @description What reversals took from it; never a payment
+             * @example 16300
+             */
+            reversed: number;
+        };
+        /** @description One guide of a month of the plan, before and after it */
+        RecomputeGuideData: {
+            after: components["schemas"]["RecomputeGuideAmountsData"];
+            before: components["schemas"]["RecomputeGuideAmountsData"];
+            /** @example Funrural retido em 11/2026 */
+            description: string | null;
+            /**
+             * Format: int64
+             * @description What would leave it and stays
+             * @example 0
+             */
+            held: number;
+            /**
+             * Format: date
+             * @example 2026-11-01
+             */
+            month: string;
+            /**
+             * @description Why `held` stays; `null` only when it is 0
+             * @example Esta guia já foi paga inteira. O imposto fica nela. Confira com o contador.
+             */
+            notice: string | null;
+            /**
+             * Format: int64
+             * @description Its place among the month's, 1 the first
+             * @example 1
+             */
+            number: number;
+            /** Format: uuid */
+            tax_id: string;
+            /** @example Funrural */
+            tax_name: string | null;
+            /**
+             * Format: uuid
+             * @description `null` for a guide that only opens when the plan is applied
+             */
+            title_id: string | null;
         };
         RecomputeItemData: {
             amounts: components["schemas"]["RecomputeAmountData"][];
@@ -78405,7 +78470,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move), and `held_difference`, what the held purchases would change in it if they moved (shown, never applied); without `force`, a month with anything paid never changes and the purchases that would change it are held; `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
+            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move), and `held_difference`, what the held purchases would change in it if they moved (shown, never applied); `guides`, each guide apart (see `RecomputeGuideData`); without `force`, a month with anything paid never changes and the purchases that would change it are held; `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -78459,7 +78524,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` ("Informe o motivo para mover meses já pagos.") or a missing `plan_digest` ("Simule antes de aplicar.") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`) */
+            /** @description Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` ("Informe o motivo para mover meses já pagos.") or a missing `plan_digest` ("Simule antes de aplicar.") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`); or what leaves a guide would be reversed today and today's month is closed (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

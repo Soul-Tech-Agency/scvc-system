@@ -4,7 +4,7 @@ import { fileSchema, moneySchema, type FileFieldValue, type NumberFieldValue } f
 import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
 
 import { TEXT_TOO_LONG, isTooLong } from "../../lib/text-limits";
-import { DIALOG_TEXTS, POST_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
+import { DIALOG_TEXTS, FORCED_TEXTS, POST_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
 
 export const REASON_MIN = 10;
 const REASON_CEILING = 5_000;
@@ -34,6 +34,21 @@ export const reasonSchema = z.object({
 
 export type ReasonInput = z.input<typeof reasonSchema>;
 export type ReasonValues = z.output<typeof reasonSchema>;
+
+export const forcedReasonSchema = z.object({
+  note: z
+    .string()
+    .transform((text) => text.replace(/\s+/g, " ").trim())
+    .pipe(
+      z
+        .string()
+        .min(1, { error: FORCED_TEXTS.reasonRequired })
+        .refine((text) => !isTooLong(text), TEXT_TOO_LONG),
+    ),
+});
+
+export type ForcedReasonInput = z.input<typeof forcedReasonSchema>;
+export type ForcedReasonValues = z.output<typeof forcedReasonSchema>;
 
 export const statementUploadSchema = z.object({
   file: fileSchema({ requiredMessage: STATEMENT_FILE_REQUIRED }),

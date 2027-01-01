@@ -518,3 +518,6 @@ async fn the_parts_migration_changes_no_row_and_its_down_loses_none(pool: PgPool
     .unwrap();
     assert_eq!(parts_kept(&pool).await, 0);
 }
+
+#[path = "forced_month_tests.rs"]
+mod forced_month;
