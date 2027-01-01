@@ -44,7 +44,7 @@ import { settledText } from "../lib/use-waited-ticket";
 import { undoDoNotPostSchema, type UndoDoNotPostValues } from "../schemas/do-not-post-schema";
 import { DoNotPostReason, isReasonRefused } from "./do-not-post-parts";
 import { kilos, movementWord } from "./stock-dialogs";
-import { OWN_GRAIN_LEAVES, isGrainTicket, refusedBeforeText, takesOwnGrain } from "../lib/ticket-view";
+import { NOTE_HAS_PURCHASE, OWN_GRAIN_LEAVES, isGrainTicket, refusedBeforeText, takesOwnGrain } from "../lib/ticket-view";
 
 export const LET_STOCK_CHOOSE = "estoque-escolhe";
 const KEEP_WITHOUT_HARVEST = "sem-safra";
@@ -91,7 +91,7 @@ function harvestAsksReason(ticket: Ticket, harvest: string): boolean {
   return harvest !== LET_STOCK_CHOOSE && harvest !== defaultHarvest(ticket);
 }
 
-const BLOCKING_CODES: readonly string[] = ["ticket_not_repostable", "old_ticket_in_review", "conflict"];
+const BLOCKING_CODES: readonly string[] = ["ticket_not_repostable", "old_ticket_in_review", NOTE_HAS_PURCHASE, "conflict"];
 
 type Problem = { kind: "blocking"; message: string } | null;
 

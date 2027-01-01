@@ -44,7 +44,7 @@ import {
   waitsForStockText,
   type LoadView,
 } from "../lib/refused-loads";
-import { OWN_GRAIN_LEAVES, takesOwnGrain } from "../lib/ticket-view";
+import { NOTE_HAS_PURCHASE, OWN_GRAIN_LEAVES, takesOwnGrain } from "../lib/ticket-view";
 import { RepostManyBar } from "./repost-many";
 import { kilos, movementWord } from "./stock-dialogs";
 import { DirectionBadge, ManualBadge } from "./ticket-badges";
@@ -59,6 +59,7 @@ const REFUSED_CODES = {
   old_ticket_in_review: null,
   manual_ticket_harvest_closed: null,
   possible_duplicate: null,
+  [NOTE_HAS_PURCHASE]: null,
   ticket_removed_at_scale: null,
   conflict: null,
   not_found: null,

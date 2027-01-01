@@ -48,6 +48,7 @@ describe("audit labels", () => {
     expect(actionLabel("weighing.ticket.do_not_post_moved")).toBe("Saída passou para outro ticket");
     expect(actionLabel("weighing.ticket.single_discount_approved")).toBe("Desconto conferido");
     expect(actionLabel("weighing.ticket.possible_duplicate")).toBe("Esperando conferência de duplicado");
+    expect(actionLabel("weighing.ticket.note_has_purchase")).toBe("Ticket fora do estoque: nota com compra de insumos");
     expect(actionLabel("weighing.ticket.manual_approved")).toBe("Ticket manual aprovado");
     expect(actionLabel("weighing.ticket.manual_refused")).toBe("Ticket manual recusado");
     expect(actionLabel("finance.withdrawal.cancel")).toBe("Não cobrança de retirada");
