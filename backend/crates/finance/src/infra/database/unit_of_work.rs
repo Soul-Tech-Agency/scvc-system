@@ -69,7 +69,7 @@ use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::{
-    MonthlyWithholding, adjusted_due_date, receiving_guide,
+    MonthlyWithholding, adjusted_due_date, guide_suffix, receiving_guide,
 };
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
@@ -2116,8 +2116,9 @@ async fn name_guide(
 /// transaction's own purchase writes, and `S` what was paid. A shrink the last installment can't
 /// take, or of a guide with anything paid (user, 2026-12-28), is a conflict, so the write is read
 /// again, unless `forced` (the owner's forced move), which takes it off the installments' open
-/// parts (`force_shrink`). What leaves with a [`GuideExit`] is a reversal, only of a guide with
-/// nothing paid, whose amount stays, written before the rest: one it empties receives nothing more.
+/// parts (`force_shrink`). What leaves with a [`GuideExit`] is a reversal, of a guide with nothing
+/// paid or, `forced`, of what one with a payment still owes, whose amount stays, written before the
+/// rest: one it empties receives nothing more.
 /// What enters the month goes to its [`receiving_guide`]. With none in force, or only ones with a
 /// payment while `second_guide`, the next guide opens: with none in force, for all the month
 /// withheld; else, only for what enters. An amount already on a guide that grows stays on it; when
@@ -2221,7 +2222,7 @@ pub(super) async fn apply_months(
         for exit in of_month.iter().filter_map(|change| change.exit.as_ref()) {
             let guide = guides
                 .iter_mut()
-                .find(|guide| guide.title.id() == exit.guide_id && guide.paid() == 0)
+                .find(|guide| guide.title.id() == exit.guide_id && (forced || guide.paid() == 0))
                 .ok_or_else(|| conflict("titles"))?;
             let taken = guide
                 .title
@@ -2292,10 +2293,7 @@ pub(super) async fn apply_months(
                 .await
                 .map_err(write_error)?;
             }
-            let mut description = payable.description.clone();
-            if !guides.is_empty() {
-                description.push_str(&format!(" (guia {})", guides.len() + 1));
-            }
+            let description = payable.description.clone() + &guide_suffix(guides.len() + 1);
             let mut title = Title::new(TitleDraft {
                 company_id,
                 kind: TitleKind::Payable,
