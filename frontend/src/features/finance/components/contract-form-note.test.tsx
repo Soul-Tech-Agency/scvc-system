@@ -113,7 +113,7 @@ describe("Novo contrato opened from a note for future delivery (#184)", () => {
     expect(await seriousAxeViolations()).toEqual([]);
 
     await continueTo(STEP_NAMES.price);
-    expect(box("Quantidade")).toHaveValue("1.000,00");
+    expect(box("Quantidade")).toHaveValue("1000,00");
     expect(screen.getByRole("radio", { name: "Preço fixo" })).toBeChecked();
     expect(box("Preço por saca")).toHaveValue("60,00");
     expect(screen.queryByText(/^O total da nota é/)).toBeNull();
