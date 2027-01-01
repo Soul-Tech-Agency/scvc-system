@@ -444,7 +444,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     canReadSales &&
     noteImportFields(invoice).companyRole === "issuer";
   const canTieTicket = canEdit && isGrainMerchant && canReadTickets && canHaveTicket(invoice);
-  const canChooseTicket = canTieTicket && purchase?.operation !== "input_purchase";
+  const canChooseTicket = canTieTicket && (purchase?.operation !== "input_purchase" || purchase.status === "reverted");
   const ticket = invoice.ticket;
   const hasEnd = canCancel || canEdit || canRemove;
   const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(invoice);

@@ -67,6 +67,25 @@ describe("what the question says of the files (AC-36)", () => {
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
   });
 
+  it.each([
+    ["supplies opened from the note", "input_purchase", true, true],
+    ["supplies linked by hand", "input_purchase", false, false],
+    ["grain linked by hand", "purchase", false, true],
+  ])("says whether the note comes back linked to an undone purchase: %s", async (_case, operation, opened, linked) => {
+    const reverted = { ...purchase, status: "reverted", opened_from_note: opened };
+    const dialog = ask({ ...bought, operation, purchase: null, [operation]: reverted });
+
+    expect(
+      await within(dialog).findByText(
+        linked
+          ? `Ela sai da lista. ${COMES_BACK}, ligada à compra, se a conta dela ainda tiver baixa.`
+          : `${LEAVES} ${COMES_BACK}, sem vínculo.`,
+      ),
+    ).toBeInTheDocument();
+    expect(await within(dialog).findByText(/^A compra desta nota já foi desfeita/)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("continua valendo");
+  });
+
   it("says that the note of a canceled purchase comes back without it", async () => {
     const dialog = ask(undone);
 
