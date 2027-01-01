@@ -250,6 +250,7 @@ pub async fn restore_removed(
     let guard = FinanceTitleGuard {
         finance: sources.finance.clone(),
         actor,
+        idle_ticket: None,
     };
     match sources
         .invoices

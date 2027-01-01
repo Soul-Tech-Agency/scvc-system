@@ -14,6 +14,7 @@ pub struct FakeFiscalNoteReader {
     notes: Mutex<HashMap<(Uuid, Uuid), NoteForTitle>>,
     readings: Mutex<HashMap<Uuid, Option<NoteReading>>>,
     refused_supplies: Mutex<HashMap<Uuid, Detailed>>,
+    tied: Mutex<HashMap<Uuid, Detailed>>,
 }
 
 impl FakeFiscalNoteReader {
@@ -48,6 +49,11 @@ impl FakeFiscalNoteReader {
         self.set_reading(invoice_id, Some(NoteDirection::Outbound), Some(kind));
     }
 
+    /// A ticket tied after `refuse_supplies` was asked.
+    pub fn tie_late(&self, invoice_id: Uuid, refusal: Detailed) {
+        self.tied.lock().unwrap().insert(invoice_id, refusal);
+    }
+
     pub fn refuse_supplies_of(&self, invoice_id: Uuid, refusal: Detailed) {
         self.refused_supplies
             .lock()
@@ -73,6 +79,13 @@ impl FakeFiscalNoteReader {
 
 #[async_trait]
 impl FiscalNoteReader for FakeFiscalNoteReader {
+    async fn refuse_tied(&self, _actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
+        match self.tied.lock().unwrap().get(&invoice_id) {
+            Some(refusal) => Err(refusal.clone().into()),
+            None => Ok(()),
+        }
+    }
+
     async fn refuse_supplies(&self, _actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
         match self.refused_supplies.lock().unwrap().get(&invoice_id) {
             Some(refusal) => Err(refusal.clone().into()),

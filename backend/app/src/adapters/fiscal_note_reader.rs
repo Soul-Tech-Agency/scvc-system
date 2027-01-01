@@ -140,6 +140,10 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
         )
         .await
     }
+
+    async fn refuse_tied(&self, actor: &Actor, invoice_id: Uuid) -> Result<(), UseCaseError> {
+        fiscal::refuse_tied_note(&self.pool, actor, invoice_id).await
+    }
 }
 
 #[cfg(test)]

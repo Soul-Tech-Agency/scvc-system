@@ -218,7 +218,7 @@ pub async fn refuse_tied_note(
     invoice_id: Uuid,
 ) -> Result<(), UseCaseError> {
     match invoices.ticket(actor.company_id(), invoice_id).await? {
-        Some(ticket) => Err(has_ticket(actor, &ticket.code)),
+        Some(ticket) => Err(has_ticket(actor, &ticket.code, "registrar a compra")),
         None => Ok(()),
     }
 }
@@ -252,7 +252,7 @@ async fn refuse_bought(
 }
 
 /// Its number is for who reads tickets.
-fn has_ticket(actor: &Actor, code: &str) -> UseCaseError {
+pub(super) fn has_ticket(actor: &Actor, code: &str, purpose: &str) -> UseCaseError {
     let ticket = if actor.has("ticket:read") {
         format!("ao ticket {code}")
     } else {
@@ -261,7 +261,7 @@ fn has_ticket(actor: &Actor, code: &str) -> UseCaseError {
     rule(
         "invoice_has_ticket",
         &format!(
-            "Esta nota está ligada {ticket}, que já dá entrada da carga no estoque. Para registrar a compra, tire o ticket do estoque (na página dele, “Desfazer lançamento”) e desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
+            "Esta nota está ligada {ticket}, que já dá entrada da carga no estoque. Para {purpose}, tire o ticket do estoque (na página dele, “Desfazer lançamento”) e desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
         ),
     )
 }

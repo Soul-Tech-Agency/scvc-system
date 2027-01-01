@@ -154,7 +154,11 @@ impl RegisterInputPurchaseUseCase {
     /// The received note the person opened the purchase from (#184).
     pub fn opened_from(self, invoice_id: Option<Uuid>, reader: Arc<dyn FiscalNoteReader>) -> Self {
         Self {
-            note: invoice_id.map(|invoice_id| NoteSource { invoice_id, reader }),
+            note: invoice_id.map(|invoice_id| NoteSource {
+                invoice_id,
+                reader,
+                supplies: true,
+            }),
             ..self
         }
     }

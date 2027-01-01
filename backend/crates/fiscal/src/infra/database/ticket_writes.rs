@@ -1,6 +1,6 @@
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{RepositoryError, UseCaseError, outbox};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
@@ -15,7 +15,7 @@ use crate::enterprise::entities::invoice::Invoice;
 const TABLE: &str = "fiscal.invoice_tickets";
 
 pub async fn of_note(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     company_id: Uuid,
     invoice_id: Uuid,
 ) -> Result<Option<NoteTicket>, RepositoryError> {
@@ -25,9 +25,22 @@ pub async fn of_note(
     )
     .bind(invoice_id)
     .bind(company_id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(tied.map(|(id, code)| NoteTicket { id, code }))
+}
+
+async fn linked_supplies(
+    conn: &mut PgConnection,
+    invoice_id: Uuid,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT operation_id FROM fiscal.invoice_operations
+         WHERE invoice_id = $1 AND operation = 'input_purchase'",
+    )
+    .bind(invoice_id)
+    .fetch_optional(conn)
+    .await?)
 }
 
 pub async fn untie(conn: &mut PgConnection, invoice_id: Uuid) -> Result<(), RepositoryError> {
@@ -124,7 +137,8 @@ pub async fn save(
     .await?;
     if let (Some(_), Some(guard)) = (ticket, guard) {
         lock_title_link(&mut tx, invoice.id()).await?;
-        guard.check_tie(invoice.id()).await?;
+        let linked = linked_supplies(&mut tx, invoice.id()).await?;
+        guard.check_tie(invoice.id(), linked).await?;
     }
     if held(&mut tx, invoice).await? != previous {
         return Err(conflict(TABLE).into());

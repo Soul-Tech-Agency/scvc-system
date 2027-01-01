@@ -442,7 +442,11 @@ fn router_with(
             file_storage.clone(),
             ports.finance.clone(),
         ),
-        update_invoice: UpdateInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
+        update_invoice: UpdateInvoiceUseCase::new(
+            invoices.clone(),
+            ports.finance.clone(),
+            ports.tickets.clone(),
+        ),
         remove_invoice: RemoveInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
         purge_invoice: PurgeInvoiceUseCase::new(invoices.clone()),
         future_delivery: FutureDeliveryUseCase::new(

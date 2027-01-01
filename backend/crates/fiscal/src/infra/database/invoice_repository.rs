@@ -1577,7 +1577,10 @@ impl InvoiceRepository for PgInvoiceRepository {
         .await?;
         lock_title_link(&mut tx, invoice.id()).await?;
         if let Some(guard) = guard {
-            guard.check_link(invoice.id(), invoice.operation()).await?;
+            let tied = ticket_writes::of_note(&mut *tx, invoice.company_id(), invoice.id()).await?;
+            guard
+                .check_link(invoice.id(), invoice.operation(), tied.as_ref())
+                .await?;
         }
         check_expected_link(expected, locked_link(&mut tx, invoice).await?)?;
         if typed {
@@ -1721,6 +1724,7 @@ mod tests {
     use chrono::{Datelike, TimeDelta};
 
     use super::*;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
     use crate::application::repositories::traits::fiscal_profile_repository::{
         COUNTER_LOCKED_CONFLICT, CounterChanges, FiscalProfileRepository,
@@ -1728,9 +1732,10 @@ mod tests {
     use crate::application::repositories::traits::import_repository::{NoteWrite, TitleGuard};
     use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
     use crate::application::usecases::fixtures::{
-        COMPANY_CNPJ, FARMER_CPF, access_key, date, document, inbox, ready_profile, received,
-        received_data, tax_profile, tax_rule,
+        COMPANY_CNPJ, FARMER_CPF, access_key, date, document, inbox, owner, purchase,
+        ready_profile, received, received_data, tax_profile, tax_rule,
     };
+    use crate::application::usecases::invoice::update::FinanceTitleGuard;
     use crate::enterprise::entities::fiscal_profile::{
         FiscalProfile, FiscalProfileRecord, ProfileData,
     };
@@ -1810,11 +1815,12 @@ mod tests {
             &self,
             _: Uuid,
             _: Option<InvoiceOperation>,
+            _: Option<&NoteTicket>,
         ) -> Result<(), UseCaseError> {
             Ok(())
         }
 
-        async fn check_tie(&self, _: Uuid) -> Result<(), UseCaseError> {
+        async fn check_tie(&self, _: Uuid, _: Option<Uuid>) -> Result<(), UseCaseError> {
             Ok(())
         }
     }
@@ -1895,6 +1901,7 @@ mod tests {
             &self,
             invoice_id: Uuid,
             _: Option<InvoiceOperation>,
+            _: Option<&NoteTicket>,
         ) -> Result<(), UseCaseError> {
             let free: bool = sqlx::query_scalar(
                 "SELECT pg_try_advisory_xact_lock(hashtextextended('nfe-title:' || $1::text, 0))",
@@ -1910,8 +1917,8 @@ mod tests {
             }
         }
 
-        async fn check_tie(&self, invoice_id: Uuid) -> Result<(), UseCaseError> {
-            self.check_link(invoice_id, None).await
+        async fn check_tie(&self, invoice_id: Uuid, _: Option<Uuid>) -> Result<(), UseCaseError> {
+            self.check_link(invoice_id, None, None).await
         }
     }
 
@@ -2381,6 +2388,63 @@ mod tests {
             Err(UseCaseError::Forbidden("asked under the lock"))
         ));
         assert!(untied.is_ok(), "{untied:?}");
+    }
+
+    /// Each is saved from a note read before the other was.
+    #[sqlx::test(migrations = false)]
+    async fn a_link_to_supplies_and_a_tie_each_find_the_other_already_saved(pool: PgPool) {
+        let ([tied, linked], repository) = two_notes(&pool).await;
+        let (company_id, supplies) = (tied.company_id(), Uuid::now_v7());
+        let actor = owner(company_id);
+        let guard = FinanceTitleGuard {
+            finance: Arc::new(FakeFinanceDirectory::default().with_input_purchase(
+                company_id,
+                None,
+                purchase(supplies, "registered", false),
+            )),
+            actor: &actor,
+            idle_ticket: None,
+        };
+        let to_supplies = |note: &Invoice| {
+            let mut note = note.clone();
+            note.link(Some(InvoiceOperation::InputPurchase(supplies)))
+                .unwrap();
+            note
+        };
+        let tie = |note: Invoice| {
+            let (repository, guard) = (&repository, &guard);
+            async move {
+                let ticket = scale_ticket("48213");
+                repository
+                    .save_ticket(&note, None, Some(&ticket), Some(guard), &action(note.id()))
+                    .await
+            }
+        };
+        let link = |note: Invoice| {
+            let (repository, guard) = (&repository, &guard);
+            async move {
+                repository
+                    .save_received(&note, false, Some(guard), None, &action(note.id()))
+                    .await
+            }
+        };
+
+        tie(tied.clone()).await.unwrap();
+        let second_link = link(to_supplies(&tied)).await;
+        link(to_supplies(&linked)).await.unwrap();
+        let second_tie = tie(linked).await;
+
+        assert!(matches!(
+            second_link,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "invoice_has_ticket",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            second_tie,
+            Err(UseCaseError::Detailed(refusal)) if refusal.code == "invoice_has_purchase"
+        ));
     }
 
     #[sqlx::test(migrations = false)]
