@@ -50,6 +50,7 @@ const NOTE_PAGE = `/fiscal/notas/${NOTE_ID}`;
 const SAVED_PAGE = `/financeiro/compras-de-insumos/${INPUT_PURCHASE_ID}`;
 const SUBMIT = "Registrar compra de insumos";
 const OTHER_PARTNER_ID = "01960000-0000-7000-8000-0000000000ba";
+const TICKET_ID = "01960000-0000-7000-8000-000000000801";
 const SEED_ID = "01960000-0000-7000-8000-0000000000da";
 const USED = "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.";
 const REPEATED = "Este parceiro já tem um registro com este valor, perto da data da nota. Confira antes de salvar.";
@@ -286,6 +287,31 @@ describe("Registrar compra de insumos opened from a note", () => {
     expect(screen.getAllByText(/^Na nota:/)).toHaveLength(1);
     expect(difference()).not.toBeInTheDocument();
     expect(world.bodies).toEqual([]);
+  });
+
+  it("keeps each line's values, note and error when one before it is removed", async () => {
+    setup(
+      anInputPurchaseDraft({
+        items: [
+          aSuppliesItem({ description: "ITEM A", cost: 100_000 }),
+          aSuppliesItem({ description: "ITEM B", cost: 200_000 }),
+          aDieselItem({ description: "ITEM C", cost: 300_000 }),
+        ],
+      }),
+    );
+    open();
+    await filled();
+    await userEvent.clear(box("Quantidade do item 3"));
+    await press(SUBMIT);
+    await waitFor(() => expect(box("Quantidade do item 3")).toHaveAccessibleDescription(/Informe a quantidade\./));
+    await press("Remover o item 2");
+    await waitFor(() => expect(picker("Produto do item 2")).toHaveTextContent("Diesel S10"));
+    await waitFor(() => expect(picker("Produto do item 2")).toHaveFocus());
+    await waitFor(() => expect(box("Quantidade do item 2")).toHaveAccessibleDescription(/Informe a quantidade\./));
+    expect(box("Custo total do item 2")).toHaveAccessibleDescription(/Na nota: ITEM C/);
+    expect(box("Custo total do item 2")).toHaveValue("3.000,00");
+    expect(box("Custo total do item 1")).toHaveValue("1.000,00");
+    expect(plain(screen.getByText(/^Total da compra/, { ignore: "[role=status]" }))).toBe("Total da compra: R$ 4.000,00");
   });
 
   it("says that an item of grain belongs to the grain purchase (AC-7)", async () => {
@@ -610,6 +636,34 @@ describe("A note that can't open a purchase of supplies", () => {
     await readyToRegister();
     await press(SUBMIT);
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it.each<[string, string[], Record<string, unknown>, boolean]>([
+    ["links the ticket that the refusal names", ["ticket:read"], { ticket_id: TICKET_ID }, true],
+    ["links no ticket when the refusal names none", ["ticket:read"], {}, false],
+    ["links no ticket for who can't read it", [], { ticket_id: TICKET_ID }, false],
+  ])("%s, before and after filling (AC-12)", async (_case, more, ids, links) => {
+    const membership = restrictedTo(...CREATES_ONLY, ...more);
+    const refusal = { status: 422, code: "invoice_has_ticket", message: TICKET, ...ids } as const;
+    setup(refusal);
+    const first = open({ membership });
+    await screen.findByText(TICKET);
+    expect(screen.getByRole("link", { name: "Voltar para a nota" })).toHaveAttribute("href", NOTE_PAGE);
+    expect(screen.queryAllByRole("link", { name: "Ver o ticket" }).map((link) => link.getAttribute("href"))).toEqual(
+      links ? [`/balanca/tickets/${TICKET_ID}`] : [],
+    );
+    first.unmount();
+
+    setup();
+    refuseRegister(refusal);
+    open({ membership });
+    await readyToRegister();
+    await press(SUBMIT);
+    await waitFor(() => expect(formAlert()).toHaveTextContent(TICKET));
+    expect(screen.getByRole("link", { name: "Voltar para a nota (abre em outra aba)" })).toBeInTheDocument();
+    expect(
+      screen.queryAllByRole("link", { name: "Ver o ticket (abre em outra aba)" }).map((link) => link.getAttribute("href")),
+    ).toEqual(links ? [`/balanca/tickets/${TICKET_ID}`] : []);
   });
 
   it("says that a removed note wasn't found", async () => {

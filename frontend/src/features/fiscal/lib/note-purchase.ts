@@ -47,5 +47,6 @@ export function canStartPurchase(invoice: Invoice, readable: ReadablePurchases):
 }
 
 export function canStartInputPurchase(invoice: Invoice, readable: ReadablePurchases): boolean {
-  return noteImportFields(invoice).inputPurchase !== undefined && canStartPurchase(invoice, readable);
+  const { inputPurchase, isEntry } = noteImportFields(invoice);
+  return inputPurchase !== undefined && !isEntry && !invoice.ticket && canStartPurchase(invoice, readable);
 }

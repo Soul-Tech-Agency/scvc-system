@@ -17,7 +17,7 @@ import type { PurchaseDraft } from "../api/purchases";
 import { INVOICES_PATH, invoicePath } from "../documents/lib/paths";
 import { NOTE_HAS_TICKET, NOTE_SALE_HAS_PURCHASE, suppliesFutureText } from "../lib/input-purchase-from-note";
 import { isNotFound } from "../lib/page-errors";
-import { inputPurchasePath, purchaseFromNotePath, purchasePath } from "../lib/paths";
+import { inputPurchasePath, purchaseFromNotePath, purchasePath, ticketPath } from "../lib/paths";
 import {
   NOTE_HAS_PURCHASE,
   NOTE_IN_USE_CODES,
@@ -39,6 +39,7 @@ const TEXTS = {
   back: "Voltar para a nota",
   list: "Ver as notas",
   seePurchase: "Ver a compra",
+  seeTicket: "Ver o ticket",
   item: "Item:",
   items: "Itens da nota:",
   noXml: "Sem XML",
@@ -72,6 +73,13 @@ function useRefusedPurchasePath(error: unknown): string | null {
   return typeof id === "string" ? inputPurchasePath(id) : null;
 }
 
+function useRefusedTicketPath(error: unknown): string | null {
+  const canReadTickets = useCan("ticket:read");
+  if (!canReadTickets || !isApiError(error) || error.code !== NOTE_HAS_TICKET) return null;
+  const { ticket_id: id } = error.details;
+  return typeof id === "string" ? ticketPath(id) : null;
+}
+
 function useRefusalAdvice(error: unknown): string | null {
   const canEditNotes = useCan("invoice:update");
   const canReadTickets = useCan("ticket:read");
@@ -102,6 +110,7 @@ export function NoteNotOpened({
   onRetry: () => void;
 }) {
   const purchaseHref = useRefusedPurchasePath(error);
+  const ticketHref = useRefusedTicketPath(error);
   const advice = useRefusalAdvice(error);
   const missing = isNotFound(error);
   if (!missing && !(isApiError(error) && error.status === 422)) {
@@ -121,6 +130,11 @@ export function NoteNotOpened({
           {purchaseHref ? (
             <Button asChild variant="outline" className={button}>
               <Link href={purchaseHref}>{TEXTS.seePurchase}</Link>
+            </Button>
+          ) : null}
+          {ticketHref ? (
+            <Button asChild variant="outline" className={button}>
+              <Link href={ticketHref}>{TEXTS.seeTicket}</Link>
             </Button>
           ) : null}
           {otherWay ? (
@@ -274,6 +288,7 @@ const NOTE_REFUSALS: readonly string[] = [
 export function RefusedNoteLinks({ noteId, refusal }: { noteId: string; refusal: unknown }) {
   const { errors } = useFormState();
   const purchaseHref = useRefusedPurchasePath(refusal);
+  const ticketHref = useRefusedTicketPath(refusal);
   const advice = useRefusalAdvice(refusal);
   if (!isApiError(refusal) || !NOTE_REFUSALS.includes(refusal.code) || errors.root?.api?.type !== refusal.code) return null;
   return (
@@ -282,6 +297,7 @@ export function RefusedNoteLinks({ noteId, refusal }: { noteId: string; refusal:
       <p className="flex flex-wrap gap-x-4 gap-y-1">
         <OtherTabLink href={invoicePath(noteId)}>{TEXTS.back}</OtherTabLink>
         {purchaseHref ? <OtherTabLink href={purchaseHref}>{TEXTS.seePurchase}</OtherTabLink> : null}
+        {ticketHref ? <OtherTabLink href={ticketHref}>{TEXTS.seeTicket}</OtherTabLink> : null}
       </p>
     </div>
   );
