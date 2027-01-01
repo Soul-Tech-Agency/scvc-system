@@ -646,7 +646,7 @@ async fn the_history_names_the_farm_and_both_partners_and_never_the_farms_id() {
         Some(json!({ "farm_name": "Fazenda Exemplo", "partner_id": choices.joao }))
     );
     assert_eq!(change.subject_ids, [choices.maria, choices.joao]);
-    assert_eq!(change.personal_fields, ["/partner_id"]);
+    assert_eq!(change.personal_fields, ["/farm_name", "/partner_id"]);
     assert_eq!(
         change.read_permission.as_deref(),
         Some("shareholder_account:read")

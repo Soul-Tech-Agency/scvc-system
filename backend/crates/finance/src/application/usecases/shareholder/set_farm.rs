@@ -83,7 +83,7 @@ impl SetShareholderFarmUseCase {
             ActionPerformed::new(actor, "finance.settings.set_farm", "settings", company_id)
                 .before(record(stored))
                 .after(record(request.partner_id))
-                .personal_fields(["/partner_id"])
+                .personal_fields(["/farm_name", "/partner_id"])
                 .subject_ids([stored, request.partner_id].into_iter().flatten())
                 .read_permission(READ),
         );

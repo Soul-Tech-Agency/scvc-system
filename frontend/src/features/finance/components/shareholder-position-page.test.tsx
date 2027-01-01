@@ -120,6 +120,12 @@ describe("Posição do sócio (detail)", () => {
     expect(farms).not.toHaveClass("print:hidden");
     expect(his).not.toHaveClass("print:hidden");
     for (const other of others) expect(other).toHaveClass("print:hidden");
+    expect(
+      within(farms).getByText(
+        "A fazenda é do sócio que o dono escolheu em Configurações. Sem escolha, é de quem tem o CPF dela, a não ser que as Configurações dela digam outro sócio ou mais de um. Só contas entram aqui: nada muda no saldo.",
+      ),
+    ).not.toHaveClass("print:hidden");
+    expect(within(farms).queryByRole("link")).not.toBeInTheDocument();
     expect(plain(screen.getByRole("region", { name: "Saldo após o encontro" }))).toContain(
       "A favor da Cerealista: R$ 84.059,80",
     );
@@ -214,6 +220,15 @@ describe("Posição do sócio (detail)", () => {
 
     await screen.findByRole("region", { name: "Grão devido" });
     expect(screen.queryByText("Adiantamentos a abater")).not.toBeInTheDocument();
+  });
+
+  it("leads an owner to where the sócio of each farm is chosen, on the screen only", async () => {
+    serve(() => aPosition({ farm_debts: [{ farm_name: "Fazenda Exemplo", open_amount: 1250000 }] }));
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
+
+    const link = await screen.findByRole("link", { name: "Escolher o sócio de cada fazenda" });
+    expect(link).toHaveAttribute("href", "/financeiro/configuracoes#fazendas-dos-socios");
+    expect(link).toHaveClass("print:hidden");
   });
 
   it("prints no farms block when the only ones to name are not his", async () => {

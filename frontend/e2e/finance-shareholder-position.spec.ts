@@ -1,7 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import type { ShareholderFarm } from "@/features/finance/api/shareholder-positions";
+import { someSettings } from "@/features/finance/test/factories";
 import {
+  FARM_ID,
+  JOAO,
+  MARIA,
   PARTNER_ID,
+  aFarm,
+  aFarmChoice,
   aGrainLine,
   aPosition,
   aSummary,
@@ -188,6 +195,82 @@ test.describe("Posição do sócio with the keyboard only", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(opener).toBeFocused();
+  });
+});
+
+test.describe("The sócio of each farm", () => {
+  test("is chosen by an owner with the keyboard, moves the farm to that position, and goes back to the CPF", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
+    let choice: ShareholderFarm["choice"] = null;
+    const bodies: unknown[] = [];
+    await open(page, "/financeiro/configuracoes#fazendas-dos-socios", {
+      "GET /finance/settings": () => ({ status: 200, body: { data: someSettings({ shareholders: [JOAO, MARIA] }) } }),
+      "GET /shareholder-farms": () => ({ status: 200, body: { data: [aFarm({ choice })] } }),
+      "PUT /shareholder-farms": (request) => {
+        const body = request.postDataJSON() as { partner_id: string | null };
+        bodies.push(body);
+        choice = body.partner_id ? aFarmChoice() : null;
+        return { status: 200, body: { data: aFarm({ choice }) } };
+      },
+      "GET /shareholder-positions/*": (_request, [partnerId]) => ({
+        status: 200,
+        body: {
+          data: aPosition({
+            ...(partnerId === MARIA.partner_id ? MARIA : JOAO),
+            farm_debts:
+              partnerId === (choice ?? JOAO).partner_id
+                ? [{ farm_name: "Fazenda Exemplo", open_amount: 1250000 }]
+                : [],
+          }),
+        },
+      }),
+    });
+    const heading = page.getByRole("heading", { level: 2, name: "Fazendas dos sócios" });
+    const opener = page.getByRole("button", { name: "Escolher sócio de Fazenda Exemplo" });
+    const dialog = page.getByRole("dialog", { name: "De quem é esta fazenda?" });
+    const farms = page.getByRole("region", { name: "Fazendas do sócio (fora do total)" });
+    await expect(heading).toBeFocused();
+    await expect(page.getByText("De João, pelo CPF.")).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+
+    await page.keyboard.press("Tab");
+    await expect(opener).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("combobox", { name: "Sócio" })).toBeFocused();
+    await waitForAnimations(page);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: "Pelo CPF (João)" })).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(page.getByRole("option", { name: "Maria" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await dialog.getByRole("button", { name: "Salvar" }).press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await expect(page.getByText("De Maria. Escolha de Ana em 30/12/2026.")).toBeVisible();
+    await expect(page.getByText("Pelo CPF seria de João.")).toBeVisible();
+
+    await page.goto(`/parceiros/${JOAO.partner_id}/posicao`);
+    await expect(page.getByRole("region", { name: "Saldo após o encontro" })).toBeVisible();
+    await expect(farms).toHaveCount(0);
+    await page.goto(`/parceiros/${MARIA.partner_id}/posicao`);
+    await expect(farms).toContainText("Fazenda Exemplo deve à Cerealista");
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+
+    await farms.getByRole("link", { name: "Escolher o sócio de cada fazenda" }).click();
+    await expect(heading).toBeFocused();
+    await opener.click();
+    await dialog.getByRole("combobox", { name: "Sócio" }).click();
+    await page.getByRole("option", { name: "Pelo CPF (João)" }).click();
+    await dialog.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("De João, pelo CPF.")).toBeVisible();
+    expect(bodies).toEqual([
+      { farm_company_id: FARM_ID, partner_id: MARIA.partner_id, current_partner_id: null },
+      { farm_company_id: FARM_ID, partner_id: null, current_partner_id: MARIA.partner_id },
+    ]);
   });
 });
 

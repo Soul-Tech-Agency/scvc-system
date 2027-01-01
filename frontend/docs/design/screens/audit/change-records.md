@@ -254,6 +254,7 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `finance.sale.cancel` | Cancelamento de venda |
 | `finance.withdrawal.cancel` | Não cobrança de retirada |
 | `finance.settings.update` | Alteração das configurações do financeiro (when it changes the sócios or the terms, the record names the sócios before and after as subjects) |
+| `finance.settings.set_farm` | Escolha do sócio de uma fazenda (fields "Fazenda", its name, and "Parceiro", empty for "pelo CPF"; both sócios are subjects) |
 | `finance.harvest_closing.close` | Fechamento de safra |
 | `finance.harvest_closing.reopen` | Reabertura de fechamento |
 | `finance.employee_payment.register` | Registro de pagamento a funcionário |
