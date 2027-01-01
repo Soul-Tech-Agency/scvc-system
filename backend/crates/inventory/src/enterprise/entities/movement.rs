@@ -240,7 +240,7 @@ impl Movement {
             kind: record.kind,
             origin: record.origin,
             transfer_purpose: record.transfer_purpose,
-            reason: REASON.stored(record.reason.as_deref())?,
+            reason: REASON.optional(record.reason.as_deref())?,
             counterparty_id: record.counterparty_id,
             used_in_harvest_id: record.used_in_harvest_id,
             occurred_at: record.occurred_at,
@@ -299,7 +299,7 @@ impl Movement {
     }
 
     /// ADR 0032 D2: the optional reason of a reversal, under the movement
-    /// reason rule (trimmed, blank is none, at most 200 characters, no control
+    /// reason rule (trimmed, blank is none, at most 10,000 characters, no control
     /// characters).
     pub fn with_reason(self, reason: Option<&str>) -> Result<Self, DomainError> {
         Ok(Self {
@@ -1897,7 +1897,7 @@ mod tests {
         assert_eq!(reversal().with_reason(Some("   ")).unwrap().reason(), None);
         assert_eq!(reversal().with_reason(None).unwrap().reason(), None);
         assert_eq!(
-            field_of(reversal().with_reason(Some(&"a".repeat(201)))),
+            field_of(reversal().with_reason(Some(&"a".repeat(10_001)))),
             "reason"
         );
         assert_eq!(
@@ -1932,7 +1932,7 @@ mod tests {
     }
 
     #[test]
-    fn restores_a_long_reason_it_would_not_write() {
+    fn restores_a_long_reason() {
         let saved = entry(Uuid::now_v7(), Uuid::now_v7(), 1_000, 100);
         let long = "é".repeat(10_000);
 
@@ -1954,6 +1954,5 @@ mod tests {
         .unwrap();
 
         assert_eq!(restored.reason.as_deref(), Some(long.as_str()));
-        assert!(REASON.optional(Some(&long)).is_err());
     }
 }

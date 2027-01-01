@@ -23955,7 +23955,7 @@ export interface components {
              */
             confirm_negative_balance?: boolean;
             /**
-             * @description Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control
+             * @description Optional. Trimmed; empty or blank is `null`. At most 10,000 characters, no control
              *     characters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the
              *     reversal and in the audit (personal field). Accepted on every reversal; required to undo a grain purchase.
              * @example Saída lançada por engano; o uso vai pelas aplicações no talhão.
