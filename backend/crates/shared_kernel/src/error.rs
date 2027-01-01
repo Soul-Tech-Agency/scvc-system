@@ -61,8 +61,14 @@ pub struct ErrorRegistered {
     )]
     pub label: Option<String>,
     pub date: chrono::NaiveDate,
-    /// The total, in cents
-    pub amount: i64,
+    /// The total, in cents; of a `sale_trip`, `null` without the permission to read its kind or
+    /// while the purchase has no price
+    #[cfg_attr(feature = "http", schema(required = true))]
+    pub amount: Option<i64>,
+    /// `same_amount`, or `sale_trip` for the purchase of a delivery of the note's sale
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "http", schema(example = "same_amount"))]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

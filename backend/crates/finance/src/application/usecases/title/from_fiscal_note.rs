@@ -250,6 +250,8 @@ fn refuse_future_delivery(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registered {
     pub kind: OperationKind,
+    /// Which one it is, for the server alone: what the person sees is `id`.
+    pub operation_id: Uuid,
     /// `None`, as the label, without the permission to read its kind.
     pub id: Option<Uuid>,
     pub label: Option<String>,
@@ -316,6 +318,7 @@ pub async fn registered_near(
             let shown = actor.has(read_permission(found.kind));
             Some(Registered {
                 kind: found.kind,
+                operation_id: found.id,
                 id: shown.then_some(found.id),
                 label: shown.then_some(found.label),
                 date: found.date,
@@ -2090,6 +2093,7 @@ mod tests {
                     draft.registered,
                     [Registered {
                         kind,
+                        operation_id: id,
                         id: shown,
                         label: shown.map(|_| "Registro de 2026-11-03".to_string()),
                         date: date("2026-11-03"),

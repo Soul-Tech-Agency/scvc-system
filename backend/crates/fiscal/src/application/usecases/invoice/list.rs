@@ -105,6 +105,7 @@ impl ListInvoicesUseCase {
             from: request.from,
             to: request.to,
             ticket_id: request.ticket_id,
+            with_removed: false,
         };
 
         let mut invoices = self

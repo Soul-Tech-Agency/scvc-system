@@ -233,9 +233,10 @@ impl RegisterInputPurchaseUseCase {
     }
 
     /// `period_lock::commit` under the locks of the note and of its sale's, which the other registers
-    /// of them wait for: what another one may have changed is asked here. Every month is held before
-    /// them, so that who holds the sale's waits for none. `near` is what the supplier
-    /// already has with the note's amount or the purchase's (#184, AC-13).
+    /// of them wait for: what another one may have changed is asked here. The months are held before
+    /// them, the note's as it was first read: who holds the sale's waits for a month only when the
+    /// note took another one meanwhile. `near` is what the supplier already has with the note's
+    /// amount or the purchase's (#184, AC-13).
     async fn commit(
         &self,
         actor: &Actor,
@@ -264,7 +265,6 @@ impl RegisterInputPurchaseUseCase {
                     .reader
                     .note_for_title(company_id, *trip)
                     .await?
-                    .filter(|trip| trip.active)
                     .and_then(|trip| trip.linked_purchase());
                 if let Some(purchase) = lock.purchase_using(*trip, linked).await?
                     && !trips.contains(&purchase)
@@ -284,7 +284,8 @@ impl RegisterInputPurchaseUseCase {
     }
 
     /// The person looks at it before saving: first the purchases of `trips`, the deliveries of the
-    /// sale this note is the whole of (AC-14), then `near`. It reads more than the lock lets.
+    /// sale this note is the whole of (AC-14), each with its amount only for who reads its kind, then
+    /// the rest of `near`. It reads more than the lock lets.
     async fn question(
         &self,
         actor: &Actor,
@@ -302,7 +303,7 @@ impl RegisterInputPurchaseUseCase {
                     .await?
                     .map(|purchase| {
                         let label = "Compra de insumos";
-                        let (date, amount) = (purchase.purchased_on(), purchase.total());
+                        let (date, amount) = (purchase.purchased_on(), Some(purchase.total()));
                         (OperationKind::InputPurchase, label, date, amount)
                     }),
                 NoteOperationKind::Purchase => self
@@ -311,38 +312,34 @@ impl RegisterInputPurchaseUseCase {
                     .find(company_id, *id)
                     .await?
                     .map(|purchase| {
-                        let amount = purchase.value().unwrap_or_default();
-                        let date = purchase.purchased_on();
+                        let (date, amount) = (purchase.purchased_on(), purchase.value());
                         (OperationKind::Purchase, "Compra", date, amount)
                     }),
                 _ => None,
             };
             registered.extend(found.map(|(kind, label, date, amount)| {
                 let shown = actor.has(read_permission(kind));
-                Registered {
-                    kind,
+                ErrorRegistered {
+                    kind: kind.as_str().to_string(),
                     id: shown.then_some(*id),
                     label: shown.then(|| format!("{label} de {}", format_date(date))),
                     date,
-                    amount,
+                    amount: amount.filter(|_| shown),
+                    reason: Some("sale_trip".to_string()),
                 }
             }));
         }
-        for found in near {
-            if !registered.contains(&found) {
-                registered.push(found);
-            }
-        }
-        let registered = registered
+        let others = near
             .into_iter()
-            .map(|found| ErrorRegistered {
-                kind: found.kind.as_str().to_string(),
-                id: found.id,
-                label: found.label,
-                date: found.date,
-                amount: found.amount,
-            })
-            .collect();
+            .filter(|found| trips.iter().all(|(_, trip)| *trip != found.operation_id));
+        registered.extend(others.map(|found| ErrorRegistered {
+            kind: found.kind.as_str().to_string(),
+            id: found.id,
+            label: found.label,
+            date: found.date,
+            amount: Some(found.amount),
+            reason: Some("same_amount".to_string()),
+        }));
         let message = if trips.is_empty() {
             ALREADY_REGISTERED
         } else {

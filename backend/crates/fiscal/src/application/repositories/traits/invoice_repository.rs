@@ -66,6 +66,8 @@ pub struct InvoiceFilter {
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
     pub ticket_id: Option<Uuid>,
+    /// The removed notes too.
+    pub with_removed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
