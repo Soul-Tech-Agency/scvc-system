@@ -54,6 +54,22 @@ function setup(request: Partial<PurchaseRequest>) {
 describe("InputPurchaseCreateView", () => {
   beforeEach(() => resetNavigation());
 
+  it("opens by the note, and doesn't read a pedido in the same address (#184)", async () => {
+    let requests = 0;
+    server.use(
+      mswHttp.get(`${API_URL}/purchase-requests/:id`, () => {
+        requests += 1;
+        return HttpResponse.json(errorJson("not_found", "Registro não encontrado."), { status: 404 });
+      }),
+      mswHttp.get(`${API_URL}/invoices/:id/input-purchase-draft`, () =>
+        HttpResponse.json(errorJson("invoice_linked_to_title", "Esta nota já está ligada a uma conta."), { status: 422 }),
+      ),
+    );
+    renderPage(<InputPurchaseCreateView />, { searchParams: "?pedido=request-12&nota=note-1" });
+    expect(await screen.findByText("Esta nota já está ligada a uma conta.")).toBeInTheDocument();
+    expect(requests).toBe(0);
+  });
+
   it("fills the product, the cost and the date, and asks the quantity in the stock's unit (AC-21)", async () => {
     const { bodies } = setup({ quantity: "2", unit: "gallon" });
     expect(await screen.findByText(/^O pedido foi de 2 galões\. Digite a quantidade na unidade do estoque: litros\.$/)).toBeInTheDocument();

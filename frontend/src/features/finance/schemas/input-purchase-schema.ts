@@ -53,6 +53,7 @@ export type InputPurchaseItemInput = {
   fromPackages?: boolean;
   cost: NumberFieldValue;
   fromRequest?: boolean;
+  noteItem?: number;
 };
 
 export type InputPurchaseFormInput = {
