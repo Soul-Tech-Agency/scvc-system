@@ -2060,7 +2060,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac8_a_reason_over_200_characters_is_refused_and_nothing_is_written() {
+    async fn ac8_a_reason_over_10_000_characters_is_refused_and_nothing_is_written() {
         let company_id = Uuid::now_v7();
         let product = diesel(company_id);
         let exit = manual(&product, MovementKind::Exit, None, None, -10, -3, None);
@@ -2072,7 +2072,7 @@ mod tests {
                 ReverseMovementRequest {
                     id: exit.id(),
                     scope: None,
-                    reason: Some("a".repeat(201)),
+                    reason: Some("a".repeat(10_001)),
                     confirm_negative_balance: false,
                 },
             )
@@ -2081,7 +2081,7 @@ mod tests {
         match result {
             Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
                 assert_eq!(field, "reason");
-                assert_eq!(message, "O motivo deve ter no máximo 200 caracteres.");
+                assert_eq!(message, "O motivo deve ter no máximo 10.000 caracteres.");
             }
             other => panic!("expected the reason refused, got {:?}", other.err()),
         }

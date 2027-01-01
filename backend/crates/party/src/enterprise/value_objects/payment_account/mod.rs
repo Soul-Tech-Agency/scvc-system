@@ -6,8 +6,7 @@ pub mod pix_key;
 use shared_kernel::DomainError;
 
 const MAX_TEXT_LENGTH: usize = 200;
-/// What a saved note may hold, longer than what can be written today.
-const STORED_NOTES_LENGTH: usize = 10_000;
+const NOTES_LENGTH: usize = 10_000;
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
     DomainError::Invalid {
@@ -17,7 +16,7 @@ fn invalid(field: &'static str, message: &str) -> DomainError {
 }
 
 fn text(value: &str, field: &'static str, label: &str) -> Result<String, DomainError> {
-    bounded(value, field, label, MAX_TEXT_LENGTH)
+    bounded(value, field, label, MAX_TEXT_LENGTH, "200")
 }
 
 fn bounded(
@@ -25,6 +24,7 @@ fn bounded(
     field: &'static str,
     label: &str,
     max: usize,
+    shown: &str,
 ) -> Result<String, DomainError> {
     let value = value.trim();
 
@@ -37,7 +37,7 @@ fn bounded(
     if value.chars().count() > max {
         return Err(invalid(
             field,
-            &format!("{label} deve ter no máximo {max} caracteres."),
+            &format!("{label} deve ter no máximo {shown} caracteres."),
         ));
     }
     Ok(value.to_string())
@@ -57,19 +57,16 @@ fn required(
 }
 
 pub fn notes(input: Option<&str>) -> Result<Option<String>, DomainError> {
-    notes_up_to(input, MAX_TEXT_LENGTH)
-}
-
-/// Reads a saved note, also one a newer version wrote.
-pub fn stored_notes(input: Option<&str>) -> Result<Option<String>, DomainError> {
-    notes_up_to(input, STORED_NOTES_LENGTH)
-}
-
-fn notes_up_to(input: Option<&str>, max: usize) -> Result<Option<String>, DomainError> {
     let Some(value) = input else {
         return Ok(None);
     };
-    let value = bounded(value, "notes", "O texto das observações", max)?;
+    let value = bounded(
+        value,
+        "notes",
+        "O texto das observações",
+        NOTES_LENGTH,
+        "10.000",
+    )?;
     Ok((!value.is_empty()).then_some(value))
 }
 
@@ -106,11 +103,11 @@ mod tests {
     }
 
     #[test]
-    fn notes_accept_two_hundred_characters_and_refuse_more() {
-        assert!(notes(Some(&"ã".repeat(200))).is_ok());
+    fn notes_accept_ten_thousand_characters_and_refuse_more() {
+        assert!(notes(Some(&"ã".repeat(10_000))).is_ok());
         assert_eq!(
-            message_of(notes(Some(&"a".repeat(201)))),
-            "O texto das observações deve ter no máximo 200 caracteres."
+            message_of(notes(Some(&"a".repeat(10_001)))),
+            "O texto das observações deve ter no máximo 10.000 caracteres."
         );
     }
 

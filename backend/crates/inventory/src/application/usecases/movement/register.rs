@@ -3315,7 +3315,7 @@ mod tests {
 
     fn long_reason(world: &World) -> RegisterMovementRequest {
         RegisterMovementRequest {
-            reason: Some("a".repeat(201)),
+            reason: Some("a".repeat(10_001)),
             ..joao_decrease(world, 1, false)
         }
     }

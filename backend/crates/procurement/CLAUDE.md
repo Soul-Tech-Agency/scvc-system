@@ -53,7 +53,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 - Money is an integer number of cents (`i64`, `BIGINT`). The API receives and returns cents. A choice's or a purchase's `amount` is capped at R$ 100 bilhões (see Money in `backend/docs/http.md`); a quote's unit prices keep their own smaller bound.
 - A request's quantity is a decimal greater than 0 with up to 3 places and below 1 trillion (`rust_decimal`, `NUMERIC(15,3)`), sent and answered as a decimal string (`"2.5"`), as a freight's `measure` in `finance`; a quote's prices have a technical upper bound (see `docs/requests-and-quotes.md`).
 - A quote's total is `quantity × (product_unit_price + service_unit_price)`, rounded half up to the cent, plus its `freight`, the quantity being the quote's own when it has one; it is computed, never stored. A total that doesn't fit in `i64` cents, or whose goods and labor round to 0 before the freight, is refused (422).
-- Item, names, notes, and reasons are trimmed, and are `invalid` when a required one is empty, when they hold a control character, or above 200 characters (the same technical guard as `finance`). The exceptions: a quote's `notes` take line breaks and up to 2,000 characters, and its `link` up to 2,000 (see `docs/requests-and-quotes.md`).
+- Item, names, notes, and reasons are trimmed, and are `invalid` when a required one is empty, when they hold a control character, or above 200 characters (10,000 for the notes and reasons). The exceptions: a quote's `notes` also take line breaks, and its `link` up to 2,000 characters (see `docs/requests-and-quotes.md`).
 - A date the business sees (today, the request's year) is in Brasília time.
 
 ## Statuses

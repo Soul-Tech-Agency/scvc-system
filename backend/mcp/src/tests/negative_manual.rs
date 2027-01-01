@@ -34,7 +34,7 @@ const UNKNOWN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000ea";
 const UNNAMED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e7";
 const QUANTITY: i64 = 48_315_620;
 const CURRENT: i64 = -1_000_000;
-const REASON_TOO_LONG: &str = "O motivo deve ter no máximo 200 caracteres.";
+const REASON_TOO_LONG: &str = "O motivo deve ter no máximo 10.000 caracteres.";
 const CONTENTION: &str =
     "Outra operação está usando estes saldos agora. Tente de novo em instantes.";
 
@@ -97,7 +97,7 @@ fn previewed(body: &Value) -> Response {
     for (index, movement) in movements.iter().enumerate() {
         if movement["reason"]
             .as_str()
-            .is_some_and(|reason| reason.chars().count() > 200)
+            .is_some_and(|reason| reason.chars().count() > 10_000)
         {
             return error(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -472,11 +472,11 @@ async fn i4_an_apply_that_sends_a_stock_movement_on_its_own_is_refused_whole() {
 }
 
 #[tokio::test]
-async fn ac21_a_reason_over_200_characters_makes_the_preview_not_ready_without_a_token() {
+async fn ac21_a_reason_over_10_000_characters_makes_the_preview_not_ready_without_a_token() {
     let ledger = Shared::default();
     let (server, _) = server(ledger.clone()).await;
     let mut long = adjustment(Some(PARTNER_B), "increase", PRODUCT);
-    long["body"]["reason"] = json!("a".repeat(201));
+    long["body"]["reason"] = json!("a".repeat(10_001));
 
     let (is_error, shown, text) = preview(
         &server,
