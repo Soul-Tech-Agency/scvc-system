@@ -1,6 +1,6 @@
 # Texts people write have no limit of characters (backlog #163)
 
-**Status:** partly built; part 1 built (2026-12-30: `finance` reads the long texts, nobody writes them yet) and parts 5 and 6 (2027-01-01; the bell still shows the reason whole, AC-4); parts 2 to 4 can start; parts 7 to 9 wait for the owner's yes to widen 12 checks in the database · **Track:** Normal without the database, Full with it · **Modules:** `finance`, `inventory`, `party`, `tasks`, frontend · **Company kinds:** both · **Input:** user, 2026-12-29 (BAL-32), recorded in [decisions](../../delivery/decisions.md) ("no visible limit on reasons and notes") · **Corrects:** the survey `texto-longo.md`, made on an older line
+**Status:** partly built; part 1 built (2026-12-30: `finance` reads the long texts, nobody writes them yet) and parts 5 and 6 (2027-01-01); parts 2 to 4 can start; parts 7 to 9 go out after the release that widens the 12 checks · **Track:** Normal without the database, Full with it · **Modules:** `finance`, `inventory`, `party`, `tasks`, frontend · **Company kinds:** both · **Input:** user, 2026-12-29 (BAL-32), recorded in [decisions](../../delivery/decisions.md) ("no visible limit on reasons and notes") · **Corrects:** the survey `texto-longo.md`, made on an older line
 
 ## Problem
 
@@ -23,7 +23,7 @@ A text that explains something (reason, note, description, comment, step of a ta
 | Limited, and the database already takes 5.000 | in finance, 200: reopening an account or a month (checks widened by `20270209100000`); reopening a contract and removing a fixação (no check) |
 | Limited **by a check** | the 12 below |
 
-### The 12 checks (they wait for the owner's yes)
+### The 12 checks
 
 | Table | Check | Text | From |
 |---|---|---|---|
@@ -40,14 +40,14 @@ A text that explains something (reason, note, description, comment, step of a ta
 | `tasks.task_steps` | `task_steps_text_check` | step of a task | 200 |
 | `tasks.task_comments` | `task_comments_text_check` | comment | 2.000 |
 
-All go to 10.000. It only widens: every row that passes still passes, and none changes. The migrations are **already in the newest line** (`20270214100000_widen_long_texts`, `20270214100100_validate_long_texts`, in the three modules), not in production, and no yes of his is recorded.
+All go to 10.000. It only widens: every row that passes still passes, and none changes. The migrations are **already in the newest line** (`20270214100000_widen_long_texts`, `20270214100100_validate_long_texts`, in the three modules), not in production. The owner allowed merging them on 2026-12-31 ("pode mesclar"); publishing waits for the owner's click.
 
 ## Acceptance criteria
 
 - **AC-1** Given a reason of 3.000 characters when undoing a movement, then it is saved whole and read whole on the movement, in the audit and in the export.
 - **AC-2** Given 10.001 characters, then 422 `invalid` on the field, "O motivo deve ter no máximo 10.000 caracteres." ("As observações devem…", "A descrição deve…"), nothing is saved, and the text stays on the screen. Part 4 stops at 5.000 with its patch's text, "O motivo é grande demais para guardar.".
 - **AC-3** No field of these shows a counter or a number, and none stops or cuts what is typed or pasted.
-- **AC-4** Where a text is shown in a line (a list, a card of the bell, a toast), it shows the first 200 characters and "…"; the record's page shows it whole. Today the bell shows it whole.
+- **AC-4** Where a text is shown in a line (a list, a card of the bell, a toast), it is cut with "…" (in the bell, after 3 lines); the record's page shows it whole.
 - **AC-5** Texts that exist don't change. An account's name with 201 characters and a reason with 9 are still refused.
 - **AC-6** An integration key and the assistant have the same ceiling.
 - **AC-7** Given the version before is put back, then it opens every record, also those with a long text.

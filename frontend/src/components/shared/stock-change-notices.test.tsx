@@ -66,7 +66,7 @@ describe("losses, adjustments and corrections in the bell", () => {
       "href",
       "/estoque/movimentos/m1",
     );
-    expect(screen.getByText("Por Ana em 02/05/2026. Motivo: Quebra")).toBeInTheDocument();
+    expect(screen.getByText("Por Ana em 02/05/2026. Motivo: Quebra")).toHaveClass("line-clamp-3");
     expect(screen.getByRole("link", { name: /Transferência sem cobrança no estoque de Soja/ })).toBeInTheDocument();
     expect(screen.getByText("Por uma integração em 02/05/2026")).toBeInTheDocument();
     expect(screen.getByText("Por usuário removido em 02/05/2026")).toBeInTheDocument();
