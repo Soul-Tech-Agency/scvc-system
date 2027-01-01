@@ -15,6 +15,7 @@ import {
   anAccount,
   anInputPurchase,
   anInputPurchaseItem,
+  someSettings,
 } from "@/features/finance/test/factories";
 import { aCompany, aMovement, aMovementLine, aPartner, aProduct, errorBody, pageOf } from "@/test/factories";
 
@@ -84,6 +85,7 @@ const settledFreight = aFreight({
 function operations(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
+    "GET /finance/settings": () => ({ status: 200, body: { data: someSettings() } }),
     "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
     "GET /categories": () => ({ status: 200, body: pageOf([aCategory({ name: "Combustível" })]) }),
