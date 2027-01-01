@@ -126,6 +126,12 @@ mod tests {
     async fn tells_each_account_once_for_each_author_and_never_its_key(pool: PgPool) {
         audit::migrate(&pool).await.unwrap();
         audit::ensure_partitions(pool.clone(), None).await.unwrap();
+        sqlx::query(
+            "CREATE TABLE audit.change_records_older PARTITION OF audit.change_records DEFAULT",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let (company_id, ana, bia) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let (old, new) = (Uuid::now_v7(), Uuid::now_v7());
         let register = PAYMENT_ACCOUNT_REGISTER_ACTION;
