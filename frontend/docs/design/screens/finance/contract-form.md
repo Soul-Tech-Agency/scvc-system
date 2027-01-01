@@ -435,6 +435,7 @@ Saving a change of broker, or of the commission other than a fixed amount's valu
 | The note isn't of a future delivery (an ordinary note or one of a trip, by an address typed by hand) | no form: "Esta nota não abre contrato: só a nota de venda para entrega futura abre. Se o grão já chegou, registre a compra." and "Voltar para a nota" |
 | 422 on opening | no form: the API's message and "Voltar para a nota" |
 | 422 `invoice_has_purchase` on opening | no form: "Esta nota já tem uma compra, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a compra não muda.", "Voltar para a nota", "Ver a compra" (`purchase:read`) and "Abrir um contrato em branco". The API's message isn't shown: it asks to undo the purchase, which a contract doesn't need |
+| 422 `invoice_has_title` on opening | no form: "Esta nota já gerou uma conta, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a conta fica como está.", "Voltar para a nota" and "Abrir um contrato em branco". The API's message isn't shown: it asks to remove the bill, which a contract doesn't need |
 | 422 `period_closed` on opening | the same, and "Abrir um contrato em branco" (this form without the note): a closed month stops the purchase, not a contract |
 | 404 | "Nota não encontrada." and "Ver as notas" |
 | The note can't be read | "Não foi possível carregar a nota." and "Tentar de novo"; never a half-filled form |
@@ -442,4 +443,4 @@ Saving a change of broker, or of the commission other than a fixed amount's valu
 
 **Phone:** one column; the notice comes first and is not sticky; the buttons of a refusal are full width, 44 px. **Keyboard:** Tab follows the drawing; the lines under a field are tied to it by `aria-describedby`; on a refusal the focus goes to its `Alert`.
 
-**Proposed texts:** the last sentence of the notice, the plural of the warning, "sem número", "Esta nota não abre contrato…", "Esta nota já tem uma compra, por isso…", "Abrir um contrato em branco".
+**Proposed texts:** the last sentence of the notice, the plural of the warning, "sem número", "Esta nota não abre contrato…", "Esta nota já tem uma compra, por isso…", "Esta nota já gerou uma conta, por isso…", "Abrir um contrato em branco".

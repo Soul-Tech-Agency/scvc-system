@@ -107,6 +107,7 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractFromNotePath, contractPath } from "../lib/paths";
 import {
   NOTE_HAS_PURCHASE,
+  NOTE_HAS_TITLE,
   noteProducerText,
   noteProductText,
   noteQuantityText,
@@ -220,6 +221,8 @@ export const CONTRACT_FORM_TEXTS = {
     "Esta nota não abre contrato: só a nota de venda para entrega futura abre. Se o grão já chegou, registre a compra.",
   usedNote:
     "Esta nota já tem uma compra, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a compra não muda.",
+  billedNote:
+    "Esta nota já gerou uma conta, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a conta fica como está.",
   blank: "Abrir um contrato em branco",
 };
 
@@ -1870,6 +1873,11 @@ const prefillParsers = {
   etapa: parseAsInteger,
 };
 
+const USED_NOTE_TEXTS: Readonly<Record<string, string>> = {
+  [NOTE_HAS_PURCHASE]: CONTRACT_FORM_TEXTS.usedNote,
+  [NOTE_HAS_TITLE]: CONTRACT_FORM_TEXTS.billedNote,
+};
+
 function ContractFromNote({ noteId, newPartner }: { noteId: string; newPartner: string | null }) {
   const note = useQuery({
     ...purchaseDraftQueryOptions(noteId),
@@ -1891,7 +1899,7 @@ function ContractFromNote({ noteId, newPartner }: { noteId: string; newPartner: 
     return <ContractCreateForm prefill={prefill} hasPreset />;
   }
   if (isForbidden(note.error)) return <ForbiddenState headingLevel={2} />;
-  const used = isApiError(note.error) && note.error.code === NOTE_HAS_PURCHASE;
+  const usedText = isApiError(note.error) ? USED_NOTE_TEXTS[note.error.code] : undefined;
   const error = draft
     ? new ApiError({ status: 422, code: "invalid", message: CONTRACT_FORM_TEXTS.notFutureDelivery })
     : note.error;
@@ -1899,10 +1907,10 @@ function ContractFromNote({ noteId, newPartner }: { noteId: string; newPartner: 
     <NoteNotOpened
       noteId={noteId}
       error={error}
-      message={used ? CONTRACT_FORM_TEXTS.usedNote : undefined}
+      message={usedText}
       reading={note.isFetching}
       otherWay={
-        used || (isApiError(error) && error.code === PERIOD_CLOSED)
+        usedText || (isApiError(error) && error.code === PERIOD_CLOSED)
           ? { href: COMMERCIAL_PATHS.newContract, label: CONTRACT_FORM_TEXTS.blank }
           : null
       }

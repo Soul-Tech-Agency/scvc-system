@@ -384,6 +384,27 @@ describe("a note that opens no contract (AC-24)", () => {
     );
   });
 
+  it("leads to a blank contract from a note that already has a bill, without asking to remove it", async () => {
+    setup({
+      status: 422,
+      code: "invoice_has_title",
+      message: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.",
+    });
+    openFromNote();
+
+    expect(
+      await screen.findByText(
+        "Esta nota já gerou uma conta, por isso não preenche um contrato. Se ainda precisar do contrato, abra um em branco: a conta fica como está.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Remova/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Voltar para a nota" })).toHaveAttribute("href", NOTE_PAGE);
+    expect(screen.getByRole("link", { name: "Abrir um contrato em branco" })).toHaveAttribute(
+      "href",
+      "/comercial/contratos/novo",
+    );
+  });
+
   it.each<[Refusal, string]>([
     [{ status: 404, code: "not_found", message: "Não encontrado." }, "Nota não encontrada."],
     [{ status: 502, code: "internal", message: "Erro interno." }, "Não foi possível carregar a nota."],
