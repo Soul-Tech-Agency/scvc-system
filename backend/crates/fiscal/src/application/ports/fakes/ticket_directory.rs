@@ -88,9 +88,16 @@ impl TicketDirectory for FakeTicketDirectory {
             .map(|(_, ticket)| ticket.clone()))
     }
 
-    async fn puts_in_stock(&self, company_id: Uuid, id: Uuid) -> Result<bool, UseCaseError> {
+    async fn puts_in_stock(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<bool>, UseCaseError> {
+        if self.out_of_stock.contains(&id) {
+            return Ok(Some(false));
+        }
         let ticket = self.weighed(company_id, id).await?;
-        Ok(ticket.is_none_or(|ticket| ticket.inbound) && !self.out_of_stock.contains(&id))
+        Ok(ticket.map(|ticket| ticket.inbound))
     }
 
     async fn vehicles(

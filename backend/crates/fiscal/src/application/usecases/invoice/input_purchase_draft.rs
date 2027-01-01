@@ -256,7 +256,8 @@ async fn refuse_bought(
     ))
 }
 
-/// Its number and its id are for who reads tickets. One removed has no posting left to undo.
+/// Its number and its id are for who reads tickets. One removed has no posting left to undo and no
+/// page to open, so its id stays out.
 pub(super) fn has_ticket(
     actor: &Actor,
     ticket: &NoteTicket,
@@ -284,7 +285,7 @@ pub(super) fn has_ticket(
             "Esta nota está ligada {named}, que {state}. Para {purpose}, {undo}desligue a nota dele (na página da nota, “Mais ações” e “Desligar do ticket”)."
         ),
     );
-    if reads {
+    if reads && !removed {
         refusal.with_ticket(ticket.id)
     } else {
         refusal
@@ -787,7 +788,7 @@ mod tests {
             let (code, message, id) = refusal(world.open_as(&actor).await);
 
             assert_eq!(code, "invoice_has_ticket");
-            assert_eq!(id, named.then_some(ticket));
+            assert_eq!(id, (named && !removed).then_some(ticket));
             assert_eq!(message.contains("48250"), named, "{message}");
             assert_eq!(message.contains("foi excluído"), removed, "{message}");
             assert_eq!(message.contains("“Desfazer lançamento”"), !removed);
