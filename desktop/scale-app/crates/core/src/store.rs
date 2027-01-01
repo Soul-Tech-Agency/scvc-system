@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::answer::PauseCause;
 use crate::body::Fingerprint;
 use crate::start::ReadPosition;
+use crate::texts;
 
 pub const ACTIVITY_KEPT: i64 = 500;
 pub const DONE_KEPT_DAYS: i64 = 30;
@@ -15,6 +16,12 @@ pub const FAILED_KEPT_DAYS: i64 = 30;
 pub const QUEUE_MAX_DAYS: i64 = 30;
 pub const QUEUE_WARN_DAYS: i64 = 20;
 pub const EXPIRED_CODE: &str = "queue_expired";
+/// The system's answer, for good, about a ticket removed there.
+pub const GONE_CODE: &str = "ticket_conflict";
+/// The setting that says since when the driver and the carrier are read, or `TRANSPORT_DENIED`
+/// while the scale's database doesn't allow it (#180).
+pub const TRANSPORT_SINCE: &str = "transport_since";
+pub const TRANSPORT_DENIED: &str = "no";
 /// The app never waits longer than an hour: a stored wait further ahead than this was written
 /// while the computer's clock was ahead, and it is over.
 pub const WAIT_LIMIT_HOURS: i64 = 2;
@@ -496,6 +503,34 @@ impl Store {
             "UPDATE presence_reports SET state = 'pending' WHERE state = 'sending'",
             [],
         )?;
+        self.hold_sent_anyway(Utc::now())
+    }
+
+    /// What "Enviar mesmo assim" of an older version (`held_override_fp`) left in the queue is
+    /// held before anything is sent, and the next read decides (#179). Content the system already
+    /// has goes on, and keeps the mark: it tells which tickets were sent that way.
+    fn hold_sent_anyway(&mut self, now: DateTime<Utc>) -> StoreResult<()> {
+        let tx = self.conn.transaction()?;
+        let waiting = {
+            let mut stmt = tx.prepare(
+                "SELECT o.id, o.external_id, o.scale_code FROM outbox o JOIN tickets t ON t.external_id = o.external_id
+                 WHERE o.state IN ('pending', 'blocked') AND o.fingerprint = t.held_override_fp AND o.fingerprint IS NOT t.last_sent_fp",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<Vec<(i64, String, String)>, _>>()?
+        };
+        for (id, external_id, scale_code) in waiting {
+            supersede(&tx, id, now)?;
+            tx.execute(
+                "UPDATE tickets SET state = 'invalid', problem = ?2, held = 1, updated_at = ?3 WHERE external_id = ?1",
+                params![external_id, texts::held_in_queue(&scale_code), ts(now)],
+            )?;
+        }
+        tx.execute(
+            "UPDATE tickets SET held_override_fp = NULL WHERE held_override_fp IS NOT NULL AND held_override_fp IS NOT last_sent_fp",
+            [],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -582,31 +617,14 @@ impl Store {
         )? as u64)
     }
 
-    /// Whether a held read of this content goes on as finished: the person sent this very
-    /// content with "Enviar mesmo assim" (`held_override_fp`), or it is the content the system
+    /// Whether a held read of this content goes on as finished: it is the content the system
     /// already has. A pending item is not enough: the final weight is not in the fingerprint.
     pub fn held_passes(&self, external_id: &str, fingerprint: &Fingerprint) -> StoreResult<bool> {
-        let fp = fingerprint.as_str();
-        let row: Option<(Option<String>, Option<String>)> = self
-            .conn
-            .query_row(
-                "SELECT held_override_fp, last_sent_fp FROM tickets WHERE external_id = ?1",
-                [external_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        Ok(row.is_some_and(|(forced, sent)| {
-            forced.as_deref() == Some(fp) || sent.as_deref() == Some(fp)
-        }))
-    }
-
-    /// "Enviar mesmo assim" (AC-18a): this content is sent despite the final weight check.
-    pub fn override_hold(&self, external_id: &str, fingerprint: &Fingerprint) -> StoreResult<()> {
-        self.conn.execute(
-            "UPDATE tickets SET held_override_fp = ?2 WHERE external_id = ?1",
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tickets WHERE external_id = ?1 AND last_sent_fp = ?2)",
             params![external_id, fingerprint.as_str()],
-        )?;
-        Ok(())
+            |r| r.get(0),
+        )?)
     }
 
     pub fn clear_open(&self, external_id: &str) -> StoreResult<()> {
@@ -625,17 +643,26 @@ impl Store {
     }
 
     /// A ticket already sent with this content writes nothing: the scans read it again all day.
+    /// One removed in the system is not followed: only "Reenviar" sends it.
     pub fn offer(&mut self, offer: &Offer<'_>, now: DateTime<Utc>) -> StoreResult<OfferResult> {
         let tx = self.conn.transaction()?;
         let fp = offer.fingerprint.as_str();
-        let ticket: Option<(Option<String>, u32)> = tx
+        let ticket: Option<(Option<String>, u32, bool, bool)> = tx
             .query_row(
-                "SELECT last_sent_fp, version FROM tickets WHERE external_id = ?1",
-                [offer.external_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                "SELECT last_sent_fp, version, state = 'invalid', presence_closed_code IS ?2 FROM tickets WHERE external_id = ?1",
+                [offer.external_id, GONE_CODE],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let (last_sent, version) = ticket.unwrap_or((None, 0));
+        let (last_sent, version, was_invalid, gone) = ticket.unwrap_or((None, 0, false, false));
+        if gone && !offer.manual {
+            tx.execute(
+                "UPDATE tickets SET state = 'sent', problem = NULL, held = 0, updated_at = ?2 WHERE external_id = ?1 AND state = 'invalid'",
+                params![offer.external_id, ts(now)],
+            )?;
+            tx.commit()?;
+            return Ok(OfferResult::Unchanged);
+        }
         let current = open_item(&tx, offer.external_id)?;
 
         if !offer.manual {
@@ -682,7 +709,7 @@ impl Store {
                     Some((state, f)) => state == "failed" && f == fp,
                     None => purged_failed.as_deref() == Some(fp),
                 };
-                if failed_same {
+                if failed_same && !was_invalid {
                     tx.commit()?;
                     return Ok(OfferResult::Unchanged);
                 }
@@ -815,12 +842,14 @@ impl Store {
         Ok(changed)
     }
 
+    /// A ticket the system doesn't have goes before the ones sent again.
     pub fn next_due(&self, now: DateTime<Utc>) -> StoreResult<Option<OutboxItem>> {
         self.conn
             .query_row(
                 &format!(
                     "SELECT {ITEM_COLUMNS} FROM outbox WHERE state IN ('pending', 'blocked') AND {NEXT_TRY} <= ?1
-                     ORDER BY second_weighing_at, id LIMIT 1"
+                     ORDER BY EXISTS (SELECT 1 FROM tickets t WHERE t.external_id = outbox.external_id AND t.last_sent_fp IS NOT NULL),
+                       second_weighing_at, id LIMIT 1"
                 ),
                 [ts(now), ts(wait_limit(now))],
                 item_from_row,
@@ -911,6 +940,21 @@ impl Store {
                 item.event_id,
                 ts(now)
             ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The system removed a ticket it had, and a send nobody asked for found out: the item leaves
+    /// the queue without an error, and the ticket is no longer followed.
+    pub fn mark_gone(&mut self, item: &OutboxItem, now: DateTime<Utc>) -> StoreResult<()> {
+        let tx = self.conn.transaction()?;
+        supersede(&tx, item.id, now)?;
+        tx.execute(
+            "UPDATE tickets SET state = CASE WHEN state = 'queued' THEN 'sent' ELSE state END,
+               presence_closed_at = ?2, presence_closed_code = ?3, updated_at = ?2
+             WHERE external_id = ?1",
+            params![item.external_id, ts(now), GONE_CODE],
         )?;
         tx.commit()?;
         Ok(())
@@ -1193,7 +1237,7 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
             "DELETE FROM read_position; DELETE FROM open_tickets; DELETE FROM outbox; DELETE FROM tickets;
-             DELETE FROM presence_reports; DELETE FROM change_marks; DELETE FROM settings WHERE key = 'change_cursor';
+             DELETE FROM presence_reports; DELETE FROM change_marks; DELETE FROM settings WHERE key IN ('change_cursor', 'transport_since');
              UPDATE sender_state SET pause_cause = NULL, paused_until = NULL, backoff_step = 0, last_read_error = NULL WHERE id = 1;",
         )?;
         tx.commit()?;
@@ -1205,10 +1249,15 @@ impl Store {
         Ok(())
     }
 
+    /// Tickets weighed since `since` that were sent; once the driver and the carrier are read,
+    /// only what went from then on, so the pass over the old tickets counts from zero.
     pub fn sent_since(&self, since: DateTime<Utc>) -> StoreResult<u64> {
+        let from = self
+            .setting(TRANSPORT_SINCE)?
+            .filter(|v| v != TRANSPORT_DENIED);
         Ok(self.conn.query_row(
-            "SELECT COUNT(*) FROM tickets WHERE last_sent_fp IS NOT NULL AND second_weighing_at >= ?1",
-            [ts(since)],
+            "SELECT COUNT(*) FROM tickets WHERE last_sent_fp IS NOT NULL AND second_weighing_at >= ?1 AND (?2 IS NULL OR sent_at >= ?2)",
+            params![ts(since), from],
             |r| r.get::<_, i64>(0),
         )? as u64)
     }
@@ -1289,7 +1338,7 @@ pub enum ListKind {
     Errors,
     Sent,
     Ignored,
-    /// "Retidos (peso final)" (AC-32a): tickets a brand check holds; "Reenviar" sends them.
+    /// "Retidos (peso final)" (AC-32a): tickets a brand check holds; nothing sends them as they are.
     Held,
 }
 
@@ -1305,6 +1354,8 @@ pub struct ListEntry {
     pub last_message: Option<String>,
     pub blocked: bool,
     pub next_attempt_at: Option<DateTime<Utc>>,
+    /// Filling in the driver and the carrier is not a correction: what was accepted before they
+    /// were read and what was accepted after are counted apart.
     pub corrected: bool,
     pub cancelled: bool,
     pub was_sent: bool,
@@ -1355,7 +1406,8 @@ impl Store {
             ),
             ListKind::Sent => "SELECT t.external_id, t.scale_code, t.second_weighing_at, t.sent_at, NULL,
                         NULL, NULL, NULL, 0, NULL,
-                        (SELECT COUNT(*) FROM outbox d WHERE d.external_id = t.external_id AND d.state = 'done') > 1,
+                        EXISTS (SELECT 1 FROM outbox d WHERE d.external_id = t.external_id AND d.state = 'done'
+                          GROUP BY d.finished_at >= (SELECT value FROM settings WHERE key = 'transport_since') HAVING COUNT(*) > 1),
                         0, 1, 0, t.sent_at AS ord
                  FROM tickets t WHERE t.sent_at IS NOT NULL"
                 .to_string(),
@@ -2105,6 +2157,26 @@ mod tests {
         assert_eq!(row("2"), (None, None, None));
         assert!(store.presence_to_report().unwrap().is_empty());
         assert_eq!(store.presence_counts().unwrap(), PresenceCounts::default());
+    }
+
+    #[test]
+    fn what_an_older_version_sent_anyway_passes_only_once_the_system_has_it() {
+        let store = Store::open_in_memory().unwrap();
+        let fp = Fingerprint::from_hex("f");
+        store
+            .conn
+            .execute_batch(
+                "INSERT INTO tickets (external_id, state, held_override_fp, updated_at)
+                   VALUES ('1', 'queued', 'f', '2026-10-20T12:00:00.000Z');",
+            )
+            .unwrap();
+        assert!(!store.held_passes("1", &fp).unwrap());
+        store
+            .conn
+            .execute_batch("UPDATE tickets SET last_sent_fp = 'f', held_override_fp = NULL;")
+            .unwrap();
+        assert!(store.held_passes("1", &fp).unwrap());
+        assert!(!store.held_passes("2", &fp).unwrap());
     }
 
     #[test]

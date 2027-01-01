@@ -27,6 +27,8 @@ CREATE TABLE dbo.Tickets (
     PlacaCarreta2       nvarchar(10)  NULL,
     ProdutorId          bigint        NULL,
     ClienteFornecedorId bigint        NULL,
+    MotoristaId         bigint        NULL,        -- like TransportadoraId, a Pessoas row (ADR 0006, Decision 17)
+    TransportadoraId    bigint        NULL,        -- filled only sometimes
     DataPesoBruto       datetime2     NULL,        -- local time of the PC, no zone
     DataPesoTara        datetime2     NULL,
     Observacoes         nvarchar(200) NULL

@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -25,6 +25,9 @@ pub struct RawTicket {
     pub trailer_2: Option<String>,
     pub producer_id: Option<i64>,
     pub customer_id: Option<i64>,
+    /// `None` too when the column isn't read or can't be: the ticket goes without it.
+    pub driver_id: Option<i64>,
+    pub carrier_id: Option<i64>,
     pub gross_at: Option<NaiveDateTime>,
     pub tare_at: Option<NaiveDateTime>,
 }
@@ -80,6 +83,12 @@ fn clean(value: &Option<String>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The API refuses the whole ticket over a control character in a name. Only the driver's and the
+/// carrier's are cleaned: another name for the producer or the customer would send old tickets again.
+fn clean_transport(value: &Option<String>) -> Option<String> {
+    clean(&value.as_ref().map(|v| v.replace(char::is_control, " ")))
+}
+
 /// Same test as the SQL `finished_predicate`: a skipped type (3, 4) counts whatever its weights and code.
 pub fn is_finished(ticket: &RawTicket) -> bool {
     skipped_type(ticket).is_some()
@@ -113,10 +122,14 @@ fn participant(
     people: &HashMap<i64, Option<String>>,
 ) -> Option<Participant> {
     let id = id?;
+    let name = match kind {
+        PartnerType::Driver | PartnerType::Carrier => clean_transport,
+        _ => clean,
+    };
     Some(Participant {
         partner_type: kind,
         external_id: id.to_string(),
-        name: people.get(&id).and_then(clean),
+        name: people.get(&id).and_then(name),
     })
 }
 
@@ -152,16 +165,17 @@ fn map_discounts(
     scale_final: Option<Decimal>,
 ) -> Result<(Vec<Discount>, Vec<ReadNote>, Decimal), TicketProblem> {
     let mut highest: HashMap<i32, (Decimal, Decimal)> = HashMap::new();
-    let mut ignored = BTreeSet::new();
+    let mut ignored: BTreeMap<i32, Decimal> = BTreeMap::new();
     for row in raw {
-        if discount_name(row.kind).is_none() {
-            ignored.insert(row.kind);
-            continue;
-        }
         // `Porcentagem` is a float: 13.000000000000002 must reach the backend as 13 (3 places at most).
         let percentage = row
             .percentage
             .round_dp_with_strategy(PERCENTAGE_PLACES, RoundingStrategy::MidpointAwayFromZero);
+        if discount_name(row.kind).is_none() {
+            let largest = ignored.entry(row.kind).or_default();
+            *largest = percentage.max(*largest);
+            continue;
+        }
         if percentage < Decimal::ZERO || percentage > Decimal::from(100) {
             return Err(TicketProblem::DiscountOutOfRange {
                 discount_id: row.kind.to_string(),
@@ -231,9 +245,10 @@ fn map_discounts(
             weight_kg: sent,
         });
     }
-    for kind in ignored {
+    for (kind, percentage) in ignored {
         notes.push(ReadNote::DiscountNotSent {
             discount_id: kind.to_string(),
+            percentage,
         });
     }
     Ok((discounts, notes, total_kg))
@@ -464,17 +479,15 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
         return other("horário da pesagem inexistente no fuso configurado");
     };
 
-    let mut participants = Vec::new();
-    participants.extend(participant(
-        PartnerType::Producer,
-        ticket.producer_id,
-        &related.people,
-    ));
-    participants.extend(participant(
-        PartnerType::Customer,
-        ticket.customer_id,
-        &related.people,
-    ));
+    let participants = [
+        (PartnerType::Producer, ticket.producer_id),
+        (PartnerType::Customer, ticket.customer_id),
+        (PartnerType::Driver, ticket.driver_id),
+        (PartnerType::Carrier, ticket.carrier_id),
+    ]
+    .into_iter()
+    .filter_map(|(kind, id)| participant(kind, id, &related.people))
+    .collect();
 
     let mut hold = None;
     let discounts = match direction {

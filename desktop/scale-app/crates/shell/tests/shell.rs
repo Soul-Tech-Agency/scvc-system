@@ -1022,6 +1022,7 @@ fn list_rows_carry_the_dates_the_next_try_and_the_copy_text() {
         second_weighing_at: Some(Utc.with_ymd_and_hms(2026, 10, 14, 17, 30, 0).unwrap()),
         sent_at: None,
         text: Some("Ticket 1488: já está lançado no estoque.".into()),
+        hint: None,
         blocked: true,
         next_try_at: Some(Utc.with_ymd_and_hms(2026, 10, 29, 16, 0, 0).unwrap()),
         corrected: false,
@@ -1060,6 +1061,27 @@ fn list_rows_carry_the_dates_the_next_try_and_the_copy_text() {
     assert_eq!(v.rows[1].detail.as_deref(), Some("enviado às 14/10 14:31"));
     assert!(v.rows[1].corrected && v.rows[1].copy.is_none());
     assert!(!scale_shell::view::list(&page, 1, zone).more);
+
+    let held = ListRow {
+        hint: Some("Corrija o ticket na balança.".into()),
+        blocked: false,
+        can_resend: false,
+        ..page.rows[0].clone()
+    };
+    let page = ListPage {
+        rows: vec![held],
+        total: 1,
+    };
+    let v = scale_shell::view::list(&page, 0, zone);
+    assert!(!v.rows[0].can_resend);
+    assert_eq!(
+        v.rows[0].hint.as_deref(),
+        Some("Corrija o ticket na balança.")
+    );
+    assert_eq!(
+        v.rows[0].copy.as_deref(),
+        Some("Ticket 1488: já está lançado no estoque. Corrija o ticket na balança.")
+    );
 }
 
 #[test]
@@ -1219,6 +1241,14 @@ fn held_tickets_and_late_closings_show_on_the_status_screen() {
     let v = view::status(&s, true, None, None, zone, now());
     assert_eq!(v.counters.held, 2);
     assert_eq!(v.counters.with_error, 0, "held tickets are not errors");
+    assert_eq!(v.tray, TrayState::Attention);
+    assert_eq!(
+        (v.card.variant, v.card.sentence.as_str()),
+        (
+            view::Variant::Warning,
+            "2 tickets retidos. Veja a lista abaixo."
+        )
+    );
     assert_eq!(v.closing_overdue, None);
     s.closing_overdue = 1;
     let v = view::status(&s, true, None, None, zone, now());

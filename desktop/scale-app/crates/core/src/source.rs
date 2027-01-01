@@ -57,7 +57,7 @@ pub enum TicketProblem {
     SecondBeforeFirst,
     WeightOutOfRange,
     /// The scale's own final weight differs from the one the system will compute by more
-    /// than the tolerance (AC-18a): held, not an error; "Reenviar" sends it anyway.
+    /// than the tolerance (AC-18a): held, not an error, until the scale's ticket is fixed.
     FinalWeightMismatch {
         system_kg: Decimal,
         scale_kg: Decimal,
@@ -79,6 +79,8 @@ pub enum ReadNote {
     },
     DiscountNotSent {
         discount_id: String,
+        /// Above zero, the scale's final weight counts a discount the app does not know.
+        percentage: Decimal,
     },
     DiscountRounded {
         discount_id: String,
@@ -128,8 +130,8 @@ pub enum SourceRead {
         scale_code: Option<String>,
         problem: TicketProblem,
     },
-    /// A ticket ready to send that a brand check holds (AC-18a): not sent by the reads,
-    /// counted apart ("Retidos"), and sent as it is by "Reenviar".
+    /// A ticket ready to send that a brand check holds (AC-18a): counted apart ("Retidos")
+    /// and never sent as it is, by the reads or by "Reenviar" (#179).
     Held {
         ticket: ScaleTicket,
         notes: Vec<ReadNote>,
@@ -272,6 +274,13 @@ pub trait ScaleSource: Send + Sync {
     async fn read_one(&self, external_id: &str) -> Result<Option<SourceRead>, SourceError>;
 
     async fn count_window(&self, _since: DateTime<Utc>) -> Result<Option<u64>, SourceError> {
+        Ok(None)
+    }
+
+    /// Whether the scale's database lets the app read the driver and the carrier (ADR 0006,
+    /// Decision 17). Asked before every read, so the adapter keeps the answer until the app
+    /// starts again. `Ok(None)`: this brand has no permission of its own for them.
+    async fn transport_allowed(&self) -> Result<Option<bool>, SourceError> {
         Ok(None)
     }
 

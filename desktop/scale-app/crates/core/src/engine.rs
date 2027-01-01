@@ -16,8 +16,8 @@ use crate::source::{
 };
 use crate::start::{ReadPosition, StartPoint};
 use crate::store::{
-    Activity, Counts, ItemState, LastSent, ListKind, Offer, OfferResult, PresenceCounts,
-    PresenceItem, Removal, Store, StoreError, waits,
+    Activity, Counts, GONE_CODE, ItemState, LastSent, ListKind, Offer, OfferResult, PresenceCounts,
+    PresenceItem, Removal, Store, StoreError, TRANSPORT_DENIED, TRANSPORT_SINCE, ts, waits,
 };
 use crate::texts;
 
@@ -182,6 +182,8 @@ pub struct ListRow {
     pub second_weighing_at: Option<DateTime<Utc>>,
     pub sent_at: Option<DateTime<Utc>>,
     pub text: Option<String>,
+    /// What to do about a held ticket, under its text.
+    pub hint: Option<String>,
     pub blocked: bool,
     pub next_try_at: Option<DateTime<Utc>>,
     pub corrected: bool,
@@ -224,13 +226,22 @@ pub fn list_of(
                 }
                 ListKind::Ignored | ListKind::Held => e.problem.clone(),
             };
+            let (text, hint) = match (kind, text) {
+                (ListKind::Held, Some(stored)) => match stored.split_once('\n') {
+                    Some((text, hint)) => (Some(text.to_string()), Some(hint.to_string())),
+                    None if e.was_sent => (Some(stored), Some(texts::HELD_CHANGE.to_string())),
+                    None => (Some(stored), Some(texts::HELD.to_string())),
+                },
+                (_, text) => (text, None),
+            };
             ListRow {
-                can_resend: kind != ListKind::Ignored,
+                can_resend: matches!(kind, ListKind::Errors | ListKind::Sent),
                 external_id: e.external_id,
                 scale_code: code,
                 second_weighing_at: e.second_weighing_at,
                 sent_at: e.sent_at,
                 text,
+                hint,
                 blocked: e.blocked,
                 next_try_at: e.next_attempt_at,
                 corrected: e.corrected,
@@ -397,11 +408,15 @@ impl Engine {
 
     async fn read_cycle_inner(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
         let since = self.config.start.since();
+        if let Some(allowed) = self.source.transport_allowed().await? {
+            self.transport_read(allowed, now)?;
+        }
         let mut position = self.store.read_position()?;
         if position == ReadPosition::NotStarted {
             let follow = self.source.start_cursor(since).await?;
+            let first_run = self.store.last_sent()?.is_none();
             let total = match self.source.count_window(since).await {
-                Ok(total) => total,
+                Ok(total) => total.filter(|_| first_run),
                 Err(e) => {
                     tracing::warn!(error = e.kind(), "backlog count failed");
                     None
@@ -486,6 +501,20 @@ impl Engine {
                 Ok(())
             }
         }
+    }
+
+    /// The first read that can take the driver and the carrier goes back to the start date, once:
+    /// a ticket sent without them goes again, and one that has neither keeps its fingerprint.
+    fn transport_read(&self, allowed: bool, now: DateTime<Utc>) -> Result<(), EngineError> {
+        let value = match (allowed, self.store.setting(TRANSPORT_SINCE)?.as_deref()) {
+            (true, None | Some(TRANSPORT_DENIED)) => {
+                self.store.restart_backlog()?;
+                ts(now)
+            }
+            (false, known) if known != Some(TRANSPORT_DENIED) => TRANSPORT_DENIED.to_string(),
+            _ => return Ok(()),
+        };
+        Ok(self.store.set_setting(TRANSPORT_SINCE, &value)?)
     }
 
     /// The whole window again, and the only scan that looks for tickets deleted at the scale.
@@ -596,30 +625,34 @@ impl Engine {
                 notes,
                 problem,
             } => {
-                let fp = body::fingerprint(&ticket);
-                if manual {
-                    let handled = self.handle(
-                        SourceRead::Finished {
-                            ticket: ticket.clone(),
-                            notes,
-                        },
-                        now,
-                        true,
-                    )?;
-                    if matches!(handled, Handled::Queued(_)) {
-                        self.store.override_hold(&ticket.external_id, &fp)?;
-                    }
-                    return Ok(handled);
-                }
-                if self.store.held_passes(&ticket.external_id, &fp)? {
-                    return self.handle(SourceRead::Finished { ticket, notes }, now, false);
+                if self
+                    .store
+                    .held_passes(&ticket.external_id, &body::fingerprint(&ticket))?
+                    || self.store.held_passes(
+                        &ticket.external_id,
+                        &body::fingerprint_without_transport(&ticket),
+                    )?
+                {
+                    return self.handle(SourceRead::Finished { ticket, notes }, now, manual);
                 }
                 self.store.clear_open(&ticket.external_id)?;
                 let second = ticket.second_weighing_at.with_timezone(&Utc);
                 if !self.config.start.includes(second) {
                     return Ok(Handled::Nothing);
                 }
-                let text = texts::problem(&problem, Some(&ticket.scale_code), &ticket.external_id);
+                let mut text =
+                    texts::problem(&problem, Some(&ticket.scale_code), &ticket.external_id);
+                let unknown = notes.iter().find_map(|n| match n {
+                    ReadNote::DiscountNotSent {
+                        discount_id,
+                        percentage,
+                    } if !percentage.is_zero() => Some(discount_id),
+                    _ => None,
+                });
+                if let Some(discount_id) = unknown {
+                    text = format!("{text}\n{}", texts::unknown_discount(discount_id));
+                }
+                let shown = text.replace('\n', " ");
                 if self.store.hold(
                     &ticket.external_id,
                     Some(&ticket.scale_code),
@@ -633,10 +666,10 @@ impl Engine {
                         "held",
                         Some(&ticket.external_id),
                         Some(&ticket.scale_code),
-                        text.clone(),
+                        shown.clone(),
                     )?;
                 }
-                Ok(Handled::NotQueued(text))
+                Ok(Handled::NotQueued(shown))
             }
             SourceRead::Skipped {
                 external_id,
@@ -1427,6 +1460,25 @@ impl Engine {
                 &item.scale_code,
             )
         };
+        if answer.status == 409
+            && answer.code.as_deref() == Some(GONE_CODE)
+            && !item.manual
+            && self
+                .store
+                .watched(&item.external_id)?
+                .is_some_and(|ticket| ticket.sent)
+        {
+            self.store.mark_gone(&item, now)?;
+            self.store.set_pause(None, None, 0)?;
+            self.activity(
+                now,
+                "closed",
+                Some(&item.external_id),
+                Some(&item.scale_code),
+                texts::presence_closed(Some(&item.scale_code), &item.external_id),
+            )?;
+            return Ok(SendStep::Answered);
+        }
         match answer::classify(&answer) {
             Outcome::Done => {
                 self.store
@@ -2022,7 +2074,8 @@ pub struct RemovalStatus {
     pub counts: PresenceCounts,
     /// The PC's clock against the API's `Date` header, more than 5 minutes either way.
     pub clock_warning: Option<String>,
-    /// The texts the status screen shows for the reports, besides the error list.
+    /// The texts the status screen shows, besides the error list, for the reports and for the
+    /// permission missing to read the driver and the carrier.
     pub notices: Vec<&'static str>,
 }
 
@@ -2041,6 +2094,9 @@ pub fn removal_status_of(store: &Store) -> Result<RemovalStatus, EngineError> {
     }
     if counts.waiting_route {
         notices.push(texts::PRESENCE_ROUTE_MISSING);
+    }
+    if store.setting(TRANSPORT_SINCE)?.as_deref() == Some(TRANSPORT_DENIED) {
+        notices.push(texts::TRANSPORT_NOT_ALLOWED);
     }
     Ok(RemovalStatus {
         counts,

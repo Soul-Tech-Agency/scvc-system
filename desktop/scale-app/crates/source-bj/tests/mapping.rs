@@ -48,6 +48,8 @@ fn inbound() -> RawTicket {
         plate: Some(" ABC1D23 ".to_owned()),
         producer_id: Some(10),
         customer_id: Some(11),
+        driver_id: None,
+        carrier_id: None,
         gross_at: at(13, 14, 20),
         tare_at: at(13, 14, 35),
     }
@@ -459,6 +461,64 @@ fn people_without_row_or_name_keep_the_code_and_no_id_means_no_participant() {
 }
 
 #[test]
+fn the_driver_and_the_carrier_go_with_the_code_and_the_name_and_never_stop_the_ticket() {
+    let mut raw = inbound();
+    raw.driver_id = Some(13);
+    raw.carrier_id = Some(14);
+    let mut rel = related();
+    rel.people.insert(13, Some("José".to_owned()));
+    let sent = |raw: &RawTicket, rel: &Related| -> Vec<(PartnerType, String, Option<String>)> {
+        let (t, _) = finished(map_ticket(raw, rel, &options()));
+        t.participants
+            .into_iter()
+            .skip(2)
+            .map(|p| (p.partner_type, p.external_id, p.name))
+            .collect()
+    };
+    let driver = (
+        PartnerType::Driver,
+        "13".to_owned(),
+        Some("José".to_owned()),
+    );
+    assert_eq!(
+        sent(&raw, &rel),
+        [
+            driver.clone(),
+            (PartnerType::Carrier, "14".to_owned(), None)
+        ],
+        "a name that can't be read leaves the code"
+    );
+    raw.carrier_id = None;
+    assert_eq!(sent(&raw, &rel), [driver]);
+    raw.driver_id = None;
+    assert!(sent(&raw, &rel).is_empty());
+}
+
+#[test]
+fn a_control_character_in_the_driver_s_or_the_carrier_s_name_goes_as_a_space() {
+    let mut raw = inbound();
+    raw.driver_id = Some(13);
+    raw.carrier_id = Some(14);
+    let mut rel = related();
+    rel.people.insert(10, Some("Produtor\tTeste A".to_owned()));
+    rel.people
+        .insert(13, Some("\u{0}José\tExemplo\r\n".to_owned()));
+    rel.people.insert(14, Some("\u{1}\u{7f}".to_owned()));
+    let (t, _) = finished(map_ticket(&raw, &rel, &options()));
+    let names: Vec<_> = t.participants.iter().map(|p| p.name.as_deref()).collect();
+    assert_eq!(
+        names,
+        [
+            Some("Produtor\tTeste A"),
+            Some("Comprador Teste B"),
+            Some("José Exemplo"),
+            None
+        ],
+        "the producer's and the customer's go as they always did"
+    );
+}
+
+#[test]
 fn highest_percentage_per_discount_wins_and_kg_is_exact() {
     let mut rel = related();
     rel.discounts = vec![
@@ -615,6 +675,10 @@ fn other_discount_ids_are_noted_not_sent() {
             kind: 9,
             percentage: dec("3"),
         },
+        RawDiscount {
+            kind: 6,
+            percentage: dec("0.0004"),
+        },
     ];
     let mut raw = inbound();
     raw.final_total = Some(dec("27200"));
@@ -622,9 +686,16 @@ fn other_discount_ids_are_noted_not_sent() {
     assert_eq!(t.discounts.len(), 1);
     assert_eq!(
         notes,
-        vec![ReadNote::DiscountNotSent {
-            discount_id: "9".to_owned()
-        }]
+        vec![
+            ReadNote::DiscountNotSent {
+                discount_id: "6".to_owned(),
+                percentage: dec("0"),
+            },
+            ReadNote::DiscountNotSent {
+                discount_id: "9".to_owned(),
+                percentage: dec("3"),
+            }
+        ]
     );
 }
 
@@ -1040,7 +1111,7 @@ fn trailer_plates_are_both_columns_trimmed_and_blank_ones_dropped() {
 }
 
 #[test]
-fn a_held_ticket_carries_the_ticket_that_reenviar_sends() {
+fn a_held_ticket_carries_the_ticket_as_the_scale_has_it() {
     let mut raw = inbound();
     raw.final_total = Some(dec("31000"));
     match map_ticket(&raw, &related(), &options()) {

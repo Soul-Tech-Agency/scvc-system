@@ -4,11 +4,16 @@ pub const SESSION_SETUP: &str = "SET LOCK_TIMEOUT 2000; SET DEADLOCK_PRIORITY LO
 
 const OPTIONS: &str = "OPTION (MAXDOP 1)";
 
-fn ticket_columns() -> String {
+fn ticket_columns(transport: bool) -> String {
     read_columns()
         .into_iter()
         .find(|(table, _)| *table == TICKETS)
-        .map(|(_, columns)| columns.join(", "))
+        .map(|(_, mut columns)| {
+            if transport {
+                columns.extend(TRANSPORT_COLUMNS);
+            }
+            columns.join(", ")
+        })
         .unwrap_or_default()
 }
 
@@ -47,17 +52,17 @@ pub fn placeholders(first: usize, count: usize) -> String {
         .join(", ")
 }
 
-pub fn tickets_after() -> String {
+pub fn tickets_after(transport: bool) -> String {
     format!(
         "SELECT TOP (@P1) {} FROM {TICKETS} WHERE {TICKET_ID} > @P2 ORDER BY {TICKET_ID} {OPTIONS}",
-        ticket_columns()
+        ticket_columns(transport)
     )
 }
 
-pub fn tickets_by_ids(count: usize) -> String {
+pub fn tickets_by_ids(count: usize, transport: bool) -> String {
     format!(
         "SELECT {} FROM {TICKETS} WHERE {TICKET_ID} IN ({}) ORDER BY {TICKET_ID} {OPTIONS}",
-        ticket_columns(),
+        ticket_columns(transport),
         placeholders(1, count)
     )
 }
@@ -69,10 +74,10 @@ pub fn lowest_id_since() -> String {
     )
 }
 
-pub fn window_first_page() -> String {
+pub fn window_first_page(transport: bool) -> String {
     format!(
         "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} {apply} WHERE {TICKET_ID} >= @P2 AND {} AND {} ORDER BY {key}, {TICKET_ID} {OPTIONS}",
-        ticket_columns(),
+        ticket_columns(transport),
         finished_predicate(),
         in_window("@P3"),
         key = SORT_KEY,
@@ -80,10 +85,10 @@ pub fn window_first_page() -> String {
     )
 }
 
-pub fn window_next_page() -> String {
+pub fn window_next_page(transport: bool) -> String {
     format!(
         "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} {apply} WHERE {TICKET_ID} >= @P2 AND {} AND {} AND ({key} > CAST(@P4 AS datetime2) OR ({key} = CAST(@P4 AS datetime2) AND {TICKET_ID} > @P5)) ORDER BY {key}, {TICKET_ID} {OPTIONS}",
-        ticket_columns(),
+        ticket_columns(transport),
         finished_predicate(),
         in_window("@P3"),
         key = SORT_KEY,
@@ -150,16 +155,27 @@ pub fn probe() -> String {
     format!("SELECT TOP (1) {TICKET_ID} FROM {TICKETS} {OPTIONS}")
 }
 
+pub fn transport_probe() -> String {
+    format!(
+        "SELECT TOP (1) {} FROM {TICKETS} {OPTIONS}",
+        TRANSPORT_COLUMNS.join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn window_queries_keep_finished_tickets_without_a_second_weighing_time() {
-        for sql in [window_first_page(), window_next_page(), count_window()] {
+        for sql in [
+            window_first_page(false),
+            window_next_page(false),
+            count_window(),
+        ] {
             assert!(sql.contains("IS NULL)"), "{sql}");
         }
-        for sql in [window_first_page(), window_next_page()] {
+        for sql in [window_first_page(false), window_next_page(false)] {
             assert!(sql.contains("ISNULL("), "{sql}");
             assert!(sql.contains("CAST('17530101' AS datetime2)"), "{sql}");
         }
@@ -167,7 +183,11 @@ mod tests {
 
     #[test]
     fn the_sort_key_is_computed_once_in_a_cross_apply() {
-        for sql in [window_first_page(), window_next_page(), count_window()] {
+        for sql in [
+            window_first_page(false),
+            window_next_page(false),
+            count_window(),
+        ] {
             assert!(sql.contains("CROSS APPLY"), "{sql}");
             assert_eq!(sql.matches("CASE").count(), 2, "{sql}");
         }
@@ -176,17 +196,18 @@ mod tests {
     #[test]
     fn every_query_is_single_threaded_and_read_only() {
         for sql in [
-            tickets_after(),
-            tickets_by_ids(2),
+            tickets_after(true),
+            tickets_by_ids(2, true),
             lowest_id_since(),
-            window_first_page(),
-            window_next_page(),
+            window_first_page(true),
+            window_next_page(true),
             count_window(),
             highest_id(),
             products(2),
             people(2),
             discounts(2),
             probe(),
+            transport_probe(),
             log_page(),
             log_series(),
         ] {
@@ -198,7 +219,7 @@ mod tests {
 
     #[test]
     fn window_queries_have_an_id_lower_bound_and_the_finished_predicate_handles_nulls() {
-        for sql in [window_first_page(), window_next_page()] {
+        for sql in [window_first_page(false), window_next_page(false)] {
             assert!(sql.contains("Id >= @P2"), "{sql}");
             assert!(sql.contains("ISNULL(PesoBruto, 0) > 0"), "{sql}");
             assert!(sql.contains("ISNULL(PesoTara, 0) > 0"), "{sql}");
@@ -222,21 +243,37 @@ mod tests {
         assert!(!sql.contains('*'), "{sql}");
         assert!(!sql.contains("Operacao ="), "{sql}");
         for sql in [
-            tickets_after(),
-            tickets_by_ids(2),
+            tickets_after(true),
+            tickets_by_ids(2, true),
             lowest_id_since(),
-            window_first_page(),
-            window_next_page(),
+            window_first_page(true),
+            window_next_page(true),
             count_window(),
             highest_id(),
             products(2),
             people(2),
             discounts(2),
             probe(),
+            transport_probe(),
             log_page(),
             log_series(),
         ] {
             assert!(!sql.contains("SELECT *") && !sql.contains(", *"), "{sql}");
+        }
+    }
+
+    #[test]
+    fn the_driver_and_the_carrier_are_named_only_when_they_can_be_read() {
+        for (with, without) in [
+            (tickets_after(true), tickets_after(false)),
+            (tickets_by_ids(2, true), tickets_by_ids(2, false)),
+            (window_first_page(true), window_first_page(false)),
+            (window_next_page(true), window_next_page(false)),
+            (transport_probe(), probe()),
+        ] {
+            assert!(with.contains("MotoristaId, TransportadoraId"), "{with}");
+            assert!(!without.contains("MotoristaId"), "{without}");
+            assert!(!without.contains("TransportadoraId"), "{without}");
         }
     }
 

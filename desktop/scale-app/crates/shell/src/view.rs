@@ -65,7 +65,8 @@ pub struct StatusView {
     pub counters: Counters,
     pub backlog: Option<String>,
     pub clock_wrong: Option<String>,
-    /// Why a report to the system waits or failed (clock, no route yet).
+    /// Why a report to the system waits or failed (clock, no route yet), and the permission
+    /// missing to read the driver and the carrier.
     pub removal_notices: Vec<String>,
     pub recreated: Option<String>,
     pub expiring: Option<String>,
@@ -257,6 +258,16 @@ fn card(health: &Health<'_>, now: DateTime<Utc>) -> Card {
             ),
             Some(CardAction::Pause),
         )
+    } else if status.counts.held > 0 {
+        make(
+            Variant::Warning,
+            "Funcionando",
+            &format!(
+                "{}. Veja a lista abaixo.",
+                tickets(status.counts.held, "ticket retido", "tickets retidos")
+            ),
+            Some(CardAction::Pause),
+        )
     } else {
         make(
             Variant::Success,
@@ -353,7 +364,7 @@ pub fn status(
 }
 
 /// Slice 3 on the status screen (ADR 0006 Decision 16): the clock against the system
-/// in minutes, hours or days, and the notices of the presence reports.
+/// in minutes, hours or days, and the engine's notices.
 pub fn with_removal(mut view: StatusView, removal: &RemovalStatus) -> StatusView {
     if let Some(text) = &removal.clock_warning {
         view.clock_wrong = Some(text.clone());
@@ -383,6 +394,7 @@ pub struct RowView {
     pub title: String,
     pub detail: Option<String>,
     pub text: Option<String>,
+    pub hint: Option<String>,
     pub next_try: Option<String>,
     pub corrected: bool,
     pub can_resend: bool,
@@ -415,10 +427,14 @@ pub fn list(page: &ListPage, offset: u32, zone: Tz) -> ListView {
                 _ => weighed,
             };
             let copy = r.text.as_ref().map(|t| {
-                if t.starts_with("Ticket ") {
+                let line = if t.starts_with("Ticket ") {
                     t.clone()
                 } else {
                     format!("Ticket {}: {t}", r.scale_code)
+                };
+                match &r.hint {
+                    Some(hint) => format!("{line} {hint}"),
+                    None => line,
                 }
             });
             RowView {
@@ -427,6 +443,7 @@ pub fn list(page: &ListPage, offset: u32, zone: Tz) -> ListView {
                 title: format!("Ticket {}", r.scale_code),
                 detail,
                 text: r.text.clone(),
+                hint: r.hint.clone(),
                 next_try: r
                     .blocked
                     .then(|| {

@@ -72,7 +72,7 @@ pub fn note(note: &ReadNote, scale_code: &str) -> String {
         ReadNote::ProductIgnored { product_id } => {
             format!("Ticket {scale_code}: linha do produto {product_id} ignorada.")
         }
-        ReadNote::DiscountNotSent { discount_id } => {
+        ReadNote::DiscountNotSent { discount_id, .. } => {
             format!("Ticket {scale_code}: desconto {discount_id} não é enviado.")
         }
         ReadNote::DiscountRounded {
@@ -226,6 +226,25 @@ pub fn cancelled(scale_code: Option<&str>, external_id: &str) -> String {
     format!("Ticket {code}: excluído ou cancelado na balança, não enviado.")
 }
 
+/// Under a held ticket (#179).
+pub const HELD: &str = "Não entra no sistema enquanto o peso não for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho. Se ele não sair desta lista, use Reenviar o ticket nº.";
+
+/// The same, when the system already has the ticket as it was before a change at the scale.
+pub const HELD_CHANGE: &str = "O sistema continua com o que já recebeu deste ticket: a mudança só entra quando o peso for igual ao da balança. Corrija o ticket na balança: o aplicativo confere de novo sozinho. Se ele não sair desta lista, use Reenviar o ticket nº.";
+
+/// The problem of a ticket held at the start (`Store::hold_sent_anyway`), until the scale is read
+/// again and the weights are known.
+pub fn held_in_queue(scale_code: &str) -> String {
+    format!("Ticket {scale_code}: o peso final não bate com o da balança.")
+}
+
+/// Under a ticket held by a discount the app does not know (#179, AC-6): the scale is right.
+pub fn unknown_discount(discount_id: &str) -> String {
+    format!(
+        "A balança usa um desconto que o aplicativo ainda não conhece (código {discount_id}). Antes de mudar o ticket, fale com o suporte."
+    )
+}
+
 pub const ALREADY_QUEUED: &str = "Este ticket já está na fila.";
 pub const LOW_DISK: &str = "Pouco espaço em disco: o aplicativo parou de ler tickets novos e continua enviando os que estão na fila.";
 pub const ALL_CLEAR: &str = "Tudo em dia.";
@@ -287,6 +306,8 @@ pub const CLOCK_FAST_REFUSED: &str = "O sistema recusou um aviso porque o relóg
 /// means a system without the route or a scale that no longer exists, which the import cannot
 /// reveal when nothing is left to send.
 pub const PRESENCE_ROUTE_MISSING: &str = "O sistema não aceitou os avisos de exclusão na balança: ele ainda não recebe esses avisos ou não encontrou esta balança. Confira o identificador em Configurações. O aplicativo tenta de novo a cada hora.";
+
+pub const TRANSPORT_NOT_ALLOWED: &str = "O motorista e a transportadora ainda não são enviados: falta uma permissão no banco da balança. Fale com o suporte.";
 
 /// Below the error list: tickets weighed but still waiting for the scale to close them.
 pub fn closing_overdue(count: u64, hours: i64) -> String {

@@ -1,7 +1,7 @@
 use chrono::{TimeZone, Utc};
 use scale_core::{
-    ChangeKind, ReadNote, ScaleSource, SkipReason, SourceCursor, SourceError, SourceRead,
-    TicketProblem,
+    ChangeKind, PartnerType, ReadNote, ScaleSource, SkipReason, SourceCursor, SourceError,
+    SourceRead, TicketProblem,
 };
 use scale_secrets::Secret;
 use scale_source_bj::{BjConfig, BjSource, Connection, SqlAuth, is_loopback};
@@ -200,6 +200,19 @@ fn ids(items: &[SourceRead]) -> Vec<&str> {
     items.iter().map(SourceRead::external_id).collect()
 }
 
+/// The driver and the carrier of a finished ticket: role, code and name.
+fn transport(read: &SourceRead) -> Vec<(PartnerType, &str, Option<&str>)> {
+    let SourceRead::Finished { ticket, .. } = read else {
+        panic!("{read:?}");
+    };
+    ticket
+        .participants
+        .iter()
+        .filter(|p| matches!(p.partner_type, PartnerType::Driver | PartnerType::Carrier))
+        .map(|p| (p.partner_type, p.external_id.as_str(), p.name.as_deref()))
+        .collect()
+}
+
 fn local(day: u32) -> chrono::DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 10, day, 3, 0, 0).unwrap()
 }
@@ -216,8 +229,13 @@ async fn bj_adapter_against_sql_server() {
     let bj = BjSource::new(BjConfig::new(connection(&env, READER_PASSWORD)));
     assert_eq!(bj.brand(), "bj");
     bj.check().await.unwrap();
+    assert_eq!(bj.transport_allowed().await.unwrap(), Some(true));
 
     let all = bj.read_window(local(1), 200, None).await.unwrap();
+    let driver = (PartnerType::Driver, "13", Some("José"));
+    let carrier = (PartnerType::Carrier, "14", Some("Transportadora Exemplo"));
+    assert_eq!(transport(&all.items[0]), [driver, carrier]);
+    assert_eq!(transport(&all.items[1]), [driver]);
     assert_eq!(
         ids(&all.items),
         [
@@ -299,7 +317,8 @@ async fn bj_adapter_against_sql_server() {
             assert_eq!(
                 notes,
                 &[ReadNote::DiscountNotSent {
-                    discount_id: "9".to_owned()
+                    discount_id: "9".to_owned(),
+                    percentage: rust_decimal::Decimal::from(2),
                 }]
             );
         }
@@ -793,6 +812,40 @@ async fn bj_adapter_against_sql_server() {
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
     run_script(&mut sa, "ROLLBACK").await;
     assert!(bj.read_window(local(1), 200, None).await.is_ok());
+
+    run_script(
+        &mut sa,
+        &format!(
+            "USE [{DB}]; REVOKE SELECT ON OBJECT::dbo.Tickets (MotoristaId, TransportadoraId) FROM [{READER}]"
+        ),
+    )
+    .await;
+    let old_login = BjSource::new(BjConfig::new(connection(&env, READER_PASSWORD)));
+    let page = old_login.read_window(local(1), 200, None).await.unwrap();
+    assert_eq!(
+        page.items.len(),
+        18,
+        "a login without the two columns reads every ticket"
+    );
+    assert!(transport(&page.items[0]).is_empty());
+    assert!(transport(&old_login.read_one("1").await.unwrap().unwrap()).is_empty());
+    let from_zero = old_login
+        .read_since(&SourceCursor::new("0"), &[], 200)
+        .await
+        .unwrap();
+    assert_eq!(from_zero.items.len(), 21);
+    assert_eq!(old_login.transport_allowed().await.unwrap(), Some(false));
+
+    let refused = bj.read_window(local(1), 200, None).await.unwrap_err();
+    assert!(matches!(refused, SourceError::Query(_)), "{refused:?}");
+    let page = bj.read_window(local(1), 200, None).await.unwrap();
+    assert_eq!(
+        page.items.len(),
+        18,
+        "a permission taken away while the app runs stops one read, not all"
+    );
+    assert!(transport(&page.items[0]).is_empty());
+    assert_eq!(bj.transport_allowed().await.unwrap(), Some(false));
 
     drop(reader);
     drop_test_objects(&mut sa).await;

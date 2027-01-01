@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use scale_source_bj::schema::read_columns;
+use scale_source_bj::schema::{TICKETS, TRANSPORT_COLUMNS, read_columns};
 
 const GRANTS: &str = include_str!("../sql/readonly-grants.sql");
 const SQL_LOGIN: &str = include_str!("../sql/create-readonly-login.sql");
@@ -24,7 +24,7 @@ fn granted() -> BTreeSet<(String, String)> {
 
 #[test]
 fn grants_match_exactly_the_columns_the_adapter_reads() {
-    let expected: BTreeSet<(String, String)> = read_columns()
+    let mut expected: BTreeSet<(String, String)> = read_columns()
         .into_iter()
         .flat_map(|(table, columns)| {
             columns
@@ -32,6 +32,7 @@ fn grants_match_exactly_the_columns_the_adapter_reads() {
                 .map(move |c| (table.to_owned(), c.to_owned()))
         })
         .collect();
+    expected.extend(TRANSPORT_COLUMNS.map(|c| (TICKETS.to_owned(), c.to_owned())));
     assert_eq!(granted(), expected);
 }
 
