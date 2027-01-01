@@ -40,6 +40,7 @@ const receivedNote = anInvoice({
   issue: null,
   files: [{ kind: "received_pdf", content_type: "application/pdf", size: 310_000 }],
 });
+const linkedByHand = { id: "ip1", purchased_on: "2026-10-12", status: "registered", opened_from_note: false } as const;
 
 function serveInvoices(
   pick: (query: URLSearchParams) => Invoice[],
@@ -260,9 +261,13 @@ describe("InvoicesPage", () => {
 
   it("removes a received note after the confirmation", async () => {
     const success = vi.spyOn(notify, "success");
-    let rows = [issued, { ...receivedNote, retained_until: "2031-12-31", retention_ended: false }];
+    const row = { ...receivedNote, retained_until: "2031-12-31", retention_ended: false };
+    let rows = [issued, row];
     serveInvoices(() => rows);
     server.use(
+      http.get("/invoices/{id}", ({ response }) =>
+        response(200).json({ data: { ...row, input_purchase: linkedByHand } }),
+      ),
       http.delete("/invoices/{id}", ({ response }) => {
         rows = [issued];
         return response(200).json({ data: { ...receivedNote, deleted_at: "2026-10-16T15:00:00Z" } });
@@ -273,8 +278,10 @@ describe("InvoicesPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 4821" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
-    expect(dialog).toHaveTextContent(
-      "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até 31/12/2031. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo.",
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent(
+        "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até 31/12/2031. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo.",
+      ),
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
@@ -343,6 +350,9 @@ describe("InvoicesPage", () => {
   it("keeps the confirmation open with invoice_issued", async () => {
     serveInvoices(() => [receivedNote]);
     server.use(
+      http.get("/invoices/{id}", ({ response }) =>
+        response(200).json({ data: { ...receivedNote, input_purchase: linkedByHand } }),
+      ),
       http.delete("/invoices/{id}", ({ response }) =>
         response(422).json(
           errorBody("invoice_issued", "Uma nota emitida não muda nem é removida. Para desfazê-la, cancele-a."),
@@ -354,6 +364,7 @@ describe("InvoicesPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 4821" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Remover" })).toBeEnabled());
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
