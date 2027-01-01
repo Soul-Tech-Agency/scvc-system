@@ -356,9 +356,20 @@ pub async fn hide_payroll_note(
     actor: &Actor,
     note: &NoteForTitle,
 ) -> Result<(), UseCaseError> {
-    let Some((NoteOperationKind::Title, title_id)) = note.operation else {
-        return Ok(());
-    };
+    match note.operation {
+        Some((NoteOperationKind::Title, title_id)) => {
+            hide_note_of_payroll(repositories, actor, title_id).await
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `hide_payroll_note`, for a note whose bill is `title_id`, linked to it or made from it.
+pub async fn hide_note_of_payroll(
+    repositories: &Repositories,
+    actor: &Actor,
+    title_id: Uuid,
+) -> Result<(), UseCaseError> {
     if sees_payroll(actor) {
         return Ok(());
     }
