@@ -7,7 +7,7 @@ use axum::routing::get;
 use serde_json::{Value, json};
 
 use super::writes::{Shared, write_api};
-use super::{COMPANY, FULL, server_with};
+use super::{COMPANY, FULL, server, server_with};
 
 const ID: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f7";
 const NOW: &str = "O insumo entra no estoque ao confirmar.";
@@ -117,4 +117,25 @@ async fn with_the_settings_unread_the_preview_still_says_that_the_goods_enter() 
 
     assert_eq!(arrival(&shown), [NOW], "{shown}");
     assert!(!shown["apply"].is_null(), "{shown}");
+}
+
+#[tokio::test]
+async fn the_note_a_purchase_is_opened_from_is_never_offered() {
+    let server = server().await;
+
+    let (is_error, text) = server
+        .call_as(
+            FULL,
+            "describe_operation",
+            json!({ "operation_id": "finance_input_purchase_register" }),
+        )
+        .await;
+
+    assert!(!is_error, "{text}");
+    let described: Value = serde_json::from_str(&text).unwrap();
+    let fields = &described["body"]["properties"];
+    assert!(fields["awaits_delivery"].is_object(), "{fields}");
+    for field in ["fiscal_invoice_id", "confirm_duplicate"] {
+        assert!(fields.get(field).is_none(), "{field}: {fields}");
+    }
 }

@@ -37,8 +37,8 @@ pub use farming::{
 };
 pub use finance::{
     AccountPeriodClosed, AccountPeriodReopened, HarvestClosed, HarvestSurplus, InputPurchaseItem,
-    InputPurchaseRegistered, PurchaseRegistered, PurchaseRequestExpenseChanged,
-    WithholdingCompetenceStale, WithholdingTaxPaymentChanged,
+    InputPurchaseOpenedFromNote, InputPurchaseRegistered, PurchaseRegistered,
+    PurchaseRequestExpenseChanged, WithholdingCompetenceStale, WithholdingTaxPaymentChanged,
 };
 pub use fiscal::{CertificateExpiryDetected, FiscalNoteChanged};
 pub use inventory::{
@@ -850,6 +850,16 @@ mod tests {
                 "occurred_at",
                 "items",
             ],
+        );
+        assert_event(
+            &InputPurchaseOpenedFromNote {
+                input_purchase_id: id(),
+                company_id: id(),
+                fiscal_invoice_id: id(),
+            },
+            "InputPurchaseOpenedFromNote",
+            false,
+            &["input_purchase_id", "company_id", "fiscal_invoice_id"],
         );
         assert_event(
             &WithholdingTaxPaymentChanged {

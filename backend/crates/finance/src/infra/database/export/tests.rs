@@ -1343,6 +1343,18 @@ async fn input_purchases(pool: &PgPool, s: &Ids) {
         )
         .await;
     }
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.input_purchase_fiscal_notes
+               (input_purchase_id, company_id, invoice_id, number)
+             VALUES ($1, $2, $3, '4821')",
+        )
+        .bind(s.supplies)
+        .bind(s.company)
+        .bind(Uuid::now_v7()),
+    )
+    .await;
     for (input_purchase_id, line, product_id, quantity, cost, package_grams) in [
         (
             s.supplies,
@@ -1948,7 +1960,7 @@ const SERVICE_ATTACHMENTS_HEADER: &str = "Id;Id do contrato de serviço;Número 
                                           Caminho no arquivo;Tipo;Formato;Tamanho em bytes;\
                                           SHA-256;Enviado por;Enviado em;Removido por;\
                                           Removido em;Nome original";
-const INPUT_PURCHASES_HEADER: &str = "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Id do pedido de compra;Criada em;Frete;Id do frete;Estornada em;Estornada por;Motivo do estorno;Entrada no estoque";
+const INPUT_PURCHASES_HEADER: &str = "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Id do pedido de compra;Criada em;Frete;Id do frete;Estornada em;Estornada por;Motivo do estorno;Entrada no estoque;Número da nota de origem";
 const INPUT_PURCHASE_ITEMS_HEADER: &str = "Id da compra de insumos;Linha;Id do produto;Quantidade (g, mL ou un);Custo;Quilos por embalagem";
 const INPUT_RECEIPTS_HEADER: &str = "Id;Id da compra de insumos;Data do recebimento;Motivo do que veio a mais;Recebido por;Criado em;Estornado por;Estornado em;Motivo do estorno";
 const INPUT_RECEIPT_ITEMS_HEADER: &str = "Id do recebimento;Id da compra de insumos;Linha;Quantidade (g, mL ou un);A mais (g, mL ou un);Custo";
@@ -2488,11 +2500,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         )],
         vec![
             format!(
-                "{};{};NF 123;16/03/2026;{};Registrada;{};16/03/2026 09:00;150,00;;;;;Na compra",
+                "{};{};NF 123;16/03/2026;{};Registrada;{};16/03/2026 09:00;150,00;;;;;Na compra;4821",
                 s.supplies, s.supplier, s.energy, s.purchase_request
             ),
             format!(
-                "{};{};;17/03/2026;{};Desfeita;;17/03/2026 09:00;;;;;;Na compra",
+                "{};{};;17/03/2026;{};Desfeita;;17/03/2026 09:00;;;;;;Na compra;",
                 s.reverted_supplies, s.supplier, s.energy
             ),
         ],
@@ -2901,7 +2913,7 @@ async fn exports_what_came_and_what_will_not_come_of_an_input_purchase(pool: PgP
         ),
         (
             "financeiro/compras_de_insumos.csv",
-            format!("150,00;;22/03/2026 09:00;{person};Lançada em dobro;Na chegada"),
+            format!("150,00;;22/03/2026 09:00;{person};Lançada em dobro;Na chegada;4821"),
         ),
     ] {
         let text = file(&files, path);

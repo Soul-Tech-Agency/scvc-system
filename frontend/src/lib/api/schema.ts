@@ -14935,6 +14935,11 @@ export interface components {
              */
             harvest_id?: string | null;
             index?: number | null;
+            /**
+             * Format: uuid
+             * @description The purchase of supplies that holds the note of `invoice_has_purchase`; omitted otherwise.
+             */
+            input_purchase_id?: string | null;
             message: string;
             /**
              * @description ADR 0045 D9: the closed month (`yyyy-MM`) of `period_closed`; omitted otherwise.
@@ -14959,6 +14964,8 @@ export interface components {
              */
             purchase_id?: string | null;
             reason?: string | null;
+            /** @description What `possible_duplicate_title` found for a purchase opened from a note; omitted when empty. */
+            registered?: components["schemas"]["ErrorRegistered"][];
             scope?: components["schemas"]["PeriodScope"] | null;
             /**
              * Format: uuid
@@ -15005,6 +15012,34 @@ export interface components {
             excess: number;
             /** @example 015 */
             number: string;
+        };
+        /**
+         * @description Something already registered with the partner and the amount of what is being saved, in
+         *     `possible_duplicate_title`.
+         */
+        ErrorRegistered: {
+            /**
+             * Format: int64
+             * @description The total, in cents
+             */
+            amount: number;
+            /** Format: date */
+            date: string;
+            /**
+             * Format: uuid
+             * @description `null` without the permission to read its kind
+             */
+            id: string | null;
+            /**
+             * @description `purchase`, `input_purchase`, `freight`, or `title` for an account typed by hand
+             * @example input_purchase
+             */
+            kind: string;
+            /**
+             * @description `null` without the permission to read its kind
+             * @example Compra de insumos de 10/12/2026
+             */
+            label: string | null;
         };
         /** @enum {string} */
         EventActorKindData: "user" | "system" | "integration";
@@ -16441,6 +16476,7 @@ export interface components {
              * @example received
              */
             delivery?: string | null;
+            fiscal_note?: components["schemas"]["PurchaseFiscalNoteData"] | null;
             /**
              * Format: uuid
              * @description The freight paid to a carrier, `null` when it is in the supplier's nota
@@ -22158,6 +22194,13 @@ export interface components {
             awaits_delivery?: boolean | null;
             /** Format: uuid */
             category_id: string;
+            /** @description With `fiscal_invoice_id`, `true` saves it although the supplier already has something with that amount (`possible_duplicate_title`) */
+            confirm_duplicate?: boolean | null;
+            /**
+             * Format: uuid
+             * @description The received note it is opened from; needs `invoice:read`
+             */
+            fiscal_invoice_id?: string | null;
             freight?: components["schemas"]["InputPurchaseFreightBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /** @example 4521 */
@@ -54019,7 +54062,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`) */
+            /** @description Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier, or `invoice:read` with `fiscal_invoice_id` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54028,7 +54071,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
+            /** @description The card, or: The supplier, the carrier, a product, the category, the account, the purchase request (`purchase_request_id`), or the received note doesn't exist in the company, or the note is hidden by the payroll rule (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -54037,7 +54080,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`) */
+            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); with `fiscal_invoice_id` and without `confirm_duplicate`, the supplier already has a purchase, a freight, or an account typed by hand with the amount of the note or of this purchase, up to 30 days from the note's date (`possible_duplicate_title`, each in `error.registered`): nothing is saved, ask the person */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -54046,7 +54089,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); a note with a purchase (`invoice_has_purchase`, with `error.input_purchase_id` or `error.purchase_id` for who may read it), with a bill (`invoice_has_title`, `invoice_linked_to_title`), linked to another operation (`invoice_operation_has_title`), of an entry (`fiscal_note_is_entry`), tied to a scale ticket (`invoice_has_ticket`), or of one trip of a sale whose note already has its purchase (`invoice_sale_has_purchase`); a closed month, the purchase's, its note's or the one its payable is due in (`period_closed`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

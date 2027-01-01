@@ -90,6 +90,17 @@ A purchase of supplies (see Input purchases).
 | reject_receipt (subscriber) | `System` | see Undoing |
 | update / remove / purge | — | not exposed: a purchase typed wrong is reversed in `inventory`, or undone here when nothing came of it (see Input purchases); its payable's installments and category change through title `update` |
 
+## A purchase opened from a received note
+
+`fiscal_invoice_id` on `POST /input-purchases` names the supplier's note the person started from (#184, AC-6, AC-9 to AC-11 and AC-13 to AC-15 of `docs/product/features/note-to-stock-and-contracts.md`), on a farm and at a grain merchant, also for goods still to come. It works as one of grain does (`docs/purchases-sales-withdrawals.md`, A purchase opened from a received note); what is its own:
+
+- It needs `invoice:read` besides `input_purchase:create`. The person gives every value; nothing compares them, nor the supplier, with the note's. The assistant never opens one.
+- **One purchase per note, of grain or of supplies.** It holds its note until it is `canceled`; one left `reverted` holds it while it has its bill, which goes when its last payment is reversed. One linked to the note by hand counts the same. Two purchases, or a purchase and a bill, of the same note wait for each other under the note's lock.
+- **Something already registered** with this supplier, for the note's total or this purchase's, up to 30 days before or after the note: 409 `possible_duplicate_title`, each in `error.registered`, and nothing is saved until `confirm_duplicate: true`. It is the comparison of `docs/titles-from-fiscal-notes.md` (What the draft warns about), and comes after every refusal of the note. A purchase typed without a note isn't asked.
+- **Refused by `fiscal`**, with its own codes and texts (`FiscalNoteReader::refuse_supplies`): a note tied to a scale ticket (`invoice_has_ticket`), and one trip of a sale whose note is already in a purchase (`invoice_sale_has_purchase`). Until `fiscal` answers it (#184, slice 4, in the same release), only its draft refuses them.
+- `InputPurchaseOpenedFromNote` names the note, for `fiscal` to link it. It moves no stock: `inventory` only hears `InputPurchaseRegistered`.
+- `fiscal_note` (`invoice_id`, `number`) is in the answers of `POST /input-purchases` and `GET /input-purchases/{id}`: `null` without `invoice:read`, and once the note was removed. The audit keeps the id and the number, and `compras_de_insumos.csv` ends with "Número da nota de origem".
+
 ## Retries of a register
 
 `POST /input-purchases` takes an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): 200 for the same key and body again, with no other payable, settlement or `InputPurchaseRegistered`, so the stock enters once. The answer has `barter_contract_id` always `null`; a caller with `input_purchase:read` gets the payable's fields as they are now, and one without it gets them `null`. A purchase canceled or reversed since answers `idempotency_record_removed`.
@@ -101,6 +112,8 @@ A purchase of supplies (see Input purchases).
 | `input_purchase_awaiting_stock` | 409 | O estoque ainda não deu entrada no recebimento de {dd/mm/aaaa}. / O estoque ainda não deu entrada nesta compra. Tente de novo em instantes; se continuar assim, fale com o suporte. | the undo of the whole with a live receipt the stock hasn't entered; `undo` of a purchase that entered at its register |
 | `input_item_closed` | 422 | O que faltava deste item foi encerrado em {dd/mm/aaaa}. Se ele chegou, reabra antes, para entrar com o custo. | `receive` an item whose rest was closed |
 | `input_purchase_not_waiting` | 422 | Esta compra foi estornada. / Esta compra entrou no estoque quando foi registrada. | `undo`, `receive`, `close_rest`, or `reopen_rest` of a purchase already undone; the last three of one that entered at its register |
+| `invoice_has_purchase` | 422 | Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra. | `register` from a note that a purchase holds: `error.input_purchase_id` (of supplies) only for who has `input_purchase:read`, `error.purchase_id` (of grain) only for who has `purchase:read`. The other refusals of a note are in `docs/purchases-sales-withdrawals.md`, Errors |
+| `possible_duplicate_title` | 409 | Este parceiro já tem um registro com este valor, perto da data da nota. Confira antes de salvar. | `register` from a note without `confirm_duplicate` |
 | `input_receipt_unavailable` | 422 | Ainda não é possível registrar uma compra que não chegou. | `register` with `awaits_delivery: true` while `INPUT_RECEIPT_ACTIVE` is off |
 | `product_is_grain` | 422 | Uma compra de insumos não leva grão: a compra de grão do produtor é registrada em Compras. | input purchase `register` with a `Grain` product |
 
@@ -113,5 +126,6 @@ A purchase of supplies (see Input purchases).
 | `finance.input_receipts` | what came of a purchase, one row per receipt (migration `20270318100000`, as the next two); an undone one stays |
 | `finance.input_receipt_items` | the items of each receipt, by the purchase's `line`; `excess` is between 0 and `quantity` |
 | `finance.input_purchase_closings` | what of a line will not come; when, who, and why it was reopened go together. Two may be in force on one line |
+| `finance.input_purchase_fiscal_notes` | the received note a purchase was opened from (migration `20270319100000`): `invoice_id`, `number`, and `released_at`, filled when the purchase is `canceled`. One row per purchase, and one not released per note (`input_purchase_fiscal_notes_invoice_key`); it goes with its purchase and with the company's purge |
 
-The three are erased with their purchase (`ON DELETE CASCADE`), and the company's purge deletes them before it. A forgotten supplier's purchases lose every reason typed in them (`docs/integration.md`, Events). The migration rewrites no row: its `ALTER` of `finance.input_purchases` and the foreign keys to it and to `finance.input_purchase_items` take a short lock on both, and with `lock_timeout` 5 s it fails instead of waiting.
+The three of receipts are erased with their purchase (`ON DELETE CASCADE`), and the company's purge deletes them before it. A forgotten supplier's purchases lose every reason typed in them (`docs/integration.md`, Events). The migration rewrites no row: its `ALTER` of `finance.input_purchases` and the foreign keys to it and to `finance.input_purchase_items` take a short lock on both, and with `lock_timeout` 5 s it fails instead of waiting.

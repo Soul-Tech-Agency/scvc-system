@@ -66,7 +66,8 @@ pub use infra::database::export::{
     count_export_rows, export_company_page, export_sharing, export_statements_page,
 };
 pub use infra::database::fiscal_note_titles::{
-    find_matching_operations, find_purchase_of_note, find_title_by_fiscal_invoice,
+    find_input_purchase_of_note, find_matching_operations, find_purchase_of_note,
+    find_title_by_fiscal_invoice,
 };
 pub use infra::database::installment_backfill::{
     InstallmentBackfill, backfill_installment_companies, installments_without_company,

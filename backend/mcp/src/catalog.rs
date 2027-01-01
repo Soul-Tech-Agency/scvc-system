@@ -20,7 +20,11 @@ pub fn is_post_read_tool(operation_id: &str) -> bool {
 /// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1), that the API no
 /// longer reads, or that only a person answers: never shown to the model, and refused as unknown
 /// when it sends them.
-pub const FILLED_FIELDS: [(&str, &[&str]); 5] = [
+pub const FILLED_FIELDS: [(&str, &[&str]); 6] = [
+    (
+        "finance_input_purchase_register",
+        &["fiscal_invoice_id", "confirm_duplicate"],
+    ),
     (
         "finance_service_statement_register",
         &["contract_version", "total"],

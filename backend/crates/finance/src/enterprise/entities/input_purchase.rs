@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::input_delivery::InputUndo;
+use crate::enterprise::entities::purchase::PurchaseNote;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::money::cents;
@@ -78,6 +79,7 @@ pub struct InputPurchase {
     freight_id: Option<Uuid>,
     awaits_delivery: bool,
     undone: Option<InputUndo>,
+    fiscal_note: Option<PurchaseNote>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -149,6 +151,7 @@ impl InputPurchase {
             freight_id: None,
             awaits_delivery: false,
             undone: None,
+            fiscal_note: None,
             version: 0,
             created_at: Utc::now(),
         })
@@ -170,6 +173,7 @@ impl InputPurchase {
             freight_id: record.freight_id,
             awaits_delivery: record.awaits_delivery,
             undone: record.undone,
+            fiscal_note: None,
             version: record.version,
             created_at: record.created_at,
         })
@@ -213,6 +217,16 @@ impl InputPurchase {
 
     pub fn name_purchase_request(&mut self, purchase_request_id: Option<Uuid>) {
         self.purchase_request_id = purchase_request_id;
+    }
+
+    /// The received note it was opened from, never one linked to it by hand.
+    pub fn fiscal_note(&self) -> Option<&PurchaseNote> {
+        self.fiscal_note.as_ref()
+    }
+
+    pub fn with_fiscal_note(mut self, note: Option<PurchaseNote>) -> Self {
+        self.fiscal_note = note;
+        self
     }
 
     pub fn keep_packages(&mut self, package_of: impl Fn(Uuid) -> Option<i64>) {
