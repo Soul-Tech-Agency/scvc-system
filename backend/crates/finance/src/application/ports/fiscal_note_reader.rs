@@ -118,8 +118,14 @@ pub trait FiscalNoteReader: Send + Sync {
     /// What `fiscal` refuses of a note that opens a purchase of supplies, with its own code and text:
     /// one tied to a scale ticket (`invoice_has_ticket`), and one trip of a sale whose note is
     /// already in a purchase (`invoice_sale_has_purchase`). It reads the file storage, so never call
-    /// it under a lock. Nothing is refused until `app` answers it from `fiscal` (#184, slice 4).
+    /// it under a lock.
     async fn refuse_supplies(&self, _actor: &Actor, _invoice_id: Uuid) -> Result<(), UseCaseError> {
+        Ok(())
+    }
+
+    /// The ticket alone of `refuse_supplies`, as it is now: asked again under the note's lock, which
+    /// whoever ties a ticket waits for.
+    async fn refuse_tied(&self, _actor: &Actor, _invoice_id: Uuid) -> Result<(), UseCaseError> {
         Ok(())
     }
 }
