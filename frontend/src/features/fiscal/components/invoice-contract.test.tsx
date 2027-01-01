@@ -94,6 +94,7 @@ describe("Abrir contrato com os dados da nota (#184, AC-21 and AC-24)", () => {
 
   it.each<[string, Note, FutureDelivery | null]>([
     ["an ordinary note", received(), { ...sold, kind: null }],
+    ["an entry its issuer issued, which the contract's form refuses", received({ is_entry: true }), sold],
     ["the note of a trip", received(), { ...sold, kind: "trip" }],
     ["a note the company issued, attached by hand", received({ company_role: null }), { ...sold, company_role: "issuer" }],
     [

@@ -631,7 +631,7 @@ Linking moves no stock (AC-34) and changes no amount (AC-18); the alert does not
 | `none`, or `not_checked` (an older note) | no section, no menu item (AC-25) |
 | `unreadable` | the line "As duplicatas desta nota não puderam ser lidas." and no action |
 | `read`, may create | `count` and `total`, and the action |
-| `read`, no permission | `count` and `total`, no action |
+| `read`, no permission, or an entry note (`is_entry: true`), its issuer's purchase or return | `count` and `total`, no action |
 | `title` set | "Esta nota gerou a conta {descrição}" (link), with `title.kind` choosing the route. No action |
 | `title.hidden` | "Esta nota gerou uma conta." No description, no link (Amendment 1 M3). No action |
 
