@@ -1,6 +1,7 @@
 mod import;
 mod invoice;
 mod invoice_future_delivery;
+mod invoice_input_purchase_draft;
 mod invoice_purchase_draft;
 mod invoice_recipients;
 mod invoice_ticket;
@@ -47,6 +48,7 @@ use crate::application::usecases::invoice::correction_preview::PreviewCorrection
 use crate::application::usecases::invoice::download::DownloadInvoiceUseCase;
 use crate::application::usecases::invoice::future_delivery::FutureDeliveryUseCase;
 use crate::application::usecases::invoice::get::GetInvoiceUseCase;
+use crate::application::usecases::invoice::input_purchase_draft::InputPurchaseDraftUseCase;
 use crate::application::usecases::invoice::issue::IssueInvoiceUseCase;
 use crate::application::usecases::invoice::issuing::IssuingDeps;
 use crate::application::usecases::invoice::list::ListInvoicesUseCase;
@@ -153,6 +155,7 @@ struct UseCases {
     remove_invoice: RemoveInvoiceUseCase,
     purge_invoice: PurgeInvoiceUseCase,
     future_delivery: FutureDeliveryUseCase,
+    input_purchase_draft: InputPurchaseDraftUseCase,
     partner_draft: PartnerDraftUseCase,
 }
 
@@ -448,6 +451,17 @@ fn router_with(
             ports.companies.clone(),
             file_storage.clone(),
         ),
+        input_purchase_draft: InputPurchaseDraftUseCase::new(PurchaseDraftDeps {
+            invoices: invoices.clone(),
+            product_taxes: deps.product_taxes.clone(),
+            partners: ports.partners.clone(),
+            finance: ports.finance.clone(),
+            companies: ports.companies.clone(),
+            catalog: ports.products.clone(),
+            tickets: ports.tickets.clone(),
+            reader: engines.notes.clone(),
+            storage: file_storage.clone(),
+        }),
         partner_draft: PartnerDraftUseCase::new(
             invoices,
             ports.partners.clone(),
@@ -539,6 +553,10 @@ fn router_with(
             get(invoice_future_delivery::get),
         )
         .route(
+            "/invoices/{id}/input-purchase-draft",
+            get(invoice_input_purchase_draft::get),
+        )
+        .route(
             "/number-voidings",
             post(number_voiding::register).get(number_voiding::list),
         )
@@ -609,6 +627,7 @@ fn router_with(
         invoice::pdf,
         invoice::partner_draft,
         invoice_future_delivery::get,
+        invoice_input_purchase_draft::get,
         invoice_purchase_draft::get,
         invoice_ticket::set,
         invoice_ticket::remove,

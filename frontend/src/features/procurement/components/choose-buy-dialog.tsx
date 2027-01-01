@@ -27,6 +27,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDateTimeText, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { isGrain } from "@/lib/product-categories";
 import { productQueryOptions } from "@/lib/records/products";
 import { productUnitSymbol } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -238,8 +239,9 @@ function useCanCreateBill(kind: ExpenseKind): boolean {
 
 function useStockUnit(productId: string | null, enabled: boolean) {
   const product = useQuery({ ...productQueryOptions(productId ?? ""), enabled });
-  const unit = enabled && product.data && !product.data.deleted_at ? productUnitSymbol(product.data.unit) : null;
-  return { unit, isLoading: product.isLoading };
+  const item = enabled ? product.data : undefined;
+  const unit = item && !item.deleted_at && !isGrain(item.category) ? productUnitSymbol(item.unit) : null;
+  return { unit, isLoading: enabled && product.isLoading };
 }
 
 function BuyForm({

@@ -62,18 +62,18 @@ impl ProductTaxRepository for FakeProductTaxRepository {
         Ok(paginate(taxes, page))
     }
 
-    async fn products_with_ncm(
+    async fn products_with_ncms(
         &self,
         company_id: Uuid,
-        ncm: &Ncm,
-    ) -> Result<Vec<Uuid>, RepositoryError> {
+        ncms: &[Ncm],
+    ) -> Result<Vec<(Uuid, Ncm)>, RepositoryError> {
         Ok(self
             .taxes
             .lock()
             .unwrap()
             .iter()
-            .filter(|tax| tax.company_id() == company_id && tax.ncm() == ncm)
-            .map(ProductTax::product_id)
+            .filter(|tax| tax.company_id() == company_id && ncms.contains(tax.ncm()))
+            .map(|tax| (tax.product_id(), tax.ncm().clone()))
             .collect())
     }
 

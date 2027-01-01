@@ -32,12 +32,15 @@ pub struct UpdateInvoiceResponse {
 pub const HAS_TITLE: &str =
     "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.";
 
+pub const HAS_PURCHASE: &str =
+    "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.";
+
 /// The refusal of a note that a purchase holds. It names the purchase to who reads purchases.
 pub fn has_purchase(actor: &Actor, purchase_id: Uuid) -> UseCaseError {
     let refusal = Detailed::new(
         DetailedStatus::UnprocessableEntity,
         "invoice_has_purchase",
-        "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
+        HAS_PURCHASE,
     );
     if actor.has("purchase:read") {
         refusal.with_purchase(purchase_id).into()
