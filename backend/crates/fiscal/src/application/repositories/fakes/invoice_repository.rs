@@ -1153,14 +1153,14 @@ impl InvoiceRepository for FakeInvoiceRepository {
         guard: Option<&dyn TitleGuard>,
         action: &ActionPerformed,
     ) -> Result<(), shared_kernel::UseCaseError> {
-        if let (Some(_), Some(guard)) = (ticket, guard) {
+        if let (Some(ticket), Some(guard)) = (ticket, guard) {
             let linked = self
                 .stored(invoice.id())
                 .and_then(|note| match note.operation() {
                     Some(InvoiceOperation::InputPurchase(id)) => Some(id),
                     _ => None,
                 });
-            guard.check_tie(invoice.id(), linked).await?;
+            guard.check_tie(invoice.id(), ticket.id, linked).await?;
         }
         let notes: Vec<Invoice> = self
             .all()

@@ -40,6 +40,10 @@ impl FakeNoteSupplies {
 
 #[async_trait]
 impl NoteSupplies for FakeNoteSupplies {
+    fn lock_key(&self, ticket_id: Uuid) -> String {
+        format!("note-of:{ticket_id}")
+    }
+
     async fn note_of(
         &self,
         company_id: Uuid,

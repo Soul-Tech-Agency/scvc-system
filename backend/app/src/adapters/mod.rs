@@ -173,16 +173,16 @@ pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
     fiscal_ports_with(pool, connections_apart(pool))
 }
 
-/// Fiscal asks finance while a write of its own holds a connection and the note's lock, so both
-/// ports of finance share `apart`, connections apart from those of `pool` (ADR 0045 R2.3), except
-/// the search for what a note matches, which no write asks for.
+/// Fiscal asks finance, and weighing about the note's ticket, while a write of its own holds a
+/// connection and the locks of both, so these ports share `apart`, connections apart from those of
+/// `pool` (ADR 0045 R2.3), except the search for what a note matches, which no write asks for.
 pub fn fiscal_ports_with(pool: &PgPool, apart: PgPool) -> fiscal::FiscalPorts {
     fiscal::FiscalPorts {
         finance: Arc::new(FinanceOperationDirectory::new(apart.clone()).searching_on(pool.clone())),
         partners: Arc::new(PartyPartnerDetails::new(pool.clone())),
         companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
         products: Arc::new(InventoryProductCatalog::new(pool.clone())),
-        tickets: Arc::new(WeighingTicketDirectory::new(pool.clone())),
+        tickets: Arc::new(WeighingTicketDirectory::new(apart.clone())),
         documents: Arc::new(FinanceDocumentDirectory::new(pool.clone())),
         members: Arc::new(PartyMemberDirectory::new(pool.clone())),
         keys: Arc::new(AuthIntegrationKeyDirectory::new(pool.clone())),

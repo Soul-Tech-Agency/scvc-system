@@ -108,6 +108,9 @@ pub struct ErrorDetail {
     /// The purchase of supplies that holds the note of `invoice_has_purchase`; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_purchase_id: Option<uuid::Uuid>,
+    /// The scale ticket of `invoice_has_ticket`, for who may read it; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_id: Option<uuid::Uuid>,
     /// ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract`;
     /// omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -343,6 +346,7 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
         contract_id,
         purchase_id,
         input_purchase_id,
+        ticket_id,
         over_contract,
     } = detailed;
     let status = match status {
@@ -369,6 +373,7 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
             contract_id,
             purchase_id,
             input_purchase_id,
+            ticket_id,
             over_contract,
             ..ErrorDetail::default()
         },
@@ -827,6 +832,23 @@ mod tests {
                     "amount": 3_100_000
                 }]
             } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_note_with_a_ticket_names_it() {
+        let id = Uuid::now_v7();
+        assert_error(
+            Detailed::new(
+                DetailedStatus::UnprocessableEntity,
+                "invoice_has_ticket",
+                "Mensagem.",
+            )
+            .with_ticket(id)
+            .into(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "invoice_has_ticket", "message": "Mensagem.", "ticket_id": id } }),
         )
         .await;
     }

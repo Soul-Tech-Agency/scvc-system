@@ -1,9 +1,12 @@
+use std::time::Duration;
+
 use shared_kernel::Caller;
 use shared_kernel::events::TicketStockRequested;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::do_not_post_tests::job;
+use crate::application::ports::note_supplies::NoteSupplies;
 use crate::application::usecases::ticket::register::RegisterTicketRequest;
 use crate::application::usecases::ticket::request_stock::RequestTicketStockRequest;
 use crate::enterprise::entities::ticket::{NOTE_HAS_PURCHASE, Ticket};
@@ -159,6 +162,45 @@ async fn the_scale_giving_a_product_to_a_skipped_ticket_saves_it_out_of_the_stoc
     let stored = pg.stored(skipped.id()).await;
     assert_held(&stored);
     assert!(stored.product().is_some());
+    assert!(sent(&pg).await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_entry_waits_for_who_ties_its_note_and_then_stays_out(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    pg.link().await;
+    let mut tie = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(pg.supplies.lock_key(ticket.id()))
+        .execute(&mut *tie)
+        .await
+        .unwrap();
+    let tied = async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks
+                 WHERE locktype = 'advisory' AND NOT granted
+                   AND database = (SELECT oid FROM pg_database
+                                   WHERE datname = current_database()))",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the entry never waited for the ticket's lock");
+        pg.supplies.tie(pg.company_id(), ticket.id(), NOTE);
+        tie.commit().await.unwrap();
+    };
+
+    let (failures, ()) = tokio::join!(run(&pg), tied);
+
+    assert_eq!(failures, 0);
+    assert_held(&pg.stored(ticket.id()).await);
     assert!(sent(&pg).await.is_empty());
 }
 

@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::InvoiceLabels;
 use super::detail::holding_purchase;
 use super::file_content::file_bytes;
-use super::future_delivery::sale_note_kind;
+use super::future_delivery::{kept_note, sale_note_kind};
 use super::payroll::ensure_visible;
 use super::ticket::ticket_of;
 use super::update::{HAS_TITLE, has_purchase};
@@ -311,6 +311,17 @@ pub(super) fn refuse_entry(xml: &XmlFacts) -> Result<(), UseCaseError> {
         ));
     }
     Ok(())
+}
+
+/// What `refuse_entry` asks, for the note's page; `None` when no XML of it can be read.
+pub(super) async fn is_entry(
+    invoices: &dyn InvoiceRepository,
+    storage: &dyn FileStorage,
+    company_id: Uuid,
+    invoice_id: Uuid,
+) -> Result<Option<bool>, UseCaseError> {
+    let kept = kept_note(invoices, storage, company_id, invoice_id).await?;
+    Ok(kept.map(|(note, _)| XmlFacts::from(note).is_entry))
 }
 
 pub(super) async fn labels_of(

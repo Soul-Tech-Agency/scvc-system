@@ -4805,6 +4805,10 @@ mod tests {
         async fn new(api: &'a Running) -> Self {
             let token = api.sign_up_and_log_in().await;
             let company = api.company_of(&token).await;
+            Self::of(api, token, company).await
+        }
+
+        async fn of(api: &'a Running, token: String, company: String) -> Self {
             let today = chrono::Utc::now()
                 .with_timezone(&chrono_tz::America::Sao_Paulo)
                 .date_naive();

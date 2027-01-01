@@ -146,7 +146,8 @@ An entry tied to a received note whose purchase of supplies (opened from the not
 - **The way out:** untie the note from the ticket, or undo the purchase, then `repost`. No job does it by itself.
 - **If the notes can't be read,** the write fails and nothing is saved: the jobs and the answers of the stock try again, and the scale sends again.
 - `can_repost` of `GET /tickets/refused` doesn't ask for the note: the `repost` answers.
-- A ticket already `Posted` with both links stays. A `repost` and a link, or a purchase, saved at the same instant don't wait for each other and may both pass.
+- A ticket already `Posted` with both links stays.
+- **At the same instant** (a `repost`, a correction, an approval or a job, and a tie or a link of the note), the first to save wins. Before it asks, `update_ticket` takes the advisory lock `NoteSupplies::lock_key` gives (`invoice-ticket:<ticket_id>`) on its own connection, until the commit; `fiscal` takes the same one to tie the ticket and to link its note, and only then asks where the ticket is. It comes after the ticket's rows, and who holds it in `fiscal` only reads `weighing`, which waits for no row: the two can't wait for each other. Registering a purchase from the note needs nothing more: any tied ticket refuses it, and a tie made after it asks about the purchase.
 
 ## Errors
 

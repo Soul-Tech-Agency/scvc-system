@@ -373,9 +373,8 @@ async fn commit(
     let mut action = plan.action;
     let guard = FinanceTitleGuard {
         finance: deps.finance.clone(),
+        tickets: None,
         actor,
-        idle_ticket: None,
-        removed_ticket: None,
     };
     for _ in 0..2 {
         let outcome = deps

@@ -140,7 +140,8 @@ New pt-BR texts are proposed; the designer may adjust them.
 - `POST /input-purchases` gains an optional `fiscal_invoice_id`, read by the `NoteSource` of `purchase/from_note.rs`, without what is only the producer's. The note's month joins the months it checks.
 - **The link** needs an event of its own, or another field in one that is always sent: `InputPurchaseRegistered` isn't sent when the goods are still to come, and is sent again at each receipt. `inventory` must not hear it as an entry.
 - The draft is `GET /invoices/{id}/input-purchase-draft`, beside `purchase_draft.rs`. `NoteItem` has unit, quantity, price and kilograms; the note's freight, discount and taxes aren't read, so the form shows only the difference.
-- To open or register a purchase, AC-12 asks `fiscal.invoice_tickets` only for the tie: it doesn't read where the ticket is. To tie or to link by hand, it also asks whether the ticket puts its load in the stock.
+- To open or register a purchase, AC-12 asks `fiscal.invoice_tickets` only for the tie: it doesn't read where the ticket is. To tie or to link by hand, it also asks whether the ticket puts its load in the stock, under the lock `invoice-ticket:<ticket_id>`, which sending the ticket to the stock takes too: at the same instant, the first to save wins. The refusal brings `ticket_id` to who has `ticket:read`.
+- AC-1's entry note: `GET /invoices/{id}` has `is_entry`, `null` when the note has no readable XML.
 - B has no backend: `/comercial/contratos/novo` already takes `tipo`, `parceiro`, `produto` and `safra`; it gains the note, whose data is the `GET /invoices/{id}/purchase-draft` that exists. Hence `purchase:create` in AC-19.
 - **Way back:** the version before ignores the table and sees the link as one made by hand, which it already refuses to use again. A purchase saved seconds before going back may have to be linked by hand.
 
