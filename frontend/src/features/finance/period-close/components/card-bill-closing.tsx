@@ -17,6 +17,7 @@ import { monthEnd } from "@/lib/month";
 import { useBillToClose } from "../api/period-close";
 import type { BillToClose, Reconciliation } from "../api/types";
 import { BILL_TEXTS } from "../lib/texts";
+import { shortText } from "../../lib/text-limits";
 
 export type PrintedTotal = { amount: NumberFieldValue; inCredit: boolean };
 
@@ -49,7 +50,7 @@ function NotPrinted({ bill }: { bill: BillToClose }) {
                 className="flex items-start justify-between gap-3 px-3 py-2 text-sm"
               >
                 <span className="flex min-w-0 flex-col">
-                  <span className="wrap-anywhere">{line.description}</span>
+                  <span className="wrap-anywhere">{shortText(line.description)}</span>
                   {line.occurred_on ? (
                     <span className="text-muted-foreground">
                       <DateTime value={line.occurred_on} format="date" />

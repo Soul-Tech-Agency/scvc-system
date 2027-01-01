@@ -41,6 +41,7 @@ import {
   type ShareholderGrainDebtLine,
 } from "../api/shareholder-positions";
 import { grainLineName, partnerNameOf } from "../lib/shareholder-texts";
+import { shortText } from "../lib/text-limits";
 import {
   UNMARK_REASON_MAX,
   referencePriceSchema,
@@ -413,8 +414,8 @@ export function UnmarkBillDialog({
   const unmark = useUnmarkBill();
   const summary = target
     ? target.amount === null
-      ? target.description
-      : `${target.description} · ${formatMoney(target.amount)}`
+      ? shortText(target.description)
+      : `${shortText(target.description)} · ${formatMoney(target.amount)}`
     : "";
   return (
     <ShellDialog

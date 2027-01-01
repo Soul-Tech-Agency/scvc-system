@@ -50,6 +50,7 @@ import {
   type RefundRef,
 } from "../shared-accounts/intercompany";
 import { REFUND_TEXTS, REVERSE_TEXTS, accountCardReverseDescription, accountReverseTitle } from "../shared-accounts/texts";
+import { shortText } from "../lib/text-limits";
 import { AddCardEntry } from "./add-card-entry";
 import { CardBillStateBadge } from "./card-bill-parts";
 import { CardBillPaymentDialog, UndoCardBillPaymentDialog } from "./card-bill-payment-dialog";
@@ -178,9 +179,9 @@ function LineDescription({ line }: { line: CardBillLine }) {
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
       {line.title_id ? (
-        <TextLink href={titlePath(line.title_id, line.kind === "credit" ? "in" : "out")}>{line.description}</TextLink>
+        <TextLink href={titlePath(line.title_id, line.kind === "credit" ? "in" : "out")}>{shortText(line.description)}</TextLink>
       ) : (
-        line.description
+        shortText(line.description)
       )}
       {line.installments > 1 ? (
         <span className="text-sm text-muted-foreground tabular-nums">

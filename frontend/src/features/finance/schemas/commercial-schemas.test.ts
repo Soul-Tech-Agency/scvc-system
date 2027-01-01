@@ -85,6 +85,13 @@ function contractInput(overrides: Partial<ContractFormInput> = {}): ContractForm
 describe("contract schema", () => {
   const schema = contractFormSchema();
 
+  it("refuses the notes only past 10,000 characters", () => {
+    expect(schema.safeParse(contractInput({ notes: "a".repeat(10_000) })).success).toBe(true);
+    expect(messages(schema.safeParse(contractInput({ notes: "a".repeat(10_001) })))).toEqual({
+      notes: "Use no máximo 10.000 caracteres.",
+    });
+  });
+
   it("asks for what every contract needs", () => {
     const result = schema.safeParse(
       contractInput({

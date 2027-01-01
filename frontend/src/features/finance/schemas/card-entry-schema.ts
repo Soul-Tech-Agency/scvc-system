@@ -3,13 +3,13 @@ import { z } from "zod";
 import { moneySchema, type NumberFieldValue } from "@/lib/form-schemas";
 
 import { CARD_ENTRY_TEXTS } from "../lib/card-entry-texts";
+import { TEXT_TOO_LONG, isTooLong } from "../lib/text-limits";
 import { paymentDateSchema } from "./payment-date";
 import { cardInstallmentsOf } from "./settlement-schema";
 
 export const CARD_ENTRY_MESSAGES = {
   kind: "Escolha o que é o encargo.",
   description: "Informe a descrição.",
-  descriptionLength: "Use até 200 caracteres.",
   amount: "Informe o valor.",
   chargeDate: "Informe a data do encargo.",
   refundDate: "Informe a data do reembolso.",
@@ -17,7 +17,6 @@ export const CARD_ENTRY_MESSAGES = {
   parts: "Informe de 1 a 99 partes.",
 };
 
-const MAX_DESCRIPTION = 200;
 const categorySchema = z
   .string({ error: CARD_ENTRY_MESSAGES.category })
   .nullable()
@@ -34,7 +33,7 @@ export type ChargeInput = {
 export const chargeSchema = z
   .object({
     kind: z.string().min(1, { error: CARD_ENTRY_MESSAGES.kind }),
-    description: z.string().trim().max(MAX_DESCRIPTION, { error: CARD_ENTRY_MESSAGES.descriptionLength }),
+    description: z.string().trim().refine((text) => !isTooLong(text), TEXT_TOO_LONG),
     amount: moneySchema({ requiredMessage: CARD_ENTRY_MESSAGES.amount }),
     date: paymentDateSchema(CARD_ENTRY_MESSAGES.chargeDate),
     category: categorySchema,

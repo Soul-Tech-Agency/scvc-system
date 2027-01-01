@@ -137,6 +137,14 @@ describe("quality items", () => {
     ]);
   });
 
+  it("keeps the name at 200 characters and the text at 10,000", () => {
+    expect(qualityRowsIssues([blankRow({ name: "Tipo", kind: "text", text: "a".repeat(10_000) })])).toEqual([]);
+    expect(qualityRowsIssues([blankRow({ name: "a".repeat(201), kind: "text", text: "a".repeat(10_001) })])).toEqual([
+      { path: [0, "name"], message: "Use no máximo 200 caracteres." },
+      { path: [0, "text"], message: "Use no máximo 10.000 caracteres." },
+    ]);
+  });
+
   it("sends each kind with only its fields, and reads the API's list back", () => {
     const rows = [
       blankRow({ name: " Umidade ", value: "14" }),

@@ -4,6 +4,7 @@ import { TriangleAlert } from "lucide-react";
 import { DateTime, Money } from "@/components/shared/formatted-values";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useCan } from "@/lib/account/active-company-context";
+import { shortText } from "@/lib/short-text";
 
 import { plantingCostsQueryOptions } from "../api/plantings";
 
@@ -31,7 +32,7 @@ export function PlantingExpensesWarning({ plantingId }: { plantingId: string | n
           {expenses.map((expense) => (
             <li key={`${expense.kind}-${expense.id}`} className="wrap-anywhere">
               <DateTime value={expense.date} format="date" />
-              {` · ${[expense.description, expense.category_name].filter(Boolean).join(" · ")} · `}
+              {` · ${[shortText(expense.description), expense.category_name].filter(Boolean).join(" · ")} · `}
               <Money value={expense.amount} />
             </li>
           ))}

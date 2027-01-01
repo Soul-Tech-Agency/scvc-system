@@ -1,6 +1,6 @@
 # Texts people write have no limit of characters (backlog #163)
 
-**Status:** partly built; part 1 built (2026-12-30: `finance` reads the long texts, nobody writes them yet) and parts 5 and 6 (2027-01-01), and the servers of parts 2 to 4 (2027-01-01; their screens still stop at 200); parts 7 to 9 go out after the release that widens the 12 checks · **Track:** Normal without the database, Full with it · **Modules:** `finance`, `inventory`, `party`, `tasks`, frontend · **Company kinds:** both · **Input:** user, 2026-12-29 (BAL-32), recorded in [decisions](../../delivery/decisions.md) ("no visible limit on reasons and notes") · **Corrects:** the survey `texto-longo.md`, made on an older line
+**Status:** partly built; part 1 built (2026-12-30: `finance` reads the long texts, nobody writes them yet) and parts 2 to 6 (2027-01-01); parts 7 to 9 go out after the release that widens the 12 checks · **Track:** Normal without the database, Full with it · **Modules:** `finance`, `inventory`, `party`, `tasks`, frontend · **Company kinds:** both · **Input:** user, 2026-12-29 (BAL-32), recorded in [decisions](../../delivery/decisions.md) ("no visible limit on reasons and notes") · **Corrects:** the survey `texto-longo.md`, made on an older line
 
 ## Problem
 
@@ -57,9 +57,9 @@ A longer text is written only in the publication **after** the one that reads it
 | # | What | Module | Goes out |
 |---|---|---|---|
 | 1 (built) | Reading up to 10.000: notes of a contract, of a salary line, text of a quality item | `finance` | in the big publication, or the writing waits one more |
-| 2 (server built) | Writing: notes of contract, advance, contract between partners and service contract; quality item | `finance` | after 1 |
-| 3 (server built) | Writing: descriptions of bill, entry and card purchase; notes of salary payment and salary line; Funrural recompute | `finance` | after 1 |
-| 4 (server built) | Writing up to 5.000: reopening an account, a month and a contract; removing a fixação (`texto-longo-2.patch`, ready and forgotten: check it on the newest line) | `finance` | after the one that carries `20270209100000` |
+| 2 (built) | Writing: notes of contract, advance, contract between partners and service contract; quality item | `finance` | after 1 |
+| 3 (built) | Writing: descriptions of bill, entry and card purchase; notes of salary payment and salary line; Funrural recompute | `finance` | after 1 |
+| 4 (built) | Writing up to 5.000: reopening an account, a month and a contract; removing a fixação (`texto-longo-2.patch`, ready and forgotten: check it on the newest line) | `finance` | after the one that carries `20270209100000` |
 | 5 (built, except the bell) | Writing: reason of a movement and of its undo | `inventory` | after the big one |
 | 6 (built) | Writing: note of a payment account | `party` | after the big one |
 | 7 | The texts of its 8 checks | `finance` | after the yes, one after the migration |

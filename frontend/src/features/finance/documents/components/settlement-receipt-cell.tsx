@@ -11,6 +11,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { useTitleDocuments } from "../api/hooks";
 import { settlementInfoOf } from "../lib/info";
 import { DOCUMENT_TEXTS, MAX_DOCUMENTS } from "../lib/labels";
+import { shortText } from "../../lib/text-limits";
 import { AttachDocumentDialog } from "./attach-document-dialog";
 import { focusDocumentView, viewButtonId } from "./document-item";
 import { SECTION_ID } from "./documents-section";
@@ -100,7 +101,7 @@ export function SettlementReceiptCell({
           open
           onOpenChange={(next) => !next && setAttaching(false)}
           target={{ kind: "settlement", id: settlement.id, label: `Baixa de ${date}`, dateLabel: date }}
-          description={titleDescription}
+          description={shortText(titleDescription)}
           existingCount={counted}
           onAttached={(created) => {
             if (created) focusDocumentView(created.id);

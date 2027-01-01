@@ -147,6 +147,7 @@ import {
 } from "../shared-accounts/components/intercompany-refund-dialogs";
 import { RefundList } from "../shared-accounts/components/refund-list";
 import { REFUND_TEXTS } from "../shared-accounts/texts";
+import { shortText } from "../lib/text-limits";
 
 export const TITLE_PAGE_TEXTS = {
   about: "A conta",
@@ -1250,6 +1251,7 @@ function TitleView({
   ];
 
   const leave = () => router.push(listPath);
+  const name = shortText(title.description);
 
   const bothFirst = title.one_side_settlement === "refused";
   const bothSidesButton = title.can_settle_both_sides ? (
@@ -1265,11 +1267,11 @@ function TitleView({
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 xl:max-w-5xl xl:[&>*:not([data-full-width])]:max-w-3xl">
-      <DocumentTitle title={title.description} />
+      <DocumentTitle title={name} />
       <PageHeader
         className="pb-0"
-        title={title.description}
-        breadcrumb={<PageBreadcrumb trail={[{ label: texts.list, href: listPath }]} current={title.description} />}
+        title={name}
+        breadcrumb={<PageBreadcrumb trail={[{ label: texts.list, href: listPath }]} current={name} />}
         badges={
           <>
             <TitleKindBadge kind={kind} />
@@ -1315,6 +1317,7 @@ function TitleView({
       <section aria-labelledby="a-conta" className="flex flex-col gap-3">
         <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
         <LabeledValueList>
+          {name === title.description ? null : <LabeledValue label="Descrição" value={title.description} />}
           <LabeledValue label={texts.partnerLabel} value={<PartnerValue title={title} />} />
           {reimbursed.length > 0 ? (
             <LabeledValue
@@ -1470,7 +1473,7 @@ function TitleView({
         <AttachDocumentDialog
           open
           onOpenChange={setAttachingProof}
-          target={{ kind: "title", id: title.id, label: title.description }}
+          target={{ kind: "title", id: title.id, label: name }}
           description={PAID_BY_OTHER_TEXTS.proofHelp}
           existingCount={ownDocuments}
           preset={{ type: "outro", description: PAID_BY_OTHER_TEXTS.proofDescription }}

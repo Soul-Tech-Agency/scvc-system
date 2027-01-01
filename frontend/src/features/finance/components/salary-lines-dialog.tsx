@@ -24,6 +24,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { fetchEmployeePayment, useSetSalaryLines, type EmployeePayment } from "../api/employee-payments";
 import { REMOVED_EMPLOYEE_LABEL } from "../lib/employee-payments";
+import { shortText } from "../lib/text-limits";
 import {
   SALARY_LINE_KINDS,
   SALARY_LINE_KIND_LABELS,
@@ -34,7 +35,7 @@ import {
 } from "../lib/salary-lines";
 import {
   MAX_SALARY_LINES,
-  SALARY_LINE_TEXT_MAX,
+  SALARY_LINE_NAME_MAX,
   salaryLinesSchema,
   type SalaryLinesInput,
   type SalaryLinesValues,
@@ -143,7 +144,7 @@ function SalaryLinesForm({
           <ul aria-label={SALARY_LINES_TEXTS.repeating} className="flex flex-col gap-1">
             {repeating.map((line, index) => (
               <li key={index} className="flex justify-between gap-2">
-                <span className="wrap-anywhere">{salaryLineLabel(line, gross)}</span>
+                <span className="wrap-anywhere">{shortText(salaryLineLabel(line, gross))}</span>
                 <Money value={signedAmount(line)} />
               </li>
             ))}
@@ -166,7 +167,7 @@ function SalaryLinesForm({
                   name={`lines.${index}.name`}
                   label={`Nome ${number}`}
                   render={({ field, controlProps }) => (
-                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_TEXT_MAX} autoComplete="off" className="max-md:h-11" />
+                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_NAME_MAX} autoComplete="off" className="max-md:h-11" />
                   )}
                 />
                 <FormField
@@ -206,7 +207,7 @@ function SalaryLinesForm({
                   label={`Observação ${number}`}
                   optional
                   render={({ field, controlProps }) => (
-                    <Input {...controlProps} {...field} maxLength={SALARY_LINE_TEXT_MAX} autoComplete="off" className="max-md:h-11" />
+                    <Input {...controlProps} {...field} autoComplete="off" className="max-md:h-11" />
                   )}
                 />
                 <Button

@@ -337,7 +337,7 @@ function EditForm({
         name="description"
         label="Descrição"
         render={({ field, controlProps }) => (
-          <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
+          <Input {...controlProps} {...field} autoComplete="off" />
         )}
       />
       {advance ? <AdvanceCategory name={saved.category_name} advance={advance} /> : null}

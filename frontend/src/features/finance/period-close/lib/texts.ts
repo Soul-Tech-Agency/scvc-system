@@ -473,7 +473,9 @@ export const DIALOG_TEXTS = {
   reopenAccountTitle: (account: string, month: string) => `Reabrir ${account} em ${formatYearMonth(month)}?`,
   closedBy: (date: string, name: string | null) => `Fechada em ${date}${name ? ` por ${name}` : ""}.`,
   reason: "Motivo",
-  reasonInvalid: "O motivo precisa ter de 10 a 200 caracteres.",
+  reasonShort: "O motivo precisa ter pelo menos 10 caracteres.",
+  reasonLong: "O motivo é grande demais para guardar.",
+  reasonCharacters: "O motivo tem caracteres inválidos.",
   alsoReopens: "Isto também reabre:",
   alsoAccount: (account: string, month: string) => `${account} em ${formatYearMonth(month)}`,
   alsoMonth: (month: string, detail: string | null) =>

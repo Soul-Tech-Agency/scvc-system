@@ -1,5 +1,7 @@
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 
+import { shortText } from "./text-limits";
+
 export const CARD_ENTRY_TEXTS = {
   addCharge: "Adicionar encargo",
   addingCharge: "Adicionando…",
@@ -79,7 +81,7 @@ export function shiftText(shift: number): string | null {
 }
 
 export function refundOfText(description: string): string {
-  return `Reembolso de ${description}`;
+  return `Reembolso de ${shortText(description)}`;
 }
 
 export function moveTitle(step: number): string {
@@ -89,11 +91,11 @@ export function moveTitle(step: number): string {
 export function moveDescription(line: { description: string; installments: number }, step: number): string {
   const target = step > 0 ? "na seguinte" : "na anterior";
   const parts = line.installments > 1 ? ` As ${line.installments} parcelas mudam juntas, uma fatura cada.` : "";
-  return `${line.description} sai desta fatura e entra ${target}.${parts} A data, o valor e a despesa não mudam.`;
+  return `${shortText(line.description)} sai desta fatura e entra ${target}.${parts} A data, o valor e a despesa não mudam.`;
 }
 
 export function reverseTitle(description: string): string {
-  return `Estornar ${description}?`;
+  return `Estornar ${shortText(description)}?`;
 }
 
 const REVERSE_EFFECTS: Readonly<Record<string, string>> = {
@@ -108,5 +110,5 @@ export function reverseDescription(kind: string): string {
 }
 
 export function lineActionsLabel(description: string): string {
-  return `Ações de ${description}`;
+  return `Ações de ${shortText(description)}`;
 }

@@ -12,6 +12,7 @@ import {
 
 import type { SetRepeatingSalaryLinesBody } from "../api/employee-payments";
 import { SALARY_LINE_KINDS } from "../lib/salary-lines";
+import { TEXT_TOO_LONG, isTooLong } from "../lib/text-limits";
 
 export const VALUE_KINDS = ["amount", "rate"] as const;
 export const VALUE_KIND_LABELS: Record<(typeof VALUE_KINDS)[number], string> = {
@@ -26,6 +27,7 @@ const common = {
   notes: z
     .string()
     .trim()
+    .refine((text) => !isTooLong(text), TEXT_TOO_LONG)
     .transform((value) => (value === "" ? null : value)),
 };
 

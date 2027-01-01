@@ -34,7 +34,7 @@ import {
   LIMIT_UNITS,
   LIMIT_UNIT_LABELS,
   MAX_QUALITY_ITEMS,
-  QUALITY_TEXT_MAX,
+  QUALITY_NAME_MAX,
   isLimitKind,
   isLimitUnit,
   sameItemName,
@@ -380,7 +380,7 @@ export function QualityItemsField<TFieldValues extends FieldValues, TTransformed
                         field.onChange(event.target.value);
                       }}
                       onBlur={field.onBlur}
-                      maxLength={QUALITY_TEXT_MAX}
+                      maxLength={QUALITY_NAME_MAX}
                       autoComplete="off"
                       className="max-md:h-11"
                     />
@@ -511,7 +511,6 @@ export function QualityItemsField<TFieldValues extends FieldValues, TTransformed
                           field.onChange(event.target.value);
                         }}
                         onBlur={field.onBlur}
-                        maxLength={QUALITY_TEXT_MAX}
                         autoComplete="off"
                         className="max-md:h-11"
                       />

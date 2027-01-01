@@ -8,7 +8,7 @@ export const LIMIT_UNITS = ["percent", "celsius", "units"] as const;
 export type LimitUnit = (typeof LIMIT_UNITS)[number];
 
 export const MAX_QUALITY_ITEMS = 50;
-export const QUALITY_TEXT_MAX = 200;
+export const QUALITY_NAME_MAX = 200;
 
 export const LIMIT_KIND_LABELS: Readonly<Record<LimitKind, string>> = {
   maximum: "Máximo",

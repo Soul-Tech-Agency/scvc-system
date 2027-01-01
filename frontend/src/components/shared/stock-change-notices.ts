@@ -4,6 +4,7 @@ import { formatCount, formatDate } from "@/lib/formatters";
 import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
 import type { Membership } from "@/lib/permissions";
 import { useStockChangesQuery } from "@/lib/records/stock-changes";
+import { shortText } from "@/lib/short-text";
 
 const ID = "stock-change";
 
@@ -20,8 +21,7 @@ function authorOf({ registered_by_name, by_integration }: StockChange): string {
 }
 
 function toNotice(change: StockChange): AppNotice {
-  const text = change.reason ?? "";
-  const reason = text ? `. Motivo: ${text.length > 200 ? `${text.slice(0, 200)}…` : text}` : "";
+  const reason = change.reason ? `. Motivo: ${shortText(change.reason)}` : "";
   return {
     id: `${ID}-${change.movement_id}`,
     category: "stock",

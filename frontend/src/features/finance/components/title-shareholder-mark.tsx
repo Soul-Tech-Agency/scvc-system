@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/formatters";
 import { shareholderMarkOf, useShareholderAccess } from "../api/shareholder-positions";
 import type { TitleWithPaymentAccount } from "../api/titles";
 import { partnerNameOf, shareholderPositionPath } from "../lib/shareholder-texts";
+import { shortText } from "../lib/text-limits";
 import type { RowAction } from "./row-actions";
 import { UnmarkBillDialog, type UnmarkTarget } from "./shareholder-dialogs";
 
@@ -67,7 +68,7 @@ export function useTitleShareholderMark(title: TitleWithPaymentAccount): {
               type="button"
               variant="outline"
               size="sm"
-              aria-label={`Desmarcar a conta ${title.description}`}
+              aria-label={`Desmarcar a conta ${shortText(title.description)}`}
               className="max-sm:h-11"
               onClick={openUnmark}
             >
