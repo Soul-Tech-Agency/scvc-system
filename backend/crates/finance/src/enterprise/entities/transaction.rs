@@ -502,6 +502,6 @@ mod tests {
 
         assert_eq!(restored.description(), long);
         assert_eq!(copied.description(), long);
-        assert!(Transaction::new(draft(1, &"a".repeat(201))).is_err());
+        assert!(Transaction::new(draft(1, &"a".repeat(10_001))).is_err());
     }
 }

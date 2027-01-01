@@ -10,7 +10,7 @@ test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG t
 const SUPPLIER_CNPJ = "11222333000181";
 const OFFER = "Registrar compra de insumos a partir da nota";
 const SUBMIT = "Registrar compra de insumos";
-const HAS_PURCHASE = "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.";
+const HAS_PURCHASE = "Esta nota já tem uma compra, por isso não abre outra.";
 const TRIPS_TITLE = "Parte desta venda já está em uma compra";
 
 type Invoice = { id: string; number: string; operation: string | null; operation_id: string | null };
@@ -200,7 +200,7 @@ test("buys the two inputs of a received note once, and frees the note when the p
 
   await open(page, notePage);
   await expect(
-    page.getByRole("main").getByRole("link", { name: "Compra de insumos", exact: true }).filter({ visible: true }).first(),
+    page.getByRole("main").getByRole("link", { name: "Ver a compra", exact: true }).filter({ visible: true }).first(),
   ).toHaveAttribute("href", `/financeiro/compras-de-insumos/${purchaseId}`);
   await expect(offer(page)).toHaveCount(0);
   await picture(page, "in-02-nota-com-a-compra");

@@ -20,7 +20,8 @@ function authorOf({ registered_by_name, by_integration }: StockChange): string {
 }
 
 function toNotice(change: StockChange): AppNotice {
-  const reason = change.reason ? `. Motivo: ${change.reason}` : "";
+  const text = change.reason ?? "";
+  const reason = text ? `. Motivo: ${text.length > 200 ? `${text.slice(0, 200)}…` : text}` : "";
   return {
     id: `${ID}-${change.movement_id}`,
     category: "stock",

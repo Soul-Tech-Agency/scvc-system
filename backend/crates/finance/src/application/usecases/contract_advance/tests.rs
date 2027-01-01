@@ -364,7 +364,7 @@ async fn a_wrong_day_amount_account_or_contract_saves_nothing() {
         ),
         (
             RegisterAdvanceRequest {
-                notes: Some("a".repeat(201)),
+                notes: Some("a".repeat(10_001)),
                 ..base()
             },
             "notes",

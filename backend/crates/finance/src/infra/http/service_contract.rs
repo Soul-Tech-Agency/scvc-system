@@ -245,7 +245,7 @@ trading_fields!(UpdateServiceContractBody {
 #[serde(deny_unknown_fields)]
 pub struct ServiceContractReopenBody {
     version: i64,
-    /// Why it is opened again, 10 to 200 characters. Required (422 `invalid` without it)
+    /// Why it is opened again, 10 to 5,000 characters. Required (422 `invalid` without it)
     reason: Option<String>,
 }
 
@@ -945,7 +945,7 @@ pub async fn close(
         (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such service contract in the company, removed, or a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract changed since `version` (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A reason out of 10 to 200 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")", body = ErrorBody),
+        (status = 422, description = "A reason out of 10 to 5,000 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -464,10 +464,10 @@ pub async fn get(
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReopenMonthBody {
-    /// Trimmed, 10 to 200 characters, no line breaks or control characters
+    /// Trimmed, 10 to 5,000 characters, no line breaks or control characters
     #[schema(
         min_length = 10,
-        max_length = 200,
+        max_length = 5000,
         example = "Nota de compra de outubro chegou atrasada."
     )]
     reason: String,
@@ -521,7 +521,7 @@ pub async fn close(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
         (status = 409, description = "`period_not_closed` (already reopened, or never closed); `conflict` (a lock timeout or a deadlock)", body = ErrorBody),
-        (status = 422, description = "`invalid` (`reason`: 10 to 200 characters, no control characters; `month` outside 2000 to 2100)", body = ErrorBody),
+        (status = 422, description = "`invalid` (`reason`: 10 to 5,000 characters, no control characters; `month` outside 2000 to 2100)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

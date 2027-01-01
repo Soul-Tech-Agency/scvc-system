@@ -30,6 +30,7 @@ use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::text::{MAX_LENGTH, shortened};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -52,15 +53,12 @@ pub struct RegisterIntercompanyRefundUseCase {
     sharing: Sharing,
 }
 
-/// Within the 200 characters of a description. What may be payroll isn't named.
+/// A short copy of the expense's description. What may be payroll isn't named.
 fn described(start: &str, payroll: bool, description: &str) -> String {
     if payroll {
         return start.to_string();
     }
-    format!("{start}: {description}")
-        .chars()
-        .take(200)
-        .collect()
+    shortened(&format!("{start}: {description}"), MAX_LENGTH)
 }
 
 impl RegisterIntercompanyRefundUseCase {

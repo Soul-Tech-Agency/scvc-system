@@ -267,7 +267,7 @@ pub async fn get(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The fixation's id")),
-    request_body(content = Option<RemoveFixationBody>, description = "Optional: why it is removed, 10 to 200 characters, kept in the history"),
+    request_body(content = Option<RemoveFixationBody>, description = "Optional: why it is removed, 10 to 5,000 characters, kept in the history"),
     responses(
         (status = 200, description = "The fixation as it was before it was deleted, with its receivable", body = FixationBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),

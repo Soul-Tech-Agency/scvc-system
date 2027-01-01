@@ -24,7 +24,7 @@ One line of a standard or of a contract's standard. Exists only inside a `Qualit
 | name | `String` | required (e.g., `Umidade`); unique within its list, compared trimmed and without case ("Este item já está no padrão.") |
 | limit | `QualityLimit` | `Maximum { value, unit }`: the most allowed, `value` a decimal of at least 0 with up to 2 places, below 100.000 ("O valor máximo deve ser menor que 100.000.", the `NUMERIC(7,2)` column's limit), and at most 100 for `%`; `unit` `Percent` (%), `Celsius` (°C), or `Units` (unidades); `YesNo { allowed }`: whether it is allowed (e.g., `Insetos vivos`: não); `Text { text }`: a required text (e.g., `Tipo de produto`: `Declarado Intacta`) |
 
-Names and texts follow the module's text rules (trimmed; `invalid` with a control character or past 200 characters). The limit of 50 items is a technical guard. A limit carries only its kind's fields: another kind's field with a value is `invalid` (a `Maximum` with `allowed: true`, for instance), and one sent as `null` is accepted, so a response can be sent back as it came.
+Names and texts follow the module's text rules (trimmed; `invalid` with a control character or past 200 characters in a name or 10,000 in a text). The limit of 50 items is a technical guard. A limit carries only its kind's fields: another kind's field with a value is `invalid` (a `Maximum` with `allowed: true`, for instance), and one sent as `null` is accepted, so a response can be sent back as it came.
 
 ### Value objects
 
