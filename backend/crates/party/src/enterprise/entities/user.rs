@@ -110,6 +110,7 @@ impl User {
     }
 
     /// Nobody else signs up with this phone: it is proven, or waits for its sign-up code by WhatsApp.
+    #[cfg(test)]
     pub fn holds_phone(&self) -> bool {
         self.phone_proven_at.is_some()
             || (!self.is_confirmed() && self.confirmation_channel != Some(Channel::Email))
