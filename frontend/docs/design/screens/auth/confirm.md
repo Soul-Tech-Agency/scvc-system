@@ -134,5 +134,5 @@ From `docs/product/features/accounts-without-email.md`: **AC-1** (the sign-up wi
 
 ## Open points
 
-- A person who chose e-mail at sign-up and made a typo in it can no longer confirm by WhatsApp (AC-16): the code went to the wrong address, and their celular and CPF stay held by the pending sign-up until it is purged after 24 hours (a new sign-up with the same celular answers `phone_in_use`). See the question in the report of #46 slice 3; a person who chose WhatsApp fixes a wrong e-mail afterwards with the contact change (#2), in `screens/party/contact-change.md`, opened from Meu perfil.
+- A person who chose e-mail at sign-up and made a typo in it can no longer confirm by WhatsApp (AC-16): the code went to the wrong address, so they sign up again, with the same celular and CPF and the code by WhatsApp (a celular whose code went by e-mail is free for another sign-up); a person who chose WhatsApp fixes a wrong e-mail afterwards with the contact change (#2), in `screens/party/contact-change.md`, opened from Meu perfil.
 - The request fields (`contact`, `code`) and the 201 are confirmed in `openapi.json` (`RegisterSessionBody`). A `ContactChange` or `CompanyPurge` code is answered by this call with `invalid_code`, so a person who pastes one here gets the ordinary message.
