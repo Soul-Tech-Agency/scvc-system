@@ -11,7 +11,32 @@ use crate::application::usecases::settlement::register::{
 use crate::application::usecases::title::InstallmentInput;
 use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
 
+const BEFORE_WIDER: &str = "20270320100000";
+const WIDER_DOWN: &str =
+    include_str!("../../../migrations/20270321100000_widen_guide_reversals.down.sql");
+
 impl Case {
+    /// The reversal that closed the guide.
+    async fn pointer(&self, guide: Uuid) -> Option<Uuid> {
+        sqlx::query_scalar("SELECT t.reversed_by_offset_id FROM finance.titles t WHERE t.id = $1")
+            .bind(guide)
+            .fetch_one(self.pool())
+            .await
+            .unwrap()
+    }
+
+    /// Why the database refuses `statement`, at once or when it is committed.
+    async fn refused(&self, statement: &str) -> String {
+        let mut tx = self.pool().begin().await.unwrap();
+        let run = sqlx::raw_sql(sqlx::AssertSqlSafe(statement.to_string()))
+            .execute(&mut *tx)
+            .await;
+        match run {
+            Ok(_) => tx.commit().await.unwrap_err().to_string(),
+            Err(error) => error.to_string(),
+        }
+    }
+
     /// Links a note of another month, and moves the purchase as a document or a note does.
     async fn move_by_note(&self, purchase: &Purchase, issued_on: &str) {
         self.note(purchase, Some(issued_on), 1, true).await;
@@ -230,13 +255,7 @@ async fn a_purchase_after_a_reversed_guide_opens_the_next_one(pool: PgPool) {
     let first = case.month("2026-09-01").await.unwrap().id();
 
     case.leave(&only).await.unwrap();
-    let pointer: Option<Uuid> =
-        sqlx::query_scalar("SELECT t.reversed_by_offset_id FROM finance.titles t WHERE t.id = $1")
-            .bind(first)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert!(pointer.is_some());
+    assert!(case.pointer(first).await.is_some());
     let entered = case.purchase("2026-09-06").await;
 
     let guides = case
@@ -254,25 +273,165 @@ async fn a_purchase_after_a_reversed_guide_opens_the_next_one(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_guide_emptied_in_steps_owes_nothing_and_takes_the_next_amount(pool: PgPool) {
+async fn a_guide_emptied_in_steps_becomes_reversed_and_is_kept(pool: PgPool) {
     let case = Case::new(&pool).await;
-    let both = [
-        case.purchase("2026-09-05").await,
-        case.purchase("2026-09-06").await,
-    ];
+    let undone = case.purchase("2026-09-05").await;
+    let changed = case.purchase("2026-09-06").await;
     let guide = case.month("2026-09-01").await.unwrap().id();
 
-    for purchase in &both {
-        case.leave(purchase).await.unwrap();
-    }
+    case.set_taxes(&changed, vec![]).await.unwrap();
+    assert_eq!(case.pointer(guide).await, None);
+    case.leave(&undone).await.unwrap();
 
+    let reversals: Vec<(Uuid, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT o.id, o.purchase_id, o.reason FROM finance.offsets o
+         WHERE o.purchase_id IS NOT NULL ORDER BY o.created_at, o.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        reversals
+            .iter()
+            .map(|(_, purchase_id, reason)| (*purchase_id, reason.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                Some(changed.id()),
+                "Retenção saiu do mês: imposto da compra alterado"
+            ),
+            (Some(undone.id()), "Retenção saiu do mês: compra desfeita")
+        ]
+    );
+    assert_eq!(case.pointer(guide).await, Some(reversals[1].0));
     let emptied = [2 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
     assert_eq!(case.figures().await, [(guide, 1, emptied, "reversed")]);
 
-    case.purchase("2026-09-07").await;
+    let entered = case.purchase("2026-09-07").await;
 
-    let grown = [3 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
-    assert_eq!(case.figures().await, [(guide, 1, grown, "open")]);
+    let second = case.guide_kept(&entered).await.unwrap();
+    assert_eq!(
+        case.figures().await,
+        [
+            (guide, 1, emptied, "reversed"),
+            (second, 2, [FUNRURAL, 0, 0, 0], "open")
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_guide_several_moves_empty_in_one_save_gives_what_enters_to_the_next_one(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let leaving = [
+        case.purchase("2026-09-05").await,
+        case.purchase("2026-09-06").await,
+    ];
+    let entering = case.purchase("2026-10-06").await;
+    for purchase in &leaving {
+        case.note(purchase, Some("2026-10-02"), 1, true).await;
+    }
+    case.note(&entering, Some("2026-09-20"), 1, true).await;
+    let mover = case.mover().reversing_guides();
+    let Recomputed::Planned(dry) = mover.dry_run(&case.plan_request(false)).await.unwrap() else {
+        panic!("expected a plan");
+    };
+
+    let applied = mover
+        .apply(&ApplyRequest {
+            plan: case.plan_request(false),
+            plan_digest: dry.digest,
+            run_id: Uuid::now_v7(),
+            actor: case.docs.owner(),
+            category_id: case.category().await,
+            note: None,
+        })
+        .await
+        .unwrap();
+
+    assert!(matches!(applied, Recomputed::Planned(_)));
+    let guides: Vec<_> = case
+        .figures()
+        .await
+        .into_iter()
+        .map(|(_, number, figures, status)| (number, figures, status))
+        .collect();
+    assert_eq!(
+        guides,
+        [
+            (1, [2 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0], "reversed"),
+            (2, [FUNRURAL, 0, 0, 0], "open"),
+            (1, [FUNRURAL, FUNRURAL, FUNRURAL, 0], "reversed"),
+            (2, [2 * FUNRURAL, 0, 0, 0], "open")
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_live_reversals_that_add_up_to_the_guide_close_it(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-05").await;
+    let left = case.purchase("2026-09-06").await;
+    let guide = case.month("2026-09-01").await.unwrap().id();
+    case.leave(&left).await.unwrap();
+    let point = format!(
+        "UPDATE finance.titles SET reversed_by_offset_id =
+           (SELECT offset_id FROM finance.settlements WHERE title_id = '{guide}'
+              AND offset_id IS NOT NULL LIMIT 1)
+         WHERE id = '{guide}'"
+    );
+
+    let owing = case.refused(&point).await;
+    case.settle_month("2026-09-01", FUNRURAL).await;
+    let paid = case.refused(&point).await;
+
+    for error in [owing, paid] {
+        assert!(error.contains("is not fully reversed"), "{error}");
+    }
+
+    let both = [
+        case.purchase("2026-10-05").await,
+        case.purchase("2026-10-06").await,
+    ];
+    let emptied = case.month("2026-10-01").await.unwrap().id();
+    for purchase in &both {
+        case.leave(purchase).await.unwrap();
+    }
+    for change in ["amount = amount + 1", "settled = settled - 1"] {
+        let error = case
+            .refused(&format!(
+                "UPDATE finance.installments SET {change} WHERE title_id = '{emptied}'"
+            ))
+            .await;
+        assert!(
+            error.contains("must stay fully settled"),
+            "{change}: {error}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_wider_guard_changes_no_row_and_its_down_refuses_what_it_let_in(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let whole = case.purchase("2026-08-05").await;
+    case.leave(&whole).await.unwrap();
+    let first = case.purchase("2026-09-05").await;
+    let last = case.purchase("2026-09-06").await;
+    case.leave(&first).await.unwrap();
+    case.purchase("2026-10-05").await;
+    case.settle_month("2026-10-01", 1_000).await;
+    let (rows, figures) = (rows_kept(&pool).await, case.figures().await);
+
+    revert_after(&pool, BEFORE_WIDER).await;
+    assert_eq!(rows_kept(&pool).await, rows);
+    assert!(case.leave(&last).await.is_err());
+    assert_eq!(rows_kept(&pool).await, rows);
+    reapply_after(&pool, BEFORE_WIDER).await;
+
+    assert_eq!(rows_kept(&pool).await, rows);
+    assert_eq!(case.figures().await, figures);
+    case.leave(&last).await.unwrap();
+    let error = case.refused(WIDER_DOWN).await;
+    assert!(error.contains("reversed by several reversals"), "{error}");
 }
 
 #[sqlx::test(migrations = false)]

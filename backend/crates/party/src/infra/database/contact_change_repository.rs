@@ -169,7 +169,9 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::user_repository::UserRepository;
-    use crate::application::usecases::fixtures::{ana, anonymous, bruno, unconfirmed_user};
+    use crate::application::usecases::fixtures::{
+        ana, anonymous, bruno, unconfirmed_user, unconfirmed_user_without_email,
+    };
     use crate::enterprise::entities::user::User;
     use crate::infra::database::testing::{migrate, outbox_types};
     use crate::infra::database::user_repository::PgUserRepository;
@@ -472,6 +474,63 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(inbox, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_accounts_confirming_the_same_phone_at_the_same_time_leave_it_with_one(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgContactChangeRepository::new(pool.clone());
+        let users = PgUserRepository::new(pool.clone());
+        for round in 0..10 {
+            let mut maria = unconfirmed_user(
+                "Maria",
+                "maria@example.com",
+                "+5514999999999",
+                "39053344705",
+            );
+            maria.confirm(Utc::now(), Some(Channel::Email));
+            let mut jose = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+            registered(&pool, &[&maria, &jose]).await;
+            jose.confirm(Utc::now(), Some(Channel::WhatsApp));
+            let change = change_of(&maria, "+5514999999999");
+            repository
+                .register(&change, &action(change.id()), &[])
+                .await
+                .unwrap();
+            let (maria_action, jose_action) = (action(maria.id()), action(jose.id()));
+            let (maria_entry, jose_entry) = (
+                entry(),
+                InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "party.UserConfirmed",
+                },
+            );
+
+            let (changed, confirmed) = tokio::join!(
+                repository.apply(&change, &maria_action, &maria_entry),
+                users.confirm(&jose, &jose_action, &jose_entry, &[]),
+            );
+
+            assert!(changed.is_ok() != confirmed.is_ok(), "round {round}");
+            assert!(
+                matches!(changed.and(confirmed), Err(RepositoryError::Conflict(_))),
+                "round {round}"
+            );
+            let proven: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM party.users
+                 WHERE phone = '+5514999999999' AND phone_proven_at IS NOT NULL",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(proven, 1, "round {round}");
+            sqlx::raw_sql("DELETE FROM party.contact_changes; DELETE FROM party.users")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
     }
 
     #[sqlx::test(migrations = false)]

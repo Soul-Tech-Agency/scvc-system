@@ -204,6 +204,65 @@ async fn the_purge_of_the_partner_hides_the_invited_phone_in_the_audit(pool: PgP
     assert_eq!(invitations, 0);
 }
 
+#[sqlx::test]
+async fn an_invited_phone_finds_only_the_account_that_confirmed_it_by_whatsapp(pool: PgPool) {
+    let farm = Farm::start(pool).await;
+    let api = &farm.api;
+    let sign_up = async |body: Value| {
+        let (status, _, answer) = api.call("POST", "/users", None, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        code_in(api.sent_with("sign_up_code").await.last().unwrap())
+    };
+    let log_in = async |contact: &str, code: String| {
+        let body = json!({ "contact": contact, "code": code });
+        let (status, headers, answer) = api
+            .call("POST", "/auth/sessions", None, None, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        api.dispatcher.deliver_pending().await;
+        let token = session_cookie(&headers);
+        api.call("GET", "/me", Some(&token), None, None).await.2["data"].clone()
+    };
+    let code_for = async |contact: &str| {
+        sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '5 minutes'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let body = json!({ "contact": contact });
+        let (status, _, _) = api
+            .call("POST", "/auth/codes", None, None, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        code_in(api.sent_with("login_code").await.last().unwrap())
+    };
+    let code = sign_up(json!({
+        "name": "Maria", "email": "maria@example.com", "phone": "(14) 99999-9999",
+        "document": "111.444.777-35", "confirmation_channel": "email"
+    }))
+    .await;
+    let maria = log_in("maria@example.com", code).await;
+    farm.invite().await;
+    assert_eq!(farm.state().await, "invited");
+
+    let code = sign_up(json!({
+        "name": "José", "phone": "(14) 99999-9999",
+        "document": "529.982.247-25", "confirmation_channel": "whatsapp"
+    }))
+    .await;
+    let jose = log_in("(14) 99999-9999", code).await;
+
+    assert_eq!(jose["name"], "José");
+    assert_eq!(jose["phone_proven"], true);
+    assert_eq!(farm.state().await, "registered");
+    assert_eq!(farm.show_name().await["name"], "José");
+    let code = code_for("(14) 99999-9999").await;
+    assert_eq!(log_in("(14) 99999-9999", code).await["id"], jose["id"]);
+    let code = code_for("maria@example.com").await;
+    assert_eq!(log_in("maria@example.com", code).await, maria);
+    assert_eq!(maria["phone"], "+5514999999999");
+    assert_eq!(maria["phone_proven"], false);
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Undone {
     Unlinked,

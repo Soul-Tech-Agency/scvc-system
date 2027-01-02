@@ -5729,7 +5729,7 @@ mod tests {
         assert_eq!(status, StatusCode::ACCEPTED);
         assert_eq!(api.sent_with("login_code").await.len(), sent_before + 1);
 
-        let (status, _, taken) = api
+        let (status, _, free) = api
             .call(
                 "POST",
                 "/users",
@@ -5743,8 +5743,7 @@ mod tests {
                 )),
             )
             .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{taken}");
-        assert_eq!(taken["error"]["code"], "phone_in_use");
+        assert_eq!(status, StatusCode::CREATED, "{free}");
 
         let pending = ask_contact_change(&api, &token, json!({ "phone": "(14) 98888-7777" })).await;
         assert_eq!(pending["data"]["channel"], "whatsapp");
@@ -5761,6 +5760,22 @@ mod tests {
         api.dispatcher.deliver_pending().await;
         let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
         assert_eq!(me["data"]["phone_proven"], true);
+        let (status, _, taken) = api
+            .call(
+                "POST",
+                "/users",
+                None,
+                None,
+                Some(sign_up(
+                    "José",
+                    "jose@example.com",
+                    "(14) 98888-7777",
+                    "111.444.777-35",
+                )),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{taken}");
+        assert_eq!(taken["error"]["code"], "phone_in_use");
 
         sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '5 minutes'")
             .execute(&api.pool)

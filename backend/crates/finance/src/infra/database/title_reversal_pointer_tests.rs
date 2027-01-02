@@ -413,6 +413,51 @@ async fn the_pointer_needs_a_live_full_reversal_of_the_same_company(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
+async fn two_reversals_that_add_up_close_no_bill_but_a_months_guide(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repositories = seeded(&pool, &kit).await;
+    let company = kit.company_id;
+    for origin in [
+        TitleOrigin::Sale(Uuid::now_v7()),
+        TitleOrigin::Withdrawal(Uuid::now_v7()),
+    ] {
+        let id = stored(&repositories, &kit, origin).await.id();
+        let [first, last] = [Uuid::now_v7(), Uuid::now_v7()];
+        let mut tx = pool.begin().await.unwrap();
+        run(
+            &mut tx,
+            &format!(
+                "INSERT INTO finance.offsets
+                   (id, company_id, amount, settled_on, created_at, purpose, reason, reason_code)
+                 VALUES ('{first}', '{company}', 600, CURRENT_DATE, now(), 'reversal',
+                         'Venda cancelada', 'sale_canceled'),
+                        ('{last}', '{company}', 400, CURRENT_DATE, now(), 'reversal',
+                         'Venda cancelada', 'sale_canceled');
+                 INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, amount, interest, discount,
+                    settled_on, created_at, kind, offset_id)
+                 VALUES (gen_random_uuid(), '{company}', '{id}', 1, 600, 0, 0, CURRENT_DATE, now(),
+                         'offset', '{first}'),
+                        (gen_random_uuid(), '{company}', '{id}', 2, 400, 0, 0, CURRENT_DATE, now(),
+                         'offset', '{last}');
+                 UPDATE finance.installments SET settled = amount WHERE title_id = '{id}';
+                 UPDATE finance.titles SET reversed_by_offset_id = '{last}' WHERE id = '{id}';"
+            ),
+        )
+        .await
+        .unwrap();
+
+        let error = tx.commit().await.unwrap_err().to_string();
+
+        assert!(
+            error.contains("is not fully reversed") || error.contains("must stay fully settled"),
+            "{origin:?}: {error}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_view_never_lists_a_reversed_title_and_keeps_an_active_one(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
