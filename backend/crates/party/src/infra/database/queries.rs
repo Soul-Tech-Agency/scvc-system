@@ -753,7 +753,10 @@ pub async fn find_user_by_contact(
         "SELECT id, email, email_proven_at IS NOT NULL, phone, phone_proven_at IS NOT NULL,
                     confirmed_at IS NOT NULL, confirmation_channel
              FROM party.users
-             WHERE deleted_at IS NULL AND (email = $1 OR phone = $2)",
+             WHERE deleted_at IS NULL AND (email = $1 OR phone = $2)
+             ORDER BY phone_proven_at IS NULL, confirmed_at IS NOT NULL,
+                      confirmation_channel IS NOT DISTINCT FROM 'email', created_at, id
+             LIMIT 1",
     )
     .bind(email)
     .bind(phone)

@@ -59,7 +59,7 @@ impl FakeUserRepository {
     pub fn contact_taken_by_another(&self, user_id: Uuid, contact: &Contact) -> bool {
         self.active()
             .iter()
-            .any(|user| user.id() != user_id && user.has_contact(contact))
+            .any(|user| user.id() != user_id && keeps(user, contact))
     }
 
     pub fn change_contact(&self, user_id: Uuid, contact: &Contact) -> bool {
@@ -102,12 +102,16 @@ impl FakeUserRepository {
     }
 }
 
+fn keeps(user: &User, contact: &Contact) -> bool {
+    user.has_contact(contact) && (matches!(contact, Contact::Email(_)) || user.proves(contact))
+}
+
 fn collides(stored: &User, user: &User) -> bool {
     stored.id() == user.id()
         || (stored.deleted_at().is_none()
             && user.deleted_at().is_none()
             && ((user.email().is_some() && stored.email() == user.email())
-                || stored.phone() == user.phone()
+                || (stored.phone() == user.phone() && stored.holds_phone())
                 || (stored.document() == user.document()
                     && stored.is_confirmed()
                     && user.is_confirmed())))
@@ -123,7 +127,15 @@ impl UserRepository for FakeUserRepository {
         Ok(self
             .active()
             .into_iter()
-            .find(|user| user.has_contact(contact)))
+            .filter(|user| user.has_contact(contact))
+            .min_by_key(|user| {
+                (
+                    user.phone_proven_at().is_none(),
+                    !user.holds_phone(),
+                    user.created_at(),
+                    user.id(),
+                )
+            }))
     }
 
     async fn list_by_document(&self, document: &Document) -> Result<Vec<User>, RepositoryError> {
@@ -148,7 +160,9 @@ impl UserRepository for FakeUserRepository {
         };
         Ok(TakenFields {
             email: email.is_some() && users.iter().any(|user| user.email() == email),
-            phone: users.iter().any(|user| user.phone() == phone),
+            phone: users
+                .iter()
+                .any(|user| user.phone() == phone && user.holds_phone()),
             document: held(true),
             pending_document: held(false),
         })
@@ -214,6 +228,10 @@ impl UserRepository for FakeUserRepository {
         others.sort();
         purged.sort();
         if others != purged || held.iter().any(User::is_confirmed) {
+            return Err(RepositoryError::Conflict("party.users".to_string()));
+        }
+        let phone = Contact::Phone(user.phone().clone());
+        if user.proves(&phone) && self.contact_taken_by_another(user.id(), &phone) {
             return Err(RepositoryError::Conflict("party.users".to_string()));
         }
         self.inbox.lock().unwrap().push(*inbox);

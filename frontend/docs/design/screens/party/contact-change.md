@@ -52,7 +52,7 @@ The dialog's prop `current` is `null` in this mode (the profile passes the e-mai
 |---|---|
 | Step 1 title and description | "Confirmar celular" · "Enviaremos um código de 6 dígitos pelo WhatsApp para {celular}. Até você confirmar, entre pelo e-mail." ({celular} as the profile shows it, "(14) 98888-7777") |
 | `contact_unchanged` | cannot happen: the API never answers it for the current unproven celular (AC-21) |
-| `contact_in_use` | cannot happen in practice (the celular stays unique among users); if it comes, the `Alert` destructive with the API's message |
+| `contact_in_use` | another account proved this celular first; the `Alert` destructive with the API's message |
 | Step 2 title and description | "Confirme o celular" · "Enviamos um código de 6 dígitos pelo WhatsApp para {celular}. O código vale por 10 minutos." |
 | Step 2 links | "Pedir novo código" only; no "Corrigir o celular" |
 | Step 2 button | "Confirmar celular" |

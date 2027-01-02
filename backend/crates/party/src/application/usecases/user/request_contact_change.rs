@@ -63,7 +63,10 @@ impl RequestContactChangeUseCase {
             .user_repository
             .find_by_contact(&contact)
             .await?
-            .is_some_and(|holder| holder.id() != user.id())
+            .is_some_and(|holder| {
+                holder.id() != user.id()
+                    && (matches!(contact, Contact::Email(_)) || holder.proves(&contact))
+            })
         {
             return Err(rule(
                 "contact_in_use",
@@ -409,7 +412,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_contact_of_an_unconfirmed_user_is_in_use_too() {
+    async fn a_phone_another_account_never_confirmed_is_free() {
+        let user = ana();
+        let pending = unconfirmed_user("Bia", "bia@example.com", "+5514955555555", "11144477735");
+        let setup = setup(vec![user.clone(), pending]);
+
+        let change = setup
+            .usecase
+            .handle(&user_caller(user.id()), phone("+5514955555555"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(change.destination(), "+5514955555555");
+    }
+
+    #[tokio::test]
+    async fn the_email_of_an_unconfirmed_user_is_in_use_too() {
         let user = ana();
         let pending = unconfirmed_user("Bia", "bia@example.com", "+5514955555555", "11144477735");
         let setup = setup(vec![user.clone(), pending]);
