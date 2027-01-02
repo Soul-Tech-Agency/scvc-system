@@ -229,26 +229,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_phone_only_typed_by_an_email_account_is_free() {
-        let pending = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "11144477735");
-        let mut confirmed = pending.clone();
-        confirmed.confirm(chrono::Utc::now(), Some(Channel::Email));
-
-        for typed in [pending, confirmed] {
-            let repository = Arc::new(FakeUserRepository::with(vec![typed.clone()]));
-
-            let user = usecase(&repository)
-                .handle(&anonymous(), without_email("(14) 99999-9999"))
-                .await
-                .unwrap()
-                .data;
-
-            assert_eq!(user.phone(), typed.phone());
-            assert_eq!(repository.stored(typed.id()), Some(typed));
-        }
-    }
-
-    #[tokio::test]
     async fn rejects_a_document_in_use() {
         let repository = Arc::new(FakeUserRepository::with(vec![ana()]));
         let mut request = request();

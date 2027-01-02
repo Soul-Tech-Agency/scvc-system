@@ -21,12 +21,6 @@ macro_rules! select_users {
     };
 }
 
-macro_rules! holds_phone {
-    () => {
-        "(phone_proven_at IS NOT NULL OR (confirmed_at IS NULL AND confirmation_channel IS DISTINCT FROM 'email'))"
-    };
-}
-
 #[derive(sqlx::FromRow)]
 struct UserRow {
     id: Uuid,
@@ -93,14 +87,6 @@ async fn lock_document(
     Ok(())
 }
 
-async fn lock_phone(conn: &mut PgConnection, phone: &Phone) -> Result<(), RepositoryError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('party.users.phone'), hashtext($1))")
-        .bind(phone.as_str())
-        .execute(conn)
-        .await?;
-    Ok(())
-}
-
 async fn insert_user(conn: &mut PgConnection, user: &User) -> Result<(), RepositoryError> {
     sqlx::query(
         "INSERT INTO party.users
@@ -161,10 +147,7 @@ impl UserRepository for PgUserRepository {
             Contact::Phone(phone) => {
                 sqlx::query_as::<_, UserRow>(concat!(
                     select_users!(),
-                    " WHERE phone = $1 AND deleted_at IS NULL
-                      ORDER BY phone_proven_at IS NULL, confirmed_at IS NOT NULL,
-                               confirmation_channel IS NOT DISTINCT FROM 'email', created_at, id
-                      LIMIT 1"
+                    " WHERE phone = $1 AND deleted_at IS NULL"
                 ))
                 .bind(phone.as_str())
                 .fetch_optional(&self.pool)
@@ -193,23 +176,20 @@ impl UserRepository for PgUserRepository {
         phone: &Phone,
         document: &Document,
     ) -> Result<TakenFields, RepositoryError> {
-        let (email, phone, document, pending_document): (bool, bool, bool, bool) =
-            sqlx::query_as(concat!(
-                "SELECT COALESCE(bool_or(email = $1), false),
-                        COALESCE(bool_or(phone = $2 AND ",
-                holds_phone!(),
-                "), false),
+        let (email, phone, document, pending_document): (bool, bool, bool, bool) = sqlx::query_as(
+            "SELECT COALESCE(bool_or(email = $1), false),
+                        COALESCE(bool_or(phone = $2), false),
                         COALESCE(bool_or(document = $3 AND confirmed_at IS NOT NULL), false),
                         COALESCE(bool_or(document = $3 AND confirmed_at IS NULL), false)
                  FROM party.users
                  WHERE deleted_at IS NULL
                    AND (email = $1 OR phone = $2 OR document = $3)",
-            ))
-            .bind(email.map(Email::as_str))
-            .bind(phone.as_str())
-            .bind(document.as_str())
-            .fetch_one(&self.pool)
-            .await?;
+        )
+        .bind(email.map(Email::as_str))
+        .bind(phone.as_str())
+        .bind(document.as_str())
+        .fetch_one(&self.pool)
+        .await?;
 
         Ok(TakenFields {
             email,
@@ -244,19 +224,14 @@ impl UserRepository for PgUserRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         lock_document(&mut tx, user.document()).await?;
-        lock_phone(&mut tx, user.phone()).await?;
-        let taken: bool = sqlx::query_scalar(concat!(
+        let confirmed: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM party.users
-             WHERE deleted_at IS NULL
-               AND ((document = $1 AND confirmed_at IS NOT NULL) OR (phone = $2 AND ",
-            holds_phone!(),
-            ")))"
-        ))
+             WHERE document = $1 AND deleted_at IS NULL AND confirmed_at IS NOT NULL)",
+        )
         .bind(user.document().as_str())
-        .bind(user.phone().as_str())
         .fetch_one(&mut *tx)
         .await?;
-        if taken {
+        if confirmed {
             return Err(RepositoryError::Conflict("party.users".to_string()));
         }
         insert_user(&mut tx, user).await?;
@@ -1045,90 +1020,6 @@ mod tests {
             repository.register(&twin, &action(&twin), &[]).await,
             Err(RepositoryError::Conflict(_))
         ));
-    }
-
-    fn typed_by_email(name: &str, document: &str) -> User {
-        let mut user = unconfirmed_user(
-            name,
-            &format!("{document}@example.com"),
-            "+5514999999999",
-            document,
-        );
-        user.confirm(shared_kernel::now(), Some(Channel::Email));
-        user
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_phone_typed_by_several_accounts_is_found_by_the_one_that_confirmed_it(pool: PgPool) {
-        migrate(&pool).await;
-        let repository = PgUserRepository::new(pool.clone());
-        let phone = Contact::Phone(Phone::new("+5514999999999").unwrap());
-        let found = async || {
-            let user = repository.find_by_contact(&phone).await.unwrap().unwrap();
-            let summary = crate::infra::database::queries::find_user_by_contact(&pool, &phone)
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(summary.id, user.id());
-            user.id()
-        };
-        let maria = typed_by_email("Maria", "39053344705");
-        let ana = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "11144477735");
-        let mut jose = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
-
-        registered(&repository, &maria).await;
-        registered(&repository, &ana).await;
-        let typed = repository
-            .find_taken(None, jose.phone(), jose.document())
-            .await
-            .unwrap();
-        registered(&repository, &jose).await;
-        let waiting = repository
-            .find_taken(None, jose.phone(), &Document::new("12345678909").unwrap())
-            .await
-            .unwrap();
-        assert_eq!(found().await, jose.id());
-        jose.confirm(Utc::now(), Some(Channel::WhatsApp));
-        assert!(
-            repository
-                .confirm(&jose, &action(&jose), &entry(), &[])
-                .await
-                .unwrap()
-        );
-
-        assert!(!typed.phone);
-        assert!(waiting.phone);
-        assert_eq!(found().await, jose.id());
-        assert_eq!(
-            repository.find_by_id(maria.id()).await.unwrap(),
-            Some(maria)
-        );
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn two_whatsapp_sign_ups_of_a_phone_at_the_same_time_leave_one(pool: PgPool) {
-        migrate(&pool).await;
-        let repository = PgUserRepository::new(pool.clone());
-        for round in 0..10 {
-            let jose = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
-            let maria = unconfirmed_user_without_email("Maria", "+5514999999999", "11144477735");
-            let (jose_action, maria_action) = (action(&jose), action(&maria));
-
-            let (first, second) = tokio::join!(
-                repository.register(&jose, &jose_action, &[]),
-                repository.register(&maria, &maria_action, &[]),
-            );
-
-            assert!(first.is_ok() != second.is_ok(), "round {round}");
-            assert!(
-                matches!(first.and(second), Err(RepositoryError::Conflict(_))),
-                "round {round}"
-            );
-            sqlx::query("DELETE FROM party.users")
-                .execute(&pool)
-                .await
-                .unwrap();
-        }
     }
 
     #[sqlx::test(migrations = false)]

@@ -429,12 +429,10 @@ fn guide_figures(
             .guides
             .iter()
             .filter(|guide| {
-                let left: i64 = leaving(guide).iter().sum();
-                let emptied = by_reversal(guide)
-                    && guide.paid() == 0
-                    && left > 0
-                    && left == guide.title.open_amount();
-                !guide.title.is_reversed() && !emptied
+                let taken_whole = by_reversal(guide)
+                    && !guide.title.has_settlements()
+                    && leaving(guide) == [guide.title.amount()];
+                !guide.title.is_reversed() && !taken_whole
             })
             .cloned()
             .collect();
@@ -1611,31 +1609,6 @@ mod tests {
             [
                 (1, [9_780, 0, 0, 9_780], [9_780, 9_780, 0, 0], 0),
                 (2, [0; 4], [300, 0, 0, 300], 0)
-            ]
-        );
-    }
-
-    #[test]
-    fn what_enters_a_guide_that_several_purchases_empty_opens_the_next_one() {
-        let tax = Uuid::now_v7();
-        let purchases = [
-            purchase(tax, "2026-10-10", 9_780, to(sep())),
-            purchase(tax, "2026-10-11", 300, to(sep())),
-            purchase(tax, "2026-11-10", 500, to(oct())),
-        ];
-        let months = [
-            by_guide(tax, sep(), 48_900, 48_900),
-            by_guide(tax, oct(), 10_080, 0),
-            by_guide(tax, date("2026-11-01"), 500, 0),
-        ];
-
-        let forced = plan(&purchases, &months, FORCED);
-
-        assert_eq!(
-            lines(&forced, oct()),
-            [
-                (1, [10_080, 0, 0, 10_080], [10_080, 10_080, 0, 0], 0),
-                (2, [0; 4], [500, 0, 0, 500], 0)
             ]
         );
     }

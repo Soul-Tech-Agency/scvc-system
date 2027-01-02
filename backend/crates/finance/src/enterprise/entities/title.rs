@@ -953,14 +953,10 @@ impl Title {
     }
 
     /// Takes from a month's guide with nothing paid what `offset` reverses, from the last open
-    /// parcela to the first, whose amounts stay. It becomes "Estornada" when nothing is left and
-    /// nothing was paid: all that was settled is what earlier reversals took (`reversed`). It then
-    /// names this one, the last; each keeps its own reason.
-    pub fn leave_guide(
-        &mut self,
-        offset: &Offset,
-        reversed: i64,
-    ) -> Result<Vec<Settlement>, DomainError> {
+    /// parcela to the first, whose amounts stay. It becomes "Estornada" when this one reversal
+    /// takes it whole: the database doesn't take one emptied by several yet, which owes nothing
+    /// and still receives the month's next amount.
+    pub fn leave_guide(&mut self, offset: &Offset) -> Result<Vec<Settlement>, DomainError> {
         if self.origin.kind() != TitleOriginKind::MonthlyWithholding || self.is_reversed() {
             return Err(title_reversed());
         }
@@ -970,7 +966,7 @@ impl Title {
         if offset.amount() > self.open_amount() {
             return Err(exceeds_open());
         }
-        let emptied = self.settled() == reversed && offset.amount() == self.open_amount();
+        let whole = !self.has_settlements() && offset.amount() == self.amount();
         let mut open: Vec<Installment> = self.installments.clone();
         open.sort_by_key(|installment| (installment.due_on, installment.number));
         let mut left = offset.amount();
@@ -991,7 +987,7 @@ impl Title {
             )?);
             left -= part;
         }
-        if emptied {
+        if whole {
             self.reversed_by_offset_id = Some(offset.id());
         }
         Ok(taken)
@@ -1601,7 +1597,7 @@ mod tests {
         };
 
         let mut reduced = month();
-        let taken = reduced.leave_guide(&leaving(32_600), 0).unwrap();
+        let taken = reduced.leave_guide(&leaving(32_600)).unwrap();
         assert_eq!(
             taken
                 .iter()
@@ -1610,28 +1606,19 @@ mod tests {
             [(2, 18_900), (1, 13_700)]
         );
         assert_eq!((reduced.amount(), reduced.open_amount()), (48_900, 16_300));
-        assert!(!reduced.is_reversed());
-        assert!(reduced.leave_guide(&leaving(16_301), 32_600).is_err());
-        let last = leaving(16_300);
-        reduced.leave_guide(&last, 32_600).unwrap();
+        assert!(reduced.leave_guide(&leaving(16_301)).is_err());
+        reduced.leave_guide(&leaving(16_300)).unwrap();
         assert_eq!(reduced.open_amount(), 0);
-        assert_eq!(reduced.reversed_by_offset_id(), Some(last.id()));
-        assert!(!reduced.is_removed());
-
-        let mut paid = month();
-        paid.settle(1, 16_300).unwrap();
-        paid.leave_guide(&leaving(32_600), 0).unwrap();
-        assert_eq!(paid.open_amount(), 0);
-        assert!(!paid.is_reversed());
+        assert!(!reduced.is_reversed() && !reduced.is_removed());
 
         let whole = leaving(48_900);
         let mut emptied = month();
-        emptied.leave_guide(&whole, 0).unwrap();
+        emptied.leave_guide(&whole).unwrap();
         assert_eq!(emptied.reversed_by_offset_id(), Some(whole.id()));
-        assert!(emptied.leave_guide(&leaving(1), 48_900).is_err());
+        assert!(emptied.leave_guide(&leaving(1)).is_err());
 
         let mut purchase = guide(TitleOrigin::Purchase(Uuid::now_v7()));
-        assert!(purchase.leave_guide(&leaving(1), 0).is_err());
+        assert!(purchase.leave_guide(&leaving(1)).is_err());
         assert_eq!(purchase.settled(), 0);
     }
 

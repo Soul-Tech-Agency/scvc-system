@@ -509,7 +509,7 @@ The keyed hash is HMAC-SHA256 with `AUTH_CODE_SECRET` over a label, a line break
 **Migrations**, all with `SET LOCAL lock_timeout = '5s'`, numbered above the last one of each module (`20261104120000` in `auth`, `20261219120000` in `notification`):
 1. `auth`: creates `auth.login_activity` and `auth.login_notices`.
 2. `auth`: `ALTER TABLE auth.sessions ADD COLUMN device_hash TEXT NULL`.
-3. `notification`: adds `login_tries` to `deliveries_template_check`. No row changes; it loosens a check, which the user approved on 2027-01-02 (`20270321200000_add_login_tries_template`). The kind is read from then on, and written only by a later release.
+3. `notification`: adds `login_tries` to `deliveries_template_check`. No row changes, but it loosens a check, so it waits for the user's yes.
 
 **Going back.** An older `api` refuses to start when it finds a migration it doesn't know. So the migrations ship in a first release with the new rules switched off. From then on, going back to that release needs only the code; before it, the way is forward. `auth.login_code_attempts` keeps being written, so the old cap finds its count. Dropping it is a separate task that needs the user's yes.
 

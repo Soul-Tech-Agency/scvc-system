@@ -29,7 +29,6 @@ pub enum Template {
     PaymentAccountChanged,
     WithholdingTaxPaymentChanged,
     AccountPeriodReopened,
-    LoginTries,
 }
 
 impl Template {
@@ -54,7 +53,6 @@ impl Template {
         Template::PaymentAccountChanged,
         Template::WithholdingTaxPaymentChanged,
         Template::AccountPeriodReopened,
-        Template::LoginTries,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -79,7 +77,6 @@ impl Template {
             Template::PaymentAccountChanged => "payment_account_changed",
             Template::WithholdingTaxPaymentChanged => "withholding_tax_payment_changed",
             Template::AccountPeriodReopened => "account_period_reopened",
-            Template::LoginTries => "login_tries",
         }
     }
 
@@ -122,8 +119,7 @@ impl Template {
             | Template::MemberAdded
             | Template::CompanyPurgeCanceled
             | Template::WithholdingTaxPaymentChanged
-            | Template::AccountPeriodReopened
-            | Template::LoginTries => Some(5),
+            | Template::AccountPeriodReopened => Some(5),
         }
     }
 }
@@ -180,7 +176,6 @@ mod tests {
                 "payment_account_changed",
                 "withholding_tax_payment_changed",
                 "account_period_reopened",
-                "login_tries",
             ]
         );
     }
@@ -279,7 +274,6 @@ mod tests {
                 ("payment_account_changed", 50),
                 ("withholding_tax_payment_changed", 5),
                 ("account_period_reopened", 5),
-                ("login_tries", 5),
             ]
         );
     }

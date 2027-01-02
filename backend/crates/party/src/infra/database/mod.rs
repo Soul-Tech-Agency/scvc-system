@@ -27,8 +27,6 @@ mod partner_phone_migration_tests;
 #[cfg(test)]
 mod phone_migration_tests;
 #[cfg(test)]
-mod proven_phone_migration_tests;
-#[cfg(test)]
 mod qa_partner_incomplete_tests;
 
 use shared_kernel::value_objects::{Email, Permission};

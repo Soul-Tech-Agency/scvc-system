@@ -101,9 +101,8 @@ fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, Repository
                 match &change.exit {
                     Some(exit) if exit.guide_id != title.id() => return Err(conflict("titles")),
                     Some(exit) => {
-                        let reversed = reversed_on(state, &exits, title.id());
                         let taken = title
-                            .leave_guide(&exit.offset, reversed)
+                            .leave_guide(&exit.offset)
                             .map_err(|_| conflict("titles"))?;
                         exits.push((exit.offset.clone(), taken));
                     }
@@ -138,22 +137,6 @@ fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, Repository
         }
     }
     Ok((months, titles, exits))
-}
-
-/// What reversals took from the title, the ones of `exits` too, not stored yet.
-fn reversed_on(state: &State, exits: &[(Offset, Vec<Settlement>)], title_id: Uuid) -> i64 {
-    let stored = state.settlements.iter().filter(|settlement| {
-        settlement.deleted_at().is_none()
-            && state
-                .offsets
-                .iter()
-                .any(|offset| offset.is_reversal() && Some(offset.id()) == settlement.offset_id())
-    });
-    stored
-        .chain(exits.iter().flat_map(|(_, taken)| taken))
-        .filter(|settlement| settlement.title_id() == title_id)
-        .map(Settlement::amount)
-        .sum()
 }
 
 fn conflict(table: &str) -> RepositoryError {

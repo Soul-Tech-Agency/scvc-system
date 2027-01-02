@@ -3,8 +3,6 @@ pub mod delivery_repository;
 #[cfg(test)]
 mod changed_template_migration_tests;
 #[cfg(test)]
-mod login_tries_template_migration_tests;
-#[cfg(test)]
 mod reopen_template_migration_tests;
 #[cfg(test)]
 mod scale_templates_migration_tests;

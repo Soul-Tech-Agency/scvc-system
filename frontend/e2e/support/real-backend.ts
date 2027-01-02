@@ -107,11 +107,7 @@ export function newPerson(label: string): Person {
   };
 }
 
-export async function registerViaApi(
-  request: APIRequestContext,
-  person: Person,
-  channel: "email" | "whatsapp" = "email",
-): Promise<Person> {
+export async function registerViaApi(request: APIRequestContext, person: Person): Promise<Person> {
   await waitForAuthLimit();
   const response = await request.post(`${API_URL}/users`, {
     data: {
@@ -119,7 +115,7 @@ export async function registerViaApi(
       document: person.document,
       email: person.email,
       phone: person.phone,
-      confirmation_channel: channel,
+      confirmation_channel: "email",
     },
   });
   expect(response.status()).toBe(201);

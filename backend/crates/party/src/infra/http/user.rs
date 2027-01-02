@@ -151,7 +151,7 @@ impl From<&ContactChange> for ContactChangeBody {
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "A `session` cookie or a key that does not authenticate (`unauthenticated`); a stale cookie is also cleared", body = ErrorBody),
         (status = 403, description = "Sent with the `session` cookie from an `Origin` that is not allowed (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "The e-mail (`email_in_use`) or the document (`document_in_use`) belongs to another user, or another user proved the phone or waits to confirm it by WhatsApp (`phone_in_use`); a document held only by unconfirmed users is a claim, registered beside them", body = ErrorBody),
+        (status = 409, description = "The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user; a document held only by unconfirmed users is a claim, registered beside them", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`); a claim asking for its code by e-mail is `invalid` on `confirmation_channel`", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -301,7 +301,7 @@ pub async fn purge(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The user no longer exists (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current proven phone or proven e-mail (`contact_unchanged`), or the e-mail of another user or a phone another user proved (`contact_in_use`)", body = ErrorBody),
+        (status = 422, description = "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current proven phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`)", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*` and `POST /users`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
