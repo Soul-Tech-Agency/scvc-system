@@ -1,6 +1,6 @@
 # Login: constant-time confirmation and lock-out protection
 
-**Status:** slice 1 merged on 2026-12-24 (PR #56), not deployed; slice 2 in progress (all questions answered by the user on 2026-11-27; ADR 0014, Amendment 1, says how it is built): all but the owner's notice (AC-9; its message kind is already accepted and read, approved by the user on 2027-01-02, and nothing sends it) is in code, with the texts of the three code screens, and the per-user caps stay until the protection is turned on; #89 (a) answered 2026-12-03; ported to main 2026-12-03 from `agent/po-rules` · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
+**Status:** slices 1 and 2 decided: all questions answered by the user on 2026-11-27, #89 (a) on 2026-12-03, and the message kind of the owner's notice (AC-9) approved on 2027-01-02; ADR 0014, Amendment 1, says how slice 2 is built · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
 
 Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md). User decisions of 2026-11-27 (SEC-04, R-01, and the answers A1–A3) and of 2026-12-03 (#89 (a) and (b)) in `docs/delivery/decisions.md`.
 
