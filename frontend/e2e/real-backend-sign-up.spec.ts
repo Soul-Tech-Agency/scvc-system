@@ -83,6 +83,8 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
   const request = await playwright.request.newContext();
   const owner = await registerViaApi(request, newPerson("taken"));
   await logInViaApi(request, owner, owner.email, "sign_up");
+  const phoneOwner = await registerViaApi(request, newPerson("phone"), "whatsapp");
+  await logInViaApi(request, phoneOwner, phoneOwner.phone, "sign_up");
   const fresh = newPerson("fresh");
 
   await page.goto("/cadastro");
@@ -99,7 +101,7 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
   await expect(page.getByRole("link", { name: "Entrar" }).first()).toHaveAttribute("href", "/entrar");
 
   await email.fill(fresh.email);
-  await page.getByRole("textbox", { name: "Celular" }).fill(owner.mobile);
+  await page.getByRole("textbox", { name: "Celular" }).fill(phoneOwner.mobile);
   await page.getByRole("button", { name: "Criar conta" }).click();
   const phone = page.getByRole("textbox", { name: "Celular" });
   await expect(phone).toBeFocused();

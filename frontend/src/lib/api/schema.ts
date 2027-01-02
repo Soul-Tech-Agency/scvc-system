@@ -60274,7 +60274,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current proven phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`) */
+            /** @description Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current proven phone or proven e-mail (`contact_unchanged`), or the e-mail of another user or a phone another user proved (`contact_in_use`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -94643,7 +94643,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user; a document held only by unconfirmed users is a claim, registered beside them */
+            /** @description The e-mail (`email_in_use`) or the document (`document_in_use`) belongs to another user, or another user proved the phone or waits to confirm it by WhatsApp (`phone_in_use`); a document held only by unconfirmed users is a claim, registered beside them */
             409: {
                 headers: {
                     [name: string]: unknown;

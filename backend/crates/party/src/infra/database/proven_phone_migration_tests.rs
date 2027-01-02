@@ -57,6 +57,15 @@ async fn the_phone_index_migration_keeps_every_row_and_goes_back_only_without_re
     migrator.run(&pool).await.unwrap();
 
     assert_eq!(snapshot(&pool).await, before);
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexname::text FROM pg_indexes
+         WHERE schemaname = 'party' AND tablename = 'users' AND indexdef LIKE '%(phone)%'
+         ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(indexes, ["users_phone_idx", "users_proven_phone_key"]);
     insert(&pool, twin, PHONE, true, true).await.unwrap();
     assert!(
         insert(&pool, "98765432100", PHONE, true, true)
