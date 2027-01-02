@@ -83,8 +83,9 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
   const request = await playwright.request.newContext();
   const owner = await registerViaApi(request, newPerson("taken"));
   await logInViaApi(request, owner, owner.email, "sign_up");
-  const phoneOwner = await registerViaApi(request, newPerson("phone"), "whatsapp");
-  await logInViaApi(request, phoneOwner, phoneOwner.phone, "sign_up");
+  const otherRequest = await playwright.request.newContext();
+  const phoneOwner = await registerViaApi(otherRequest, newPerson("phone"), "whatsapp");
+  await logInViaApi(otherRequest, phoneOwner, phoneOwner.phone, "sign_up");
   const fresh = newPerson("fresh");
 
   await page.goto("/cadastro");
