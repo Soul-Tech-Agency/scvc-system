@@ -11,6 +11,7 @@ use super::{
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::enterprise::entities::user::User;
+use crate::enterprise::value_objects::contact::Contact;
 
 pub struct ApplyContactChangeRequest {
     pub user_id: Uuid,
@@ -66,7 +67,11 @@ impl ApplyContactChangeUseCase {
             .user_repository
             .find_by_contact(change.contact())
             .await?
-            .is_some_and(|holder| holder.id() != user.id());
+            .is_some_and(|holder| {
+                holder.id() != user.id()
+                    && (matches!(change.contact(), Contact::Email(_))
+                        || holder.proves(change.contact()))
+            });
         if taken {
             let action = ActionPerformed::new(
                 caller,
@@ -108,7 +113,6 @@ mod tests {
     use crate::application::repositories::fakes::user_repository::FakeUserRepository;
     use crate::application::usecases::fixtures::{ana, anonymous, bruno, jose, user_caller};
     use crate::enterprise::entities::contact_change::ContactChange;
-    use crate::enterprise::value_objects::contact::Contact;
 
     struct Setup {
         users: Arc<FakeUserRepository>,
@@ -387,6 +391,45 @@ mod tests {
         );
         assert_eq!(setup.changes.inbox().len(), 1);
         assert!(setup.changes.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_phone_goes_to_who_confirms_it_first_and_the_other_account_keeps_its_own() {
+        let (user, mut typed) = (
+            ana(),
+            crate::application::usecases::fixtures::unconfirmed_user(
+                "Bia",
+                "bia@example.com",
+                "+5514955555555",
+                "11144477735",
+            ),
+        );
+        typed.confirm(chrono::Utc::now(), Some(Channel::Email));
+        let (first, second) = (
+            pending(&user, "+5514955555555"),
+            pending(&typed, "+5514955555555"),
+        );
+        let setup = setup(
+            vec![typed.clone(), user.clone()],
+            vec![first.clone(), second.clone()],
+        );
+
+        for change in [&first, &second] {
+            setup
+                .usecase
+                .handle(&Caller::system(None), confirmed(change))
+                .await
+                .unwrap();
+        }
+
+        let stored = setup.users.stored(user.id()).unwrap();
+        assert_eq!(stored.phone().as_str(), "+5514955555555");
+        assert_eq!(setup.users.stored(typed.id()), Some(typed));
+        assert!(setup.changes.all().is_empty());
+        assert_eq!(
+            setup.changes.actions()[1].action,
+            "party.contact_change.remove"
+        );
     }
 
     #[tokio::test]

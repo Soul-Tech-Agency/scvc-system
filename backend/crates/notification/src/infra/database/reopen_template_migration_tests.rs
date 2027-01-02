@@ -49,7 +49,10 @@ async fn the_reopen_template_is_refused_before_the_migration_and_accepted_after(
 
     run_sql(&pool, UP).await.unwrap();
 
-    for template in Template::ALL {
+    for template in Template::ALL
+        .iter()
+        .filter(|template| **template != Template::LoginTries)
+    {
         insert(&pool, template.as_str()).await.unwrap();
     }
     assert!(insert(&pool, "unknown_template").await.is_err());

@@ -2226,7 +2226,7 @@ pub(super) async fn apply_months(
                 .ok_or_else(|| conflict("titles"))?;
             let taken = guide
                 .title
-                .leave_guide(&exit.offset)
+                .leave_guide(&exit.offset, guide.reversed)
                 .map_err(|_| conflict("titles"))?;
             write_offset(conn, &Stored::New(exit.offset.clone())).await?;
             for settlement in taken {

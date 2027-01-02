@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::{PERSONAL_FIELDS, require_system, user_json};
 use crate::application::repositories::traits::user_repository::{Purge, UserRepository};
 use crate::enterprise::entities::user::User;
+use crate::enterprise::value_objects::contact::Contact;
 
 pub struct ConfirmUserRequest {
     pub user_id: Uuid,
@@ -50,7 +51,14 @@ impl ConfirmUserUseCase {
             .into_iter()
             .filter(|other| other.id() != user.id())
             .collect();
-        if others.iter().any(User::is_confirmed) {
+        let phone = Contact::Phone(user.phone().clone());
+        let phone_taken = request.channel == Some(Channel::WhatsApp)
+            && self
+                .user_repository
+                .find_by_contact(&phone)
+                .await?
+                .is_some_and(|holder| holder.proves(&phone));
+        if phone_taken || others.iter().any(User::is_confirmed) {
             let purge = purge(caller, &user);
             self.user_repository
                 .purge_unconfirmed(&user, &purge.action, &purge.events)
@@ -191,6 +199,47 @@ mod tests {
 
         assert!(response.data.is_none());
         assert_eq!(repository.inbox(), [inbox]);
+    }
+
+    #[tokio::test]
+    async fn a_whatsapp_sign_up_whose_phone_was_confirmed_by_another_account_is_purged() {
+        let user = unconfirmed_user_without_email("José", "+5514999999999", "11144477735");
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone(), ana()]));
+        let request = request(user.id());
+        let inbox = request.inbox;
+
+        let response = ConfirmUserUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert_eq!(repository.stored(user.id()), None);
+        assert_eq!(repository.inbox(), [inbox]);
+        assert_eq!(
+            decode::<UserPurged>(&repository.events()[0]).user_id,
+            user.id()
+        );
+    }
+
+    #[tokio::test]
+    async fn an_email_sign_up_is_confirmed_even_when_another_account_has_its_phone() {
+        let user = unconfirmed_user("José", "jose@example.com", "+5514999999999", "11144477735");
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone(), ana()]));
+        let request = ConfirmUserRequest {
+            channel: Some(Channel::Email),
+            ..request(user.id())
+        };
+
+        let confirmed = ConfirmUserUseCase::new(repository)
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(confirmed.phone(), user.phone());
+        assert!(confirmed.phone_proven_at().is_none());
     }
 
     #[tokio::test]

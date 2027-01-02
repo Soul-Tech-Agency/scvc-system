@@ -20,6 +20,7 @@ import {
   anAccount,
   anInputPurchase,
   sacks,
+  someSettings,
 } from "@/features/finance/test/factories";
 import { aHarvest, aPartner, aProduct, aStockBalance, errorBody, pageOf } from "@/test/factories";
 
@@ -68,6 +69,7 @@ async function openPage(page: Page, path: string) {
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
     ...signedIn(),
+    "GET /finance/settings": () => ({ status: 200, body: { data: someSettings() } }),
     "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
     "GET /categories": () => ({ status: 200, body: pageOf([aCategory({ name: "Salários" })]) }),
     "GET /partners": () => ({ status: 200, body: pageOf(partners) }),

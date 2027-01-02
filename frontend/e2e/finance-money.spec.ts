@@ -571,6 +571,7 @@ test.describe("Uma conta: baixa and estorno", () => {
     await expect(page.getByRole("alertdialog")).toContainText("A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto.");
     expect(await wcagViolations(page)).toEqual([]);
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expectAccessible(page);
   });
 

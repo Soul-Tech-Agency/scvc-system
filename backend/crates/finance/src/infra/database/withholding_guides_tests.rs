@@ -632,16 +632,19 @@ async fn a_note_moves_an_amount_between_the_unpaid_guides_only(pool: PgPool) {
     let back = case.purchase("2026-10-06").await;
     case.note(&back, Some("2026-09-20"), 1, false).await;
 
-    let entered = [3 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
     assert_eq!(
         case.figures().await,
         [
             on_first,
-            (second.id(), 2, entered, "open"),
-            (october.id(), 1, [FUNRURAL, 0, 0, 0], "open")
+            (second.id(), 2, emptied, "reversed"),
+            (october.id(), 1, [2 * FUNRURAL, 0, 0, 0], "open")
         ]
     );
-    assert_eq!(case.guide_kept(&back).await, Some(second.id()));
+    let waiting = case.stored(&back).await;
+    assert_eq!(
+        waiting.competence().pending().unwrap().reason().as_str(),
+        "held_entering_settled"
+    );
 }
 
 #[path = "guide_reversal_tests.rs"]

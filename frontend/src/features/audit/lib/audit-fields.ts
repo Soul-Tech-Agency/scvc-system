@@ -1736,6 +1736,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     payment_account_changed: "Conta para pagamento alterada",
     withholding_tax_payment_changed: "Pagamento de imposto retido alterado",
     account_period_reopened: "Mês reaberto no financeiro",
+    login_tries: "Tentativas de entrada na conta",
   },
   period: {
     day: "Dia",

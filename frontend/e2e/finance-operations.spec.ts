@@ -12,6 +12,7 @@ import {
   aTicket,
   anAccount,
   anInputPurchase,
+  someSettings,
 } from "@/features/finance/test/factories";
 import { aMovement, aMovementLine, aPartner, aProduct, pageOf } from "@/test/factories";
 
@@ -53,6 +54,7 @@ const informed = aFreight({
 function operations(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
+    "GET /finance/settings": () => ({ status: 200, body: { data: someSettings() } }),
     "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
     "GET /categories": () => ({ status: 200, body: pageOf([aCategory({ name: "Combustível" })]) }),
     "GET /partners": () => ({ status: 200, body: pageOf([posto, alfa]) }),
